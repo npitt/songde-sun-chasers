@@ -120,7 +120,7 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
           : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')) : '',
       data.cars.A || data.cars.B ? h('section', { class: 'card car-info', 'aria-labelledby': 'h-cars' },
         h('h2', { id: 'h-cars' }, '車輛分配'),
-        h('dl', {}, ['A', 'B'].map((car) => [h('dt', {}, `${car} 車`), h('dd', {}, data.cars[car] || '尚未填寫')]))) : '',
+        h('dl', {}, ['A', 'B'].flatMap((car) => [h('dt', {}, `${car} 車`), h('dd', {}, data.cars[car] || '尚未填寫')]))) : '',
       h('p', {}, `出發時間：${data.startTime ? formatDateTime(data.startTime) : '尚未設定'}（台灣時間；時間為依距離與配速的推算）`),
       summary,
       h('div', { class: 'table-wrap' }, h('table', { class: 'legs' },

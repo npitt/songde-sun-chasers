@@ -56,6 +56,8 @@ const smallTargets = (page) => page.evaluate(() => [...document.querySelectorAll
 
 async function checkGate(page, name, role) {
   const text = await page.locator('main').innerText();
+  // 節點或布林值被當成文字印出來的痕跡
+  assert.doesNotMatch(text, /\[object |^\s*(false|undefined|null)\s*$/m, `${name}/${role} 畫面出現未轉換的值`);
   const allowed = MIN_ROLE[name];
   if (allowed) {
     const content = { relay: 'table.legs', gallery: '.grid', admin: '#h-users' }[name];
