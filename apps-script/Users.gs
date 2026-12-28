@@ -56,7 +56,27 @@ function toUserDto_(user) {
 }
 
 function actionListUsers_() {
-  return { users: loadUsers_().map(toUserDto_) };
+  return { users: loadUsers_().map(toUserDto_), roster: readSettings_().roster };
+}
+
+/** 整份取代隊員名單。名單只是核准時的暱稱建議，不影響任何人的權限。 */
+function actionSetRoster_(admin, params) {
+  if (!Array.isArray(params.names) || params.names.length > LIMITS.rosterSize) {
+    throw badRequest_('名單最多 ' + LIMITS.rosterSize + ' 人');
+  }
+  var seen = {};
+  var names = [];
+  params.names.forEach(function (value) {
+    var name = checkLine_(value, LIMITS.nickname, '名單上的名字');
+    if (!name || seen[nicknameKey_(name)]) return;
+    seen[nicknameKey_(name)] = true;
+    names.push(name);
+  });
+  return withLock_(function () {
+    requireRole_(findByEmail_(loadUsers_(), admin.email) || newUser_(admin.identity), 'admin');
+    writeSettings_({ roster: names.join('\n') });
+    return { roster: names };
+  });
 }
 
 function actionSetUser_(admin, params) {

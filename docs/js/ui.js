@@ -66,14 +66,15 @@ export function formatDateTime(value) {
 
 export const LEG_OPTIONS = Array.from({ length: 30 }, (_, i) => [String(i + 1), `第 ${i + 1} 棒`]);
 
+// [檔名, 完整名稱, 限定身分, 手機底部分頁列的短名稱, 圖示]
 const NAV = [
-  ['index.html', '首頁'],
-  ['info.html', '賽事資訊'],
-  ['route.html', '路線'],
-  ['prep.html', '行前準備'],
-  ['relay.html', '棒次表'],
-  ['gallery.html', '相簿'],
-  ['admin.html', '管理', 'admin'],
+  ['index.html', '首頁', null, '首頁', 'home'],
+  ['info.html', '賽事資訊', null, '資訊', 'info'],
+  ['route.html', '路線', null, '路線', 'route'],
+  ['prep.html', '行前準備', null, '準備', 'prep'],
+  ['relay.html', '棒次表', null, '棒次', 'relay'],
+  ['gallery.html', '相簿', null, '相簿', 'gallery'],
+  ['admin.html', '管理', 'admin', '管理', 'admin'],
 ];
 
 /** 建立頁首與頁尾，回傳帳號區與管理連結供登入狀態更新。 */
@@ -81,8 +82,11 @@ export function renderChrome() {
   const current = location.pathname.split('/').pop() || 'index.html';
   const account = h('div', { class: 'account', 'aria-live': 'polite' });
   let adminLink = null;
-  const links = NAV.map(([href, label, only]) => {
-    const link = h('a', { href: `./${href}`, 'aria-current': href === current ? 'page' : null }, label);
+  const links = NAV.map(([href, label, only, short, icon]) => {
+    // 桌面顯示完整名稱；手機顯示圖示加短名稱，朗讀仍用完整名稱
+    const link = h('a', { href: `./${href}`, 'aria-current': href === current ? 'page' : null, 'aria-label': label, 'data-icon': icon },
+      h('span', { class: 'nav-full', 'aria-hidden': 'true' }, label),
+      h('span', { class: 'nav-short', 'aria-hidden': 'true' }, short));
     const item = h('li', { hidden: only === 'admin' && href !== current }, link);
     if (only === 'admin') adminLink = item;
     return item;

@@ -27,6 +27,37 @@ function tick() {
 tick();
 timer = setInterval(tick, 1000);
 
+// 首頁天空：依台灣時間移動太陽（06–18 時）或月亮（18–06 時），清晨與黃昏是晚霞色。
+const hero = document.querySelector('.hero');
+const sun = document.getElementById('sun');
+function skyAt(date) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(date);
+  const get = (type) => Number(parts.find((p) => p.type === type).value);
+  const hour = get('hour') + get('minute') / 60;
+  const isDay = hour >= 6 && hour < 18;
+  const progress = ((hour - (isDay ? 6 : 18) + 24) % 24) / 12; // 0 = 東方升起，1 = 西方落下
+  const height = Math.sin(Math.PI * progress); // 0 = 地平線，1 = 最高點
+  const twilight = (hour >= 4.5 && hour < 7.5) || (hour >= 16.5 && hour < 19.5);
+  return {
+    sky: twilight ? 'twilight' : isDay ? 'day' : 'night',
+    x: 10 + 80 * progress,
+    y: 0.4 + 3.8 * height,
+    size: (isDay ? 7 : 4.2) - (isDay ? 2.6 : 1) * height,
+  };
+}
+function paintSky() {
+  const s = skyAt(new Date());
+  hero.dataset.sky = s.sky;
+  sun.style.setProperty('--sun-x', `${s.x.toFixed(1)}%`);
+  sun.style.setProperty('--sun-y', `${s.y.toFixed(2)}rem`);
+  sun.style.setProperty('--sun-size', `${s.size.toFixed(2)}rem`);
+}
+if (hero && sun) {
+  paintSky();
+  setInterval(paintSky, 60000);
+}
+
 const ROLE_NAMES = { guest: '親友', member: '隊員', admin: '管理員' };
 const panel = document.getElementById('login');
 

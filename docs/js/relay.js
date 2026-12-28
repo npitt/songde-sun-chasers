@@ -112,10 +112,11 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
         h('label', { class: 'field' }, '篩選跑者', picker),
         h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => withBusy(e.currentTarget, () => reload().then(() => toast('已更新棒次表。')).catch((err) => toast(errorText(err), 'error'))) }, '重新整理'),
         hasRole(me, 'member') && h('button', { type: 'button', class: 'btn', onclick: renderEdit }, '編輯棒次表')),
-      !me.nickname && h('div', { class: 'notice notice-warn nickname-hint' },
+      // replaceChildren 會把 false 印成文字，所以不成立時給空字串
+      !me.nickname ? h('div', { class: 'notice notice-warn nickname-hint' },
         hasRole(me, 'admin')
           ? h('p', {}, '尚未設定暱稱，請到', h('a', { href: './admin.html' }, '管理頁'), '設定。')
-          : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')),
+          : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')) : '',
       h('p', {}, `出發時間：${data.startTime ? formatDateTime(data.startTime) : '尚未設定'}（台灣時間；時間為依距離與配速的推算）`),
       summary,
       h('div', { class: 'table-wrap' }, h('table', { class: 'legs' },
@@ -238,13 +239,13 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
       h('label', { class: 'field' }, '出發時間（台灣時間）', startInput),
       warning,
       h('p', { class: 'muted' }, '點開各棒編輯。配速可填 6:30 或 6.5。'),
-      isMock && h('button', {
+      isMock ? h('button', {
         type: 'button', class: 'btn btn-ghost btn-small', onclick: async () => {
           const latest = await api('getLegs');
           await api('saveLegs', { version: latest.version, startTime: latest.startTime, legs: latest.legs });
           toast('示範：已模擬另一人儲存，接著按「儲存」會看到衝突。');
         },
-      }, '示範：模擬他人同時修改'),
+      }, '示範：模擬他人同時修改') : '',
       h('div', { class: 'leg-edit-list' }, rows.map((r) => r.el)),
       conflict,
       h('div', { class: 'save-bar' },

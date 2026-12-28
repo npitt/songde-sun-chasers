@@ -46,7 +46,8 @@ var LIMITS = {
   email: 254,
   idToken: 4096,
   body: 8 * MB_,
-  pendingUsers: 500
+  pendingUsers: 500,
+  rosterSize: 50
 };
 
 var CHUNK_UNIT = 256 * KB_;

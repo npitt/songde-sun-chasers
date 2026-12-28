@@ -240,3 +240,52 @@ describe('listUsers / setUser / adminStats', () => {
     assert.equal(d.userCount, b.table('Users').length);
   });
 });
+
+describe('隊員名單 setRoster / listUsers.roster', () => {
+  test('預設為空；儲存後 listUsers 回傳整理過的名單', () => {
+    const { b, a } = world();
+    assert.deepEqual(b.call('listUsers', a).data.roster, []);
+    const r = b.call('setRoster', a, { names: ['  王  小明 ', '李大華', '', '李大華', 'ALEX', 'alex'] });
+    assert.deepEqual(r.data, { roster: ['王 小明', '李大華', 'ALEX'] });
+    assert.deepEqual(b.call('listUsers', a).data.roster, ['王 小明', '李大華', 'ALEX']);
+  });
+  test('整份取代，可清空', () => {
+    const { b, a } = world();
+    b.call('setRoster', a, { names: ['甲', '乙'] });
+    b.call('setRoster', a, { names: ['丙'] });
+    assert.deepEqual(b.call('listUsers', a).data.roster, ['丙']);
+    b.call('setRoster', a, { names: [] });
+    assert.deepEqual(b.call('listUsers', a).data.roster, []);
+  });
+  test('格式錯誤 → BAD_REQUEST，名單不變', () => {
+    const { b, a } = world();
+    b.call('setRoster', a, { names: ['甲'] });
+    const bad = [{}, { names: '甲' }, { names: [1] }, { names: ['x'.repeat(31)] }, { names: Array(51).fill('a') }];
+    for (const p of bad) assert.equal(code(b.call('setRoster', a, p)), 'BAD_REQUEST', JSON.stringify(p).slice(0, 60));
+    assert.deepEqual(b.call('listUsers', a).data.roster, ['甲']);
+  });
+  test('公式開頭的名字原樣讀回', () => {
+    const { b, a } = world();
+    b.call('setRoster', a, { names: ['=SUM(A1)', '+1', '正常'] });
+    assert.deepEqual(b.call('listUsers', a).data.roster, ['=SUM(A1)', '+1', '正常']);
+  });
+  test('非管理員不可讀寫名單，其他回應也不含名單', () => {
+    const { b, a, g, m } = world();
+    b.call('setRoster', a, { names: ['名單上的人'] });
+    for (const t of [g, m]) {
+      assert.equal(code(b.call('setRoster', t, { names: ['x'] })), 'FORBIDDEN');
+      for (const action of ['me', 'listMedia', 'getLegs']) assert.doesNotMatch(JSON.stringify(b.call(action, t)), /名單上的人/);
+    }
+    assert.deepEqual(b.call('listUsers', a).data.roster, ['名單上的人']);
+  });
+  test('名單不影響權限：名單上的名字仍需核准，核准時暱稱規則不變', () => {
+    const { b, a } = world();
+    b.call('setRoster', a, { names: ['隊員甲', '新隊員'] });
+    const p = b.token('p@example.com');
+    assert.equal(b.call('me', p).data.status, 'pending');
+    assert.equal(code(b.call('listMedia', p)), 'PENDING');
+    assert.equal(code(b.call('setUser', a, { email: 'p@example.com', status: 'approved', role: 'member', nickname: '隊員甲' })), 'CONFLICT');
+    assert.equal(code(b.call('setUser', a, { email: 'p@example.com', status: 'approved', role: 'member', nickname: '新隊員' })), 'OK');
+    assert.equal(b.call('me', p).data.nickname, '新隊員');
+  });
+});

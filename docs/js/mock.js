@@ -22,6 +22,7 @@ const users = [
   user('former@example.com', '前隊員', 'guest', 'revoked'),
 ];
 users[0].fixedAdmin = true;
+let roster = ['隊長', ...NUMS.map((n) => `隊員${n}`), '隊員十'];
 const PERSONA = {
   admin: 'captain@example.com', member: 'runner1@example.com', guest: 'friend1@example.com',
   pending: 'newbie1@example.com', revoked: 'former@example.com',
@@ -173,7 +174,18 @@ const actions = {
   },
   listUsers(me) {
     requireRole(me, 'admin');
-    return { users };
+    return { users, roster };
+  },
+  setRoster(me, { names }) {
+    requireRole(me, 'admin');
+    if (!Array.isArray(names) || names.length > 50) fail('BAD_REQUEST', '名單最多 50 人');
+    const seen = new Set();
+    roster = names.map((n) => String(n).replace(/\s+/g, ' ').trim()).filter((n) => {
+      if (!n || n.length > 30 || seen.has(n.toLowerCase())) return false;
+      seen.add(n.toLowerCase());
+      return true;
+    });
+    return { roster };
   },
   setUser(me, { email, status, role, nickname }) {
     requireRole(me, 'admin');

@@ -13,6 +13,9 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
   const statsBox = h('div');
   const pendingBox = h('div');
   const usersBox = h('div');
+  const rosterBox = h('div');
+  let roster = []; // 隊員名單：核准時可挑選的暱稱
+  let takenNames = new Set(); // 已核准者使用中的暱稱（小寫）
   const mediaList = h('ul', { class: 'admin-list' });
   const mediaStatus = h('p', { class: 'muted', role: 'status' });
   const moreMedia = h('button', { type: 'button', class: 'btn btn-ghost', hidden: true }, '載入更多');
@@ -25,6 +28,7 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
     section('h-pending', '待核准', pendingBox),
     section('h-stats', '用量', statsBox),
     section('h-users', '所有使用者', usersBox),
+    section('h-roster', '隊員名單', rosterBox),
     section('h-media', '媒體管理', mediaStatus, mediaList, moreMedia));
 
   const retryBox = (box, error, task) => box.replaceChildren(
@@ -61,7 +65,18 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
   function nicknameField(value, label) {
     const input = h('input', { type: 'text', value, placeholder: '例如：阿明', autocomplete: 'off' });
     const message = h('span', { class: 'field-error', role: 'alert', hidden: true });
-    const field = h('label', { class: 'field' }, label, input, message);
+    // 名單上還沒有人使用的名字；選了就填進暱稱欄，仍可再手動修改
+    const free = roster.filter((name) => !takenNames.has(name.toLowerCase()) || name === value);
+    const picker = free.length ? select({ 'aria-label': '從隊員名單選擇' },
+      [['', '從隊員名單選擇…'], ...free.map((name) => [name, name])], '') : null;
+    if (picker) {
+      picker.addEventListener('change', () => {
+        if (!picker.value) return;
+        input.value = picker.value;
+        input.dispatchEvent(new Event('input'));
+      });
+    }
+    const field = h('div', { class: 'field-group' }, h('label', { class: 'field' }, label, input), picker, message);
     const show = (text) => {
       message.textContent = text;
       message.hidden = !text;
@@ -143,7 +158,11 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
 
   async function loadUsers() {
     try {
-      const { users } = await api('listUsers');
+      const data = await api('listUsers');
+      const { users } = data;
+      roster = Array.isArray(data.roster) ? data.roster : [];
+      takenNames = new Set(users.filter((u) => u.status === 'approved' && u.nickname).map((u) => u.nickname.toLowerCase()));
+      renderRoster();
       const pending = users.filter((u) => u.status === 'pending');
       const others = users.filter((u) => u.status !== 'pending');
       pendingBox.replaceChildren(pending.length
@@ -154,6 +173,27 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
       retryBox(pendingBox, error, loadUsers);
       retryBox(usersBox, error, loadUsers);
     }
+  }
+
+  function renderRoster() {
+    const area = h('textarea', { rows: 10, 'aria-label': '隊員名單，一行一個名字', placeholder: '一行一個名字' });
+    area.value = roster.join('\n');
+    rosterBox.replaceChildren(
+      h('p', { class: 'muted' }, '一行一個名字。核准申請時可以直接從這份名單挑選暱稱；名單只有管理員看得到，不影響任何人的權限。'),
+      h('label', { class: 'field' }, '名單', area),
+      h('div', { class: 'btn-row' },
+        h('button', {
+          type: 'button', class: 'btn btn-small', onclick: (event) => withBusy(event.currentTarget, async () => {
+            const names = area.value.split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+            const tooLong = names.find((name) => name.length > NICKNAME_MAX);
+            if (tooLong) { toast(`「${tooLong}」超過 ${NICKNAME_MAX} 字。`, 'error'); return; }
+            try {
+              await api('setRoster', { names });
+            } catch (error) { toast(errorText(error), 'error'); return; }
+            toast('名單已儲存。', 'success');
+            await loadUsers();
+          }),
+        }, '儲存名單')));
   }
 
   function mediaRow(item) {

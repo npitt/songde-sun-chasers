@@ -102,6 +102,8 @@ function readSettings_() {
     maxVideoBytes: limit('maxVideoBytes'),
     maxTotalBytes: limit('maxTotalBytes'),
     maxActiveUploads: limit('maxActiveUploads'),
+    // 隊員名單：核准時可直接挑選的暱稱，一行一個。只有管理員讀得到。
+    roster: cellText_(raw.roster).split('\n').map(function (name) { return name.trim(); }).filter(Boolean),
     allowedOrigins: cellText_(raw.allowedOrigins).split(/[\s,]+/).filter(Boolean)
       .map(function (origin) { return origin.replace(/\/+$/, '').toLowerCase(); })
   };

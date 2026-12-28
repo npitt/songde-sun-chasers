@@ -29,6 +29,7 @@ function getActions_() {
     saveLegs: { minRole: 'member', handler: actionSaveLegs_ },
     listUsers: { minRole: 'admin', handler: actionListUsers_ },
     setUser: { minRole: 'admin', handler: actionSetUser_ },
+    setRoster: { minRole: 'admin', handler: actionSetRoster_ },
     adminStats: { minRole: 'admin', handler: actionAdminStats_ }
   };
 }
