@@ -35,6 +35,7 @@ function actionGetLegs_() {
     return {
       version: settings.legsVersion,
       startTime: settings.startTime,
+      cars: settings.cars,
       legs: loadLegs_(),
       runners: loadUsers_().filter(function (user) {
         return user.status === 'approved' && ROLE_RANK[user.role] >= ROLE_RANK.member && user.nickname;
@@ -70,6 +71,15 @@ function checkLegInput_(input, index) {
   return out;
 }
 
+/** 車輛分配說明；只回傳有帶的那台車，沒帶的維持原值。回傳值的鍵是 Settings 的鍵。 */
+function checkCars_(input) {
+  if (!isPlainObject_(input)) throw badRequest_('車輛分配資料有誤，請重新載入後再試');
+  var out = {};
+  if (input.A !== undefined) out.carA = checkLine_(input.A, LIMITS.carInfo, 'A 車的說明');
+  if (input.B !== undefined) out.carB = checkLine_(input.B, LIMITS.carInfo, 'B 車的說明');
+  return out;
+}
+
 function actionSaveLegs_(user, params) {
   if (!isInteger_(params.version, 0, Number.MAX_SAFE_INTEGER)) throw badRequest_('棒次表資料有誤，請重新載入後再試');
   if (!Array.isArray(params.legs) || params.legs.length > LEG_COUNT) {
@@ -83,6 +93,7 @@ function actionSaveLegs_(user, params) {
     return leg;
   });
   var startTime = params.startTime === undefined ? undefined : checkStartTime_(params.startTime);
+  var cars = params.cars === undefined ? undefined : checkCars_(params.cars);
 
   return withLock_(function () {
     var current = readSettings_().legsVersion;
@@ -91,7 +102,8 @@ function actionSaveLegs_(user, params) {
     }
     var legs = loadLegs_();
     changes.forEach(function (change) { Object.assign(legs[change.leg - 1], change); });
-    saveLegRows_(legs, current + 1, startTime);
+    saveLegRows_(legs, current + 1, startTime); // 先更新版本
+    if (cars) writeSettings_(cars);
     return { version: current + 1 };
   });
 }

@@ -289,3 +289,47 @@ describe('隊員名單 setRoster / listUsers.roster', () => {
     assert.equal(b.call('me', p).data.nickname, '新隊員');
   });
 });
+
+describe('車輛分配 getLegs.cars / saveLegs.cars', () => {
+  const version = (b, t) => b.call('getLegs', t).data.version;
+  test('預設兩台車都是空字串；親友也讀得到', () => {
+    const { b, g } = world();
+    assert.deepEqual(b.call('getLegs', g).data.cars, { A: '', B: '' });
+  });
+  test('隊員可儲存；只帶一台車時另一台維持原值；版本遞增', () => {
+    const { b, g, m } = world();
+    const v = version(b, m);
+    assert.equal(code(b.call('saveLegs', m, { version: v, legs: [], cars: { A: '  駕駛  甲；乘客 乙 ', B: '駕駛 丙' } })), 'OK');
+    assert.deepEqual(b.call('getLegs', g).data.cars, { A: '駕駛 甲；乘客 乙', B: '駕駛 丙' });
+    assert.equal(code(b.call('saveLegs', m, { version: v + 1, legs: [], cars: { B: '' } })), 'OK');
+    assert.deepEqual(b.call('getLegs', g).data.cars, { A: '駕駛 甲；乘客 乙', B: '' });
+    assert.equal(version(b, m), v + 2);
+  });
+  test('不帶 cars 時不變更', () => {
+    const { b, m } = world();
+    b.call('saveLegs', m, { version: version(b, m), legs: [], cars: { A: '甲', B: '乙' } });
+    b.call('saveLegs', m, { version: version(b, m), legs: [{ leg: 1, note: 'x' }] });
+    assert.deepEqual(b.call('getLegs', m).data.cars, { A: '甲', B: '乙' });
+  });
+  test('格式錯誤 → BAD_REQUEST，且不寫入任何東西', () => {
+    const { b, m } = world();
+    const v = version(b, m);
+    for (const cars of ['x', [], { A: 1 }, { B: 'x'.repeat(201) }]) {
+      assert.equal(code(b.call('saveLegs', m, { version: v, legs: [{ leg: 1, note: '不該寫入' }], cars })), 'BAD_REQUEST', JSON.stringify(cars).slice(0, 40));
+    }
+    assert.equal(version(b, m), v);
+    assert.equal(b.call('getLegs', m).data.legs[0].note, '');
+  });
+  test('版本衝突時不寫入車輛分配；親友不可儲存', () => {
+    const { b, g, m } = world();
+    const v = version(b, m);
+    assert.equal(code(b.call('saveLegs', m, { version: v + 5, legs: [], cars: { A: '甲' } })), 'CONFLICT');
+    assert.equal(code(b.call('saveLegs', g, { version: v, legs: [], cars: { A: '甲' } })), 'FORBIDDEN');
+    assert.deepEqual(b.call('getLegs', m).data.cars, { A: '', B: '' });
+  });
+  test('公式開頭的文字原樣讀回', () => {
+    const { b, m } = world();
+    b.call('saveLegs', m, { version: version(b, m), legs: [], cars: { A: '=1+1', B: '@x' } });
+    assert.deepEqual(b.call('getLegs', m).data.cars, { A: '=1+1', B: '@x' });
+  });
+});

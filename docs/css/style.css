@@ -223,3 +223,8 @@ dialog::backdrop { background: #000c; }
   main { padding-block: 0.75rem 1.5rem; }
   .skip-link:focus { top: calc(8px + env(safe-area-inset-top)); }
 }
+
+/* 棒次表上方的車輛分配 */
+.car-info dl { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.75rem; margin: 0; }
+.car-info dt { font-weight: 700; white-space: nowrap; }
+.car-info dd { margin: 0; }

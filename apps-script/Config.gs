@@ -47,7 +47,8 @@ var LIMITS = {
   idToken: 4096,
   body: 8 * MB_,
   pendingUsers: 500,
-  rosterSize: 50
+  rosterSize: 50,
+  carInfo: 200
 };
 
 var CHUNK_UNIT = 256 * KB_;

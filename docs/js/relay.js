@@ -15,7 +15,7 @@ function formatPace(pace) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 // 範圍與後端相同
-const LIMITS = { paceMin: 1, paceMax: 60, distanceMin: 0, distanceMax: 300, section: 200, note: 200 };
+const LIMITS = { paceMin: 1, paceMax: 60, distanceMin: 0, distanceMax: 300, section: 200, note: 200, carInfo: 200 };
 /** 接受「6:30」或「6.5」；空白為 null，格式錯誤或超出範圍為 NaN。 */
 function parsePace(text) {
   const value = text.trim().replace('：', ':');
@@ -56,7 +56,8 @@ function normalize(data) {
   const legs = Array.from({ length: 30 }, (_, i) => ({
     section: '', distanceKm: null, runner: '', car: '', paceMinPerKm: null, note: '', ...byLeg.get(i + 1), leg: i + 1,
   }));
-  return { version: data.version, startTime: data.startTime, legs, runners: data.runners || [] };
+  const cars = { A: data.cars?.A || '', B: data.cars?.B || '' };
+  return { version: data.version, startTime: data.startTime, legs, runners: data.runners || [], cars };
 }
 
 gate(document.getElementById('app'), 'guest', async (me, root) => {
@@ -117,6 +118,9 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
         hasRole(me, 'admin')
           ? h('p', {}, '尚未設定暱稱，請到', h('a', { href: './admin.html' }, '管理頁'), '設定。')
           : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')) : '',
+      data.cars.A || data.cars.B ? h('section', { class: 'card car-info', 'aria-labelledby': 'h-cars' },
+        h('h2', { id: 'h-cars' }, '車輛分配'),
+        h('dl', {}, ['A', 'B'].map((car) => [h('dt', {}, `${car} 車`), h('dd', {}, data.cars[car] || '尚未填寫')]))) : '',
       h('p', {}, `出發時間：${data.startTime ? formatDateTime(data.startTime) : '尚未設定'}（台灣時間；時間為依距離與配速的推算）`),
       summary,
       h('div', { class: 'table-wrap' }, h('table', { class: 'legs' },
@@ -127,6 +131,11 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
 
   function renderEdit() {
     const startInput = h('input', { type: 'datetime-local', value: toLocalInput(data.startTime) });
+    const carInputs = {
+      A: h('input', { type: 'text', maxlength: LIMITS.carInfo, value: data.cars.A, placeholder: '例如：駕駛 阿明；乘客 小華、阿德…' }),
+      B: h('input', { type: 'text', maxlength: LIMITS.carInfo, value: data.cars.B, placeholder: '例如：駕駛 阿明；乘客 小華、阿德…' }),
+    };
+    Object.values(carInputs).forEach((input) => input.addEventListener('input', () => { dirty = true; }));
     const warning = h('div', { class: 'notice notice-warn', hidden: true, role: 'status' });
     const conflict = h('div', { class: 'notice notice-error', hidden: true, role: 'alert' });
     const rows = data.legs.map((leg) => {
@@ -209,7 +218,8 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
         if (!legs) return;
         const startTime = fromLocalInput(startInput.value);
         try {
-          await api('saveLegs', { version: data.version, startTime, legs });
+          const cars = { A: carInputs.A.value.replace(/\s+/g, ' ').trim(), B: carInputs.B.value.replace(/\s+/g, ' ').trim() };
+          await api('saveLegs', { version: data.version, startTime, legs, cars });
         } catch (error) {
           if (error.code !== 'CONFLICT') { toast(errorText(error), 'error'); return; }
           conflict.hidden = false;
@@ -237,6 +247,9 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
     root.replaceChildren(
       h('h2', {}, '編輯棒次表'),
       h('label', { class: 'field' }, '出發時間（台灣時間）', startInput),
+      h('div', { class: 'field-grid' },
+        h('label', { class: 'field' }, 'A 車（駕駛與乘客）', carInputs.A),
+        h('label', { class: 'field' }, 'B 車（駕駛與乘客）', carInputs.B)),
       warning,
       h('p', { class: 'muted' }, '點開各棒編輯。配速可填 6:30 或 6.5。'),
       isMock ? h('button', {

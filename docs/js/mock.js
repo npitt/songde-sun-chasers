@@ -43,6 +43,7 @@ const media = Array.from({ length: 45 }, (_, i) => {
 
 let version = 1;
 let startTime = '2027-04-10T06:00:00+08:00';
+let cars = { A: '駕駛 隊長；乘客 隊員一、隊員二、隊員三、隊員四', B: '駕駛 隊員五；乘客 隊員六、隊員七、隊員八、隊員九' };
 let legs = Array.from({ length: 30 }, (_, i) => ({
   leg: i + 1, section: `示範區段 ${i + 1}`, distanceKm: 6.5 + (i % 4) * 0.4,
   runner: i % 10 === 0 ? '隊長' : `隊員${NUMS[(i % 10) - 1]}`, car: Math.floor(i / 5) % 2 ? 'B' : 'A',
@@ -162,13 +163,14 @@ const actions = {
   },
   getLegs(me) {
     requireRole(me, 'guest');
-    return { version, startTime, legs, runners: runners() };
+    return { version, startTime, cars, legs, runners: runners() };
   },
   saveLegs(me, params) {
     requireRole(me, 'member');
     if (params.version !== version) fail('CONFLICT');
     legs = clone(params.legs);
     startTime = params.startTime;
+    if (params.cars) cars = { ...cars, ...params.cars };
     version += 1;
     return { version };
   },
