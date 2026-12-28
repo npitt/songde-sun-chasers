@@ -228,3 +228,19 @@ dialog::backdrop { background: #000c; }
 .car-info dl { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.75rem; margin: 0; }
 .car-info dt { font-weight: 700; white-space: nowrap; }
 .car-info dd { margin: 0; }
+
+/* 行前準備頁的經驗談（可摺疊） */
+.kb details { border-top: 1px solid var(--line); }
+.kb details:first-of-type { margin-top: 0.75rem; }
+.kb summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 48px; padding-block: 0.6rem; cursor: pointer; font-weight: 600; list-style: none; }
+.kb summary::-webkit-details-marker { display: none; }
+.kb summary::after { content: "＋"; flex: none; color: var(--muted); font-weight: 400; }
+.kb details[open] > summary::after { content: "－"; }
+.kb details ul { margin: 0 0 0.9rem; }
+.kb details li { margin-block: 0.4rem; }
+/* 行前準備清單的來源標註 */
+.src-legend { font-size: 0.95rem; line-height: 2; }
+.checklist .tag, .src-legend .tag { font-size: 0.78rem; line-height: 1.5; white-space: nowrap; vertical-align: 0.08em; }
+.src-official { color: var(--danger); }
+.src-advice { color: var(--link); }
+.src-friend { color: var(--ok); }
