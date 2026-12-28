@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="個人裝備、補給車必備物品與重要期限">
+  <title>行前準備｜松德追日小隊</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2316204a'/%3E%3Ccircle cx='16' cy='20' r='8' fill='%23ff8a3d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="module" src="./js/prep.js"></script>
+</head>
+<body>
+  <noscript><p class="noscript">請開啟 JavaScript 以使用選單與互動功能。</p></noscript>
+  <main>
+    <h1>行前準備</h1>
+    <p>勾選紀錄只存在這支手機（或電腦）的瀏覽器裡。</p>
+    <section class="card" aria-labelledby="personal">
+      <h2 id="personal">個人裝備 <span class="count" data-count="list-personal"></span></h2>
+      <ul class="checklist" id="list-personal">
+        <li><label><input type="checkbox" data-key="p-id"><span>身分證</span></label></li>
+        <li><label><input type="checkbox" data-key="p-nhi"><span>健保卡</span></label></li>
+        <li><label><input type="checkbox" data-key="p-vest"><span>反光背心（夜間必穿）</span></label></li>
+        <li><label><input type="checkbox" data-key="p-head"><span>頭燈（夜間必戴）</span></label></li>
+        <li><label><input type="checkbox" data-key="p-tail"><span>尾燈（夜間必戴）</span></label></li>
+      </ul>
+      <p class="muted">夜間時段：04/10 17:00–04/11 07:00。</p>
+    </section>
+    <section class="card" aria-labelledby="car-a">
+      <h2 id="car-a">補給車 A <span class="count" data-count="list-a"></span></h2>
+      <ul class="checklist" id="list-a">
+        <li><label><input type="checkbox" data-key="a-lamp"><span>頭燈 2 個以上</span></label></li>
+        <li><label><input type="checkbox" data-key="a-vest"><span>反光背心 5 件</span></label></li>
+        <li><label><input type="checkbox" data-key="a-sticker"><span>車輛編號貼紙（貼在前擋風玻璃右上方及左後方）</span></label></li>
+        <li><label><input type="checkbox" data-key="a-nav"><span>導航（建議自備）</span></label></li>
+        <li><label><input type="checkbox" data-key="a-phone"><span>手機（建議自備）</span></label></li>
+        <li><label><input type="checkbox" data-key="a-power"><span>行動電源（建議自備）</span></label></li>
+        <li><label><input type="checkbox" data-key="a-radio"><span>無線電（建議自備）</span></label></li>
+      </ul>
+    </section>
+    <section class="card" aria-labelledby="car-b">
+      <h2 id="car-b">補給車 B <span class="count" data-count="list-b"></span></h2>
+      <ul class="checklist" id="list-b">
+        <li><label><input type="checkbox" data-key="b-lamp"><span>頭燈 2 個以上</span></label></li>
+        <li><label><input type="checkbox" data-key="b-vest"><span>反光背心 5 件</span></label></li>
+        <li><label><input type="checkbox" data-key="b-sticker"><span>車輛編號貼紙（貼在前擋風玻璃右上方及左後方）</span></label></li>
+        <li><label><input type="checkbox" data-key="b-nav"><span>導航（建議自備）</span></label></li>
+        <li><label><input type="checkbox" data-key="b-phone"><span>手機（建議自備）</span></label></li>
+        <li><label><input type="checkbox" data-key="b-power"><span>行動電源（建議自備）</span></label></li>
+        <li><label><input type="checkbox" data-key="b-radio"><span>無線電（建議自備）</span></label></li>
+      </ul>
+    </section>
+    <section class="card" aria-labelledby="dates">
+      <h2 id="dates">重要期限 <span class="count" data-count="list-dates"></span></h2>
+      <ul class="checklist" id="list-dates">
+        <li><label><input type="checkbox" data-key="d-swap"><span><strong>2027/03/07</strong> 替換隊員期限（簡章另一處寫 02/05，待大會確認）</span></label></li>
+        <li><label><input type="checkbox" data-key="d-address"><span><strong>2027/04/05 18:00</strong> 確認物資郵寄地址截止</span></label></li>
+        <li><label><input type="checkbox" data-key="d-gather"><span><strong>2027/04/10 05:00–06:00</strong> 集合（出發梯次以大會活動手冊公告為準）</span></label></li>
+        <li><label><input type="checkbox" data-key="d-vote"><span><strong>2027/04/11 10:00</strong> 創意影片獎票選截止</span></label></li>
+      </ul>
+    </section>
+    <button type="button" class="btn btn-ghost" id="reset">清除勾選</button>
+  </main>
+</body>
+</html>

@@ -1,0 +1,231 @@
+// 登入、登出、權限閘門（僅為畫面體驗，真正的授權在後端）。
+import { GOOGLE_CLIENT_ID } from './config.js';
+import { api, errorText } from './api.js';
+import { isMock, canLeaveMock, getToken, setToken, mockRole, store } from './session.js';
+import { h, select, toast, renderChrome } from './ui.js';
+
+const RANK = { guest: 1, member: 2, admin: 3 };
+export const hasRole = (me, role) => me?.status === 'approved' && RANK[me.role] >= RANK[role];
+
+let chrome = null;
+let currentMe = null;
+let lastMe = null; // 最後一次成功取得的身分，重新登入時比對用
+let onSignedIn = () => location.reload();
+let gisReady = null;
+
+export function logout() {
+  if (isMock) store.set('mockRole', 'none');
+  else {
+    store.remove('idToken');
+    window.google?.accounts?.id?.disableAutoSelect();
+  }
+  location.reload();
+}
+
+function setMe(me) {
+  currentMe = me;
+  if (me) lastMe = me;
+  if (!chrome) return;
+  chrome.account.replaceChildren();
+  if (me) {
+    chrome.account.append(
+      h('span', { class: 'account-name' }, me.nickname || me.name || me.email || '已登入'),
+      h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: logout }, '登出'));
+  } else if (!getToken()) {
+    chrome.account.append(h('a', { class: 'btn btn-ghost btn-small', href: './index.html#login' }, '登入'));
+  }
+  if (chrome.adminLink && hasRole(me, 'admin')) chrome.adminLink.hidden = false;
+}
+
+function mockBanner() {
+  const picker = select({ 'aria-label': '示範身分' }, [
+    ['none', '未登入'], ['pending', '待核准'], ['guest', '親友'], ['member', '隊員'], ['admin', '管理員'], ['revoked', '已撤銷'],
+  ], mockRole() || 'none');
+  picker.addEventListener('change', () => {
+    store.set('mockRole', picker.value);
+    location.reload();
+  });
+  return h('div', { class: 'mock-banner' },
+    h('span', {}, '示範模式：假資料，重新整理即還原'),
+    h('label', {}, '身分 ', picker),
+    canLeaveMock && h('button', {
+      type: 'button', class: 'btn btn-small', onclick: () => {
+        store.remove('mock');
+        const url = new URL(location.href);
+        url.searchParams.delete('mock');
+        location.replace(url);
+      },
+    }, '離開示範模式'));
+}
+
+/** 每頁都要呼叫一次。 */
+export function initPage() {
+  chrome = renderChrome();
+  if (isMock) document.querySelector('.site-header').after(mockBanner());
+  window.addEventListener('auth:expired', showRelogin);
+}
+
+export async function fetchMe() {
+  if (!getToken()) {
+    setMe(null);
+    return null;
+  }
+  try {
+    const me = await api('me', {}, { silent: true });
+    setMe(me);
+    return me;
+  } catch (error) {
+    setMe(null);
+    if (error.code === 'UNAUTHENTICATED') return null;
+    throw error;
+  }
+}
+
+function loadGis() {
+  gisReady ??= new Promise((resolve, reject) => {
+    const script = h('script', { src: 'https://accounts.google.com/gsi/client', async: true });
+    script.onload = () => {
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: ({ credential }) => {
+          setToken(credential);
+          onSignedIn();
+        },
+      });
+      resolve();
+    };
+    script.onerror = () => {
+      gisReady = null;
+      script.remove();
+      reject(new Error('GIS load failed'));
+    };
+    document.head.append(script);
+  });
+  return gisReady;
+}
+
+function inAppNotice() {
+  const ua = navigator.userAgent;
+  const isLine = /\bLine\//i.test(ua);
+  if (!isLine && !/FBAN|FBAV|Instagram|Messenger/i.test(ua)) return null;
+  const url = new URL(location.href);
+  url.searchParams.set('openExternalBrowser', '1');
+  return h('div', { class: 'notice notice-warn' },
+    h('p', {}, 'Google 不允許在 App 內建瀏覽器登入。請改用 Safari 或 Chrome 開啟本頁。'),
+    isLine
+      ? h('a', { class: 'btn', href: url.href }, '用外部瀏覽器開啟')
+      : h('p', {}, '請從右上角選單選擇「用瀏覽器開啟」。'));
+}
+
+export function loginControls() {
+  if (isMock) {
+    const roles = [['admin', '管理員'], ['member', '隊員'], ['guest', '親友'], ['pending', '新申請者']];
+    return h('div', { class: 'login' },
+      h('p', { class: 'muted' }, '示範模式不需 Google 登入，請選一個身分：'),
+      h('div', { class: 'btn-row' }, roles.map(([role, label]) => h('button', {
+        type: 'button', class: 'btn', onclick: () => { store.set('mockRole', role); onSignedIn(); },
+      }, `以${label}登入`))));
+  }
+  const slot = h('div', { class: 'gis-slot' }, '載入 Google 登入中…');
+  const box = h('div', { class: 'login' }, inAppNotice(), slot);
+  if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith('YOUR_')) {
+    slot.textContent = '網站尚未設定 Google 登入（GOOGLE_CLIENT_ID）。';
+    return box;
+  }
+  const render = () => loadGis().then(() => {
+    slot.replaceChildren();
+    window.google.accounts.id.renderButton(slot, {
+      theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with', locale: 'zh_TW', width: 260,
+    });
+  }).catch(() => {
+    slot.replaceChildren(
+      h('p', {}, '無法載入 Google 登入，請檢查網路。'),
+      h('button', { type: 'button', class: 'btn', onclick: render }, '重試'));
+  });
+  render();
+  return box;
+}
+
+/** 使用中登入過期：以對話框重新登入，保留頁面上尚未儲存的內容。 */
+function showRelogin() {
+  if (document.getElementById('relogin')) return;
+  const previous = lastMe;
+  const dialog = h('dialog', { id: 'relogin', class: 'sheet', 'aria-labelledby': 'relogin-title' });
+  // Esc、Android 返回手勢、按鈕都走 close 事件，下次過期才能再開一次
+  dialog.addEventListener('close', () => dialog.remove());
+  // 對話框關掉後仍保留這個處理函式：遲到的 Google 回呼不可整頁重載而遺失修改
+  onSignedIn = async () => {
+    try {
+      const me = await fetchMe();
+      if (!me) {
+        toast('登入沒有成功，請再試一次。', 'error');
+        return;
+      }
+      if (!previous || me.email !== previous.email || me.role !== previous.role || me.status !== previous.status) {
+        location.reload();
+        return;
+      }
+      if (dialog.open) dialog.close();
+      toast('已重新登入，請再試一次。', 'success');
+    } catch (error) {
+      toast(errorText(error), 'error');
+    }
+  };
+  dialog.append(
+    h('h2', { id: 'relogin-title' }, '請重新登入'),
+    h('p', {}, '登入已過期。重新登入後，可繼續剛才的操作。'),
+    loginControls(),
+    h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => dialog.close() }, '稍後再說'));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export function statusPanel(me, minRole) {
+  if (me.status === 'pending') {
+    return h('section', { class: 'card gate' },
+      h('h2', {}, '已送出申請，等待隊長核准'),
+      h('p', {}, `登入帳號：${me.email || ''}`),
+      h('p', { class: 'muted' }, '核准後即可查看相簿與棒次表。'),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn', onclick: () => location.reload() }, '重新檢查'),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: logout }, '登出')));
+  }
+  if (me.status === 'revoked') {
+    return h('section', { class: 'card gate' },
+      h('h2', {}, '此帳號權限已被撤銷'),
+      h('p', {}, '如有疑問請聯絡隊長。'),
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: logout }, '登出'));
+  }
+  return h('section', { class: 'card gate' },
+    h('h2', {}, '沒有權限'),
+    h('p', {}, minRole === 'admin' ? '這一頁只有管理員可以使用。' : '你的身分無法使用這一頁。'));
+}
+
+/** 需權限的頁面：通過後呼叫 onReady(me, root)。 */
+export async function gate(root, minRole, onReady) {
+  const run = async () => {
+    root.replaceChildren(h('p', { class: 'loading', role: 'status' }, '載入中…'));
+    try {
+      const me = await fetchMe();
+      if (!me) {
+        onSignedIn = () => location.reload();
+        root.replaceChildren(h('section', { class: 'card gate' },
+          h('h2', {}, '請先登入'),
+          h('p', {}, '這一頁需要登入並經隊長核准後才能查看。'),
+          loginControls()));
+        return;
+      }
+      if (!hasRole(me, minRole)) {
+        root.replaceChildren(statusPanel(me, minRole));
+        return;
+      }
+      root.replaceChildren();
+      await onReady(me, root);
+    } catch (error) {
+      root.replaceChildren(h('section', { class: 'card gate' },
+        h('p', { role: 'alert' }, errorText(error)),
+        h('button', { type: 'button', class: 'btn', onclick: run }, '重試')));
+    }
+  };
+  await run();
+}

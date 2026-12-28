@@ -1,0 +1,231 @@
+'use strict';
+// Mock 模式煙霧測試：7 頁 × 6 身分 × 2 視窗，加上版面、XSS 與 fileId 檢查。
+const { test, describe, before, after } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { startStatic, routeContext, chromium, ROOT } = require('../helpers/web');
+
+const PAGES = ['index', 'info', 'route', 'prep', 'relay', 'gallery', 'admin'];
+const ROLES = ['none', 'pending', 'revoked', 'guest', 'member', 'admin'];
+const VIEWPORTS = { mobile: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
+const MIN_ROLE = { relay: ['guest', 'member', 'admin'], gallery: ['guest', 'member', 'admin'], admin: ['admin'] };
+
+let site; let browser;
+before(async () => { site = await startStatic(); browser = await chromium.launch(); });
+after(async () => { await browser?.close(); await site?.close(); });
+
+async function visit(name, role, viewport, { mockPatch } = {}) {
+  const context = await browser.newContext({ viewport });
+  const external = [];
+  await routeContext(context, { external });
+  if (mockPatch) {
+    const source = fs.readFileSync(path.join(ROOT, 'docs/js/mock.js'), 'utf8');
+    await context.route('**/docs/js/mock.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `${source}\n${mockPatch}` }));
+  }
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=${role}`);
+  await page.locator('.site-header').waitFor();
+  await settle(page);
+  return { page, context, errors, external };
+}
+async function settle(page) {
+  await page.waitForLoadState('networkidle');
+  await page.waitForFunction(() => ![...document.querySelectorAll('.loading, [role=status]')].some((e) => /載入中|確認登入狀態中/.test(e.textContent)));
+}
+const noOverflow = async (page, label) => {
+  const r = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const over = [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > width + 1)
+      .slice(0, 5).map((e) => `${e.tagName}.${e.className}`);
+    return { scroll: document.documentElement.scrollWidth, width, over };
+  });
+  assert.ok(r.scroll <= r.width, `${label} 橫向溢出 ${r.scroll} > ${r.width}：${r.over.join(', ')}`);
+};
+const smallTargets = (page) => page.evaluate(() => [...document.querySelectorAll(
+  'button, select, textarea, summary, input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]), a.btn, label.btn, nav a, .checklist label')]
+  .filter((e) => e.checkVisibility() && !e.closest('.visually-hidden'))
+  .map((e) => ({ e, r: e.getBoundingClientRect() }))
+  .filter(({ r }) => r.width > 0 && (r.height < 43.5 || r.width < 43.5))
+  .map(({ e, r }) => `${e.tagName}.${e.className}「${e.textContent.trim().slice(0, 12)}」${Math.round(r.width)}x${Math.round(r.height)}`));
+
+async function checkGate(page, name, role) {
+  const text = await page.locator('main').innerText();
+  const allowed = MIN_ROLE[name];
+  if (allowed) {
+    const content = { relay: 'table.legs', gallery: '.grid', admin: '#h-users' }[name];
+    assert.equal(await page.locator(content).count(), allowed.includes(role) ? 1 : 0, `${name}/${role} 內容閘門`);
+    if (role === 'none') assert.match(text, /請先登入/);
+    else if (role === 'pending') assert.match(text, /等待隊長核准/);
+    else if (role === 'revoked') assert.match(text, /已被撤銷/);
+    else if (!allowed.includes(role)) assert.match(text, /沒有權限/);
+  }
+  const canWrite = ['member', 'admin'].includes(role);
+  if (name === 'relay') assert.equal(await page.getByRole('button', { name: '編輯棒次表' }).count(), canWrite ? 1 : 0);
+  if (name === 'gallery') assert.equal(await page.locator('.uploader').count(), canWrite ? 1 : 0);
+  if (name === 'index') {
+    if (role === 'pending') assert.match(text, /等待隊長核准/);
+    if (role === 'revoked') assert.match(text, /已被撤銷/);
+    if (role === 'none') assert.match(text, /隊員與親友登入/);
+  }
+  assert.equal(await page.locator('nav a[href="./admin.html"]').isVisible(), role === 'admin' || name === 'admin', `${name}/${role} 管理連結`);
+}
+
+for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
+  describe(`${vp} ${viewport.width}x${viewport.height}`, () => {
+    for (const name of PAGES) {
+      for (const role of ROLES) {
+        test(`${name} / ${role}`, async () => {
+          const { page, context, errors, external } = await visit(name, role, viewport);
+          try {
+            await checkGate(page, name, role);
+            await noOverflow(page, name);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(external.filter((u) => !u.startsWith('data:')), []);
+          } finally { await context.close(); }
+        });
+      }
+    }
+  });
+}
+
+describe('互動狀態（390px）', () => {
+  test('觸控目標 ≥ 44px（各頁、編輯模式、燈箱、上傳清單）', async () => {
+    const found = new Set();
+    for (const name of PAGES) {
+      const { page, context } = await visit(name, 'admin', VIEWPORTS.mobile);
+      if (name === 'relay') { await page.getByRole('button', { name: '編輯棒次表' }).click(); await page.locator('details summary').first().click(); }
+      if (name === 'gallery') {
+        await page.locator('#files').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(10) });
+      }
+      (await smallTargets(page)).forEach((s) => found.add(`${name}: ${s}`));
+      if (name === 'gallery') {
+        await page.locator('.grid button').first().click();
+        await page.getByRole('button', { name: '編輯', exact: true }).click();
+        (await smallTargets(page)).forEach((s) => found.add(`lightbox: ${s}`));
+      }
+      await context.close();
+    }
+    assert.deepEqual([...found], []);
+  });
+
+  const XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>';
+  const inject = (v) => `media.forEach((m) => { m.caption = ${v.caption}; });
+    users.forEach((u) => { u.nickname = ${v.name}; u.name = ${v.name}; });
+    legs.forEach((l) => { l.note = ${v.note}; l.section = ${v.note}; l.runner = ${v.name}; });`;
+
+  for (const name of ['index', 'relay', 'gallery', 'admin']) {
+    test(`XSS：${name} 的說明／暱稱／備註只顯示為文字`, async () => {
+      const s = JSON.stringify(XSS);
+      const { page, context, errors } = await visit(name, 'admin', VIEWPORTS.mobile, { mockPatch: inject({ caption: s, name: s, note: s }) });
+      try {
+        const clean = async () => {
+          assert.equal(await page.evaluate(() => window.__xss), undefined);
+          assert.equal(await page.locator('main img[src="x"], main script, header img, header script').count(), 0);
+        };
+        await page.getByText('<img src=x', { exact: false }).first().waitFor({ state: 'attached' });
+        await clean();
+        if (name === 'relay') { await page.getByRole('button', { name: '編輯棒次表' }).click(); await clean(); }
+        if (name === 'gallery') {
+          await page.locator('.grid button').first().click();
+          assert.equal(await page.locator('.box-caption').textContent(), XSS);
+          await page.getByRole('button', { name: '編輯', exact: true }).click();
+          await clean();
+        }
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+
+    test(`超長無空白字串不造成橫向溢出：${name}`, async () => {
+      const w = (n) => JSON.stringify('W'.repeat(n));
+      const { page, context } = await visit(name, 'admin', VIEWPORTS.mobile, { mockPatch: inject({ caption: w(500), name: w(30), note: w(200) }) });
+      try {
+        await noOverflow(page, name);
+        if (name === 'relay') { await page.getByRole('button', { name: '編輯棒次表' }).click(); await page.locator('details summary').first().click(); await noOverflow(page, 'relay 編輯'); }
+        if (name === 'gallery') {
+          await page.locator('.grid button').first().click();
+          const box = await page.locator('.lightbox').evaluate((e) => [e.scrollWidth, e.clientWidth]);
+          assert.ok(box[0] <= box[1], `燈箱橫向溢出 ${box}`);
+        }
+      } finally { await context.close(); }
+    });
+  }
+
+  test('不合法 fileId：縮圖與燈箱不產生 URL', async () => {
+    const patch = 'media[0].fileId = \'bad/../id"?x=1\'; media[0].type = "image";';
+    const { page, context } = await visit('gallery', 'admin', VIEWPORTS.mobile, { mockPatch: patch });
+    try {
+      const first = page.locator('.grid > li').first();
+      await first.getByText('無法載入縮圖').waitFor();
+      assert.equal(await first.locator('img').count(), 0);
+      await first.locator('button').click();
+      await page.getByText('無法顯示這個檔案。').waitFor();
+      assert.equal(await page.locator('.stage img, .stage iframe').count(), 0);
+    } finally { await context.close(); }
+  });
+
+  test('真實模式 mediaUrls：不合法回 null，合法組出規格網址', async () => {
+    const context = await browser.newContext();
+    await context.route('**/docs/js/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: "export const APPS_SCRIPT_URL='http://127.0.0.1:1/x';export const GOOGLE_CLIENT_ID='c';" }));
+    const page = await context.newPage();
+    await page.goto(`${site.origin}/docs/info.html`);
+    const out = await page.evaluate(async () => {
+      const { mediaUrls } = await import('./js/api.js');
+      const ids = ['', 'a b', 'a/b', 'a?b', 'a&b', '"><img>', '../x', undefined, null, 'ok_ID-1'];
+      return Promise.all(ids.map((fileId) => mediaUrls({ fileId })));
+    });
+    await context.close();
+    assert.ok(out.slice(0, -1).every((v) => v === null), JSON.stringify(out));
+    assert.deepEqual(out.at(-1), {
+      thumb: 'https://drive.google.com/thumbnail?id=ok_ID-1&sz=w600',
+      large: 'https://drive.google.com/thumbnail?id=ok_ID-1&sz=w2000',
+      preview: 'https://drive.google.com/file/d/ok_ID-1/preview',
+      download: 'https://drive.google.com/uc?export=download&id=ok_ID-1',
+    });
+  });
+
+  test('行前清單勾選存 localStorage，重新整理後保留', async () => {
+    const { page, context } = await visit('prep', 'none', VIEWPORTS.mobile);
+    await page.locator('input[data-key="p-id"]').check();
+    await page.reload();
+    await settle(page);
+    assert.equal(await page.locator('input[data-key="p-id"]').isChecked(), true);
+    await context.close();
+  });
+
+  test('Mock：取消他人上傳回 FORBIDDEN，admin 例外', async () => {
+    const { page, context } = await visit('gallery', 'member', VIEWPORTS.mobile);
+    const out = await page.evaluate(async () => {
+      const { api } = await import('./js/api.js');
+      const { store } = await import('./js/session.js');
+      const as = (role) => store.set('mockRole', role);
+      const init = async () => (await api('initUpload', { name: 'a.jpg', mimeType: 'image/jpeg', size: 10 })).uploadId;
+      const cancel = (uploadId) => api('cancelUpload', { uploadId }).then(() => 'OK', (e) => e.code);
+      as('admin'); const adminUpload = await init();
+      as('member'); const others = await cancel(adminUpload); const mine = await init();
+      as('admin'); return { others, byAdmin: await cancel(mine) };
+    });
+    assert.deepEqual(out, { others: 'FORBIDDEN', byAdmin: 'OK' });
+    await context.close();
+  });
+
+  test('Mock 模式流程：上傳（直傳失敗改中繼）、重試、棒次衝突', async () => {
+    const { page, context, errors } = await visit('gallery', 'member', VIEWPORTS.mobile);
+    await page.locator('#files').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(600 * 1024) });
+    await page.getByRole('button', { name: /開始上傳/ }).click();
+    await page.locator('.upload-status', { hasText: '上傳完成' }).waitFor();
+    await page.goto(`${site.origin}/docs/relay.html`);
+    await page.getByRole('button', { name: '編輯棒次表' }).click();
+    await page.getByRole('button', { name: '示範：模擬他人同時修改' }).click();
+    await page.getByText('示範：已模擬另一人儲存').waitFor();
+    await page.getByRole('button', { name: '儲存', exact: true }).click();
+    await page.getByText('其他人已經更新棒次表').waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+});

@@ -1,0 +1,256 @@
+// Mock 後端：記憶體假資料，依 API 契約模擬權限與上傳流程。重新整理即還原。
+import { ApiError } from './api.js';
+import { mockRole } from './session.js';
+
+const CHUNK = 256 * 1024;
+const RANK = { guest: 1, member: 2, admin: 3 };
+const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const fail = (code, message) => { throw new ApiError(code, message); };
+
+const user = (email, nickname, role, status, name = `示範帳號 ${nickname}`) => ({
+  email, name, nickname, picture: '', role, status, fixedAdmin: false,
+  requestedAt: '2026-12-01T12:00:00+08:00', approvedAt: status === 'approved' ? '2026-12-02T12:00:00+08:00' : null,
+});
+const NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+const users = [
+  user('captain@example.com', '隊長', 'admin', 'approved'),
+  ...NUMS.map((n, i) => user(`runner${i + 1}@example.com`, `隊員${n}`, 'member', 'approved')),
+  user('friend1@example.com', '親友一', 'guest', 'approved'),
+  user('newbie1@example.com', '', 'guest', 'pending', '示範帳號 新朋友一'),
+  user('newbie2@example.com', '', 'guest', 'pending', '示範帳號 新朋友二'),
+  user('former@example.com', '前隊員', 'guest', 'revoked'),
+];
+users[0].fixedAdmin = true;
+const PERSONA = {
+  admin: 'captain@example.com', member: 'runner1@example.com', guest: 'friend1@example.com',
+  pending: 'newbie1@example.com', revoked: 'former@example.com',
+};
+const runners = () => users.filter((u) => u.status === 'approved' && u.role !== 'guest' && u.nickname).map((u) => u.nickname);
+
+const media = Array.from({ length: 45 }, (_, i) => {
+  const video = i % 7 === 3;
+  const owner = i % 4 === 0 ? 'runner1@example.com' : `runner${(i % 8) + 2}@example.com`;
+  return {
+    id: `m${i + 1}`, fileId: `mock_${i + 1}`, type: video ? 'video' : 'image',
+    name: `demo-${i + 1}.${video ? 'mp4' : 'jpg'}`, caption: i % 3 === 0 ? '' : `示範${video ? '影片' : '照片'} ${i + 1}`,
+    leg: i % 5 === 0 ? null : (i % 30) + 1, ownerEmail: owner,
+    createdAt: new Date(Date.UTC(2026, 11, 20) - i * 3600e3).toISOString(),
+    size: video ? 36_000_000 + i * 1000 : 2_400_000 + i * 1000, hidden: i === 5, deleted: false,
+  };
+});
+
+let version = 1;
+let startTime = '2027-04-10T06:00:00+08:00';
+let legs = Array.from({ length: 30 }, (_, i) => ({
+  leg: i + 1, section: `示範區段 ${i + 1}`, distanceKm: 6.5 + (i % 4) * 0.4,
+  runner: i % 10 === 0 ? '隊長' : `隊員${NUMS[(i % 10) - 1]}`, car: Math.floor(i / 5) % 2 ? 'B' : 'A',
+  paceMinPerKm: i < 24 ? 6 + (i % 3) * 0.5 : null, note: i === 0 ? '示範備註：起跑棒' : '',
+}));
+
+const sessions = new Map();
+const localUrls = new Map();
+let uploadCount = 0;
+let putCount = 0;
+let failedOnce = false;
+
+function toMedia(item, me) {
+  const { ownerEmail, deleted, ...rest } = item;
+  return {
+    ...rest,
+    hidden: me.role === 'admin' ? item.hidden : false,
+    uploaderNickname: users.find((u) => u.email === ownerEmail)?.nickname || '未設定暱稱',
+    mine: ownerEmail === me.email,
+  };
+}
+
+function requireRole(me, role) {
+  if (me.status === 'pending') fail('PENDING');
+  if (me.status === 'revoked') fail('REVOKED');
+  if (RANK[me.role] < RANK[role]) fail('FORBIDDEN');
+}
+const findMedia = (id) => media.find((m) => m.id === id && !m.deleted) || fail('NOT_FOUND');
+function ownMedia(me, id) {
+  requireRole(me, 'guest');
+  const item = findMedia(id);
+  if (me.role !== 'admin' && (item.ownerEmail !== me.email || me.role === 'guest')) fail('FORBIDDEN');
+  return item;
+}
+const session = (me, id) => {
+  requireRole(me, 'member');
+  const s = sessions.get(id);
+  return s && s.email === me.email ? s : fail('NOT_FOUND');
+};
+
+const actions = {
+  me(me) {
+    const { email, name, nickname, picture, status } = me;
+    return { status, role: status === 'approved' ? me.role : null, email, name, nickname, picture };
+  },
+  listMedia(me, { cursor, limit = 30, type, leg, uploader }) {
+    requireRole(me, 'guest');
+    const all = media
+      .filter((m) => !m.deleted && (me.role === 'admin' || !m.hidden))
+      .filter((m) => (!type || m.type === type) && (!leg || m.leg === leg))
+      .map((m) => toMedia(m, me))
+      .filter((m) => !uploader || m.uploaderNickname === uploader)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const from = Number(cursor) || 0;
+    const size = Math.min(limit, 60);
+    return { items: all.slice(from, from + size), nextCursor: from + size < all.length ? String(from + size) : null };
+  },
+  initUpload(me, { name, mimeType, size }) {
+    requireRole(me, 'member');
+    if (!/^(image|video)\//.test(mimeType)) fail('UNSUPPORTED_TYPE');
+    if (size > (mimeType.startsWith('image/') ? 20 : 200) * 1024 * 1024) fail('TOO_LARGE');
+    uploadCount += 1;
+    const uploadId = `up${uploadCount}`;
+    sessions.set(uploadId, { email: me.email, name, mimeType, size, received: 0, mediaId: null });
+    return { uploadId, sessionUrl: `mock:${uploadId}`, chunkSize: CHUNK };
+  },
+  uploadStatus(me, { uploadId }) {
+    const s = session(me, uploadId);
+    return { done: s.received >= s.size, nextOffset: s.received };
+  },
+  uploadChunk(me, { uploadId, offset, dataBase64 }) {
+    const s = session(me, uploadId);
+    // 檔名含 fail 的檔案第一次傳送時中斷，用來示範重試
+    if (s.name.includes('fail') && !failedOnce) { failedOnce = true; fail('INTERNAL'); }
+    if (offset !== s.received) fail('BAD_REQUEST');
+    s.received = Math.min(s.size, offset + atob(dataBase64).length);
+    return { done: s.received >= s.size, nextOffset: s.received };
+  },
+  cancelUpload(me, { uploadId }) {
+    requireRole(me, 'member');
+    const s = sessions.get(uploadId);
+    if (!s) return {};
+    if (s.email !== me.email && me.role !== 'admin') fail('FORBIDDEN', '只能取消自己的上傳');
+    if (s.mediaId) fail('CONFLICT', '這個檔案已上傳完成，如要移除請到相簿刪除');
+    sessions.delete(uploadId);
+    return {};
+  },
+  completeUpload(me, { uploadId, caption = '', leg = null }) {
+    const s = session(me, uploadId);
+    if (s.mediaId) return toMedia(findMedia(s.mediaId), me);
+    if (s.received < s.size) fail('BAD_REQUEST');
+    const item = {
+      id: `n${uploadId}`, fileId: `mock_${uploadId}`, type: s.mimeType.startsWith('video/') ? 'video' : 'image',
+      name: s.name, caption: caption.slice(0, 500), leg, ownerEmail: me.email,
+      createdAt: new Date().toISOString(), size: s.size, hidden: false, deleted: false,
+    };
+    media.unshift(item);
+    s.mediaId = item.id;
+    if (s.url) localUrls.set(item.fileId, s.url);
+    return toMedia(item, me);
+  },
+  updateMedia(me, { id, caption, leg }) {
+    const item = ownMedia(me, id);
+    if (caption !== undefined) item.caption = caption.slice(0, 500);
+    if (leg !== undefined) item.leg = leg;
+    return toMedia(item, me);
+  },
+  deleteMedia(me, { id }) {
+    ownMedia(me, id).deleted = true;
+    return {};
+  },
+  setMediaHidden(me, { id, hidden }) {
+    requireRole(me, 'admin');
+    const item = findMedia(id);
+    item.hidden = !!hidden;
+    return toMedia(item, me);
+  },
+  getLegs(me) {
+    requireRole(me, 'guest');
+    return { version, startTime, legs, runners: runners() };
+  },
+  saveLegs(me, params) {
+    requireRole(me, 'member');
+    if (params.version !== version) fail('CONFLICT');
+    legs = clone(params.legs);
+    startTime = params.startTime;
+    version += 1;
+    return { version };
+  },
+  listUsers(me) {
+    requireRole(me, 'admin');
+    return { users };
+  },
+  setUser(me, { email, status, role, nickname }) {
+    requireRole(me, 'admin');
+    const target = users.find((u) => u.email === email) || fail('NOT_FOUND');
+    if (target.fixedAdmin && (status !== 'approved' || role !== 'admin')) fail('FORBIDDEN', '主要管理員不可被降級或撤銷');
+    const next = nickname === undefined ? target.nickname : String(nickname).replace(/\s+/g, ' ').trim();
+    if (next.length > 30) fail('BAD_REQUEST', '暱稱不可超過 30 字');
+    if (status === 'approved') {
+      if (!next) fail('BAD_REQUEST', '核准時必須填寫暱稱');
+      if (users.some((u) => u !== target && u.status === 'approved' && u.nickname === next)) {
+        fail('CONFLICT', '這個暱稱已經有人使用，請換一個');
+      }
+    }
+    const old = target.nickname;
+    Object.assign(target, { status, role: role || target.role, nickname: next });
+    target.approvedAt = status === 'approved' ? new Date().toISOString() : null;
+    if (old && next && old !== next && legs.some((l) => l.runner === old)) {
+      legs.forEach((l) => { if (l.runner === old) l.runner = next; });
+      version += 1;
+    }
+    return target;
+  },
+  adminStats(me) {
+    requireRole(me, 'admin');
+    const live = media.filter((m) => !m.deleted);
+    return {
+      totalBytes: live.reduce((sum, m) => sum + m.size, 0), limitBytes: 5 * 1024 ** 3,
+      mediaCount: live.length, userCount: users.length, pendingCount: users.filter((u) => u.status === 'pending').length,
+    };
+  },
+};
+
+export async function mockCall(action, params) {
+  await wait();
+  const me = users.find((u) => u.email === PERSONA[mockRole()]) || fail('UNAUTHENTICATED');
+  const handler = actions[action] || fail('BAD_REQUEST');
+  return clone(handler(me, clone(params)));
+}
+
+/** 模擬直傳：奇數次中途失敗（走中繼備援），偶數次成功。 */
+export async function mockPut(sessionUrl, file, onProgress, signal) {
+  const s = sessions.get(sessionUrl.slice('mock:'.length));
+  if (!s) throw new Error('no session');
+  s.url = URL.createObjectURL(file);
+  putCount += 1;
+  const broken = putCount % 2 === 1;
+  const steps = broken ? [0.1, 0.25] : [0.25, 0.5, 0.75, 1];
+  for (const p of steps) {
+    await wait(120);
+    if (signal?.aborted) throw new Error('aborted');
+    onProgress(p);
+  }
+  if (broken) {
+    s.received = Math.floor((s.size * 0.25) / CHUNK) * CHUNK;
+    throw new Error('mock CORS failure');
+  }
+  s.received = s.size;
+}
+
+function art(label, hue, size) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">`
+    + `<rect width="100" height="100" fill="hsl(${hue},55%,28%)"/><circle cx="50" cy="66" r="22" fill="hsl(28,95%,60%)"/>`
+    + `<path d="M0 66H100V100H0Z" fill="hsl(${hue},50%,18%)"/>`
+    + `<text x="50" y="30" font-size="11" text-anchor="middle" fill="#fff">${label}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function mockMediaUrls(item) {
+  const n = Number(String(item.fileId).replace(/\D/g, '')) || 0;
+  const video = item.type === 'video';
+  const local = localUrls.get(item.fileId);
+  const label = `${video ? '示範影片' : '示範照片'} ${n}`;
+  const picture = local && !video ? local : art(label, (210 + n * 23) % 360, 600);
+  return {
+    thumb: picture,
+    large: picture,
+    preview: local && video ? local : picture,
+    download: local || picture,
+  };
+}
