@@ -110,6 +110,7 @@ function readSettings_() {
     chatPerUserDaily: limit('chatPerUserDaily'),
     chatTotalDaily: limit('chatTotalDaily'),
     chatUsage: cellText_(raw.chatUsage),
+    prepChecks: cellText_(raw.prepChecks),
     // 車輛分配：A、B 兩台車的駕駛與乘客說明，登入並核准的人都看得到。
     cars: { A: cellText_(raw.carA), B: cellText_(raw.carB) },
     // 隊員名單：核准時可直接挑選的暱稱，一行一個。只有管理員讀得到。

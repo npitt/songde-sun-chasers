@@ -439,3 +439,7 @@ dialog::backdrop { background: #000c; }
 .mini-hero .hero-runner { bottom: 0.1rem; width: 1.55rem; height: 1.4rem; cursor: default; pointer-events: none; }
 .mini-hero .hero-runner svg { height: 1.47rem; }
 @media print { .mini-hero { display: none; } }
+
+/* 行前準備：共用清單的標示與「誰勾的」 */
+.tag-shared { font-size: 0.75rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; }
+.checklist label .checked-by { margin-left: auto; padding-left: 0.5rem; font-size: 0.8rem; color: var(--ok); white-space: nowrap; text-decoration: none; }

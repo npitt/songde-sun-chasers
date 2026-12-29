@@ -54,6 +54,7 @@ var LIMITS = {
   carInfo: 200,
   placeName: 60,
   placeNote: 200,
+  placeUrl: 2000, // 從瀏覽器網址列複製的 Google 地圖網址常常超過 500 字
   places: 200,
   chatTurns: 12, // 一次帶上來的對話則數
   chatQuestion: 500,

@@ -1,6 +1,7 @@
 // 比賽當天的進度卡片：交棒打卡、依配速推估位置、各人的 Google 地圖位置分享連結。
 // 網站不讀取任何人的 GPS；真實位置由隊員自己用 Google 地圖 App 分享。
 import { api, errorText } from './api.js';
+import { racePhase } from './phase.js';
 import { hasRole } from './auth.js';
 import { h, toast, withBusy, formatDateTime } from './ui.js';
 import { ROUTE } from './route-data.js';
@@ -195,7 +196,8 @@ export function createTrack(me, { getLegs, getStartTime = () => null, onLog, com
         h('button', {
           type: 'button', class: 'btn track-main', disabled: pending, onclick: () => checkIn({}, '已打卡。'),
         }, label),
-        h('details', { class: 'track-late' },
+        // 補登只在比賽期間與賽後才有用；起跑前不顯示，畫面乾淨一點
+        racePhase() === 'before' ? null : h('details', { class: 'track-late' },
           h('summary', {}, '忘了按？補登實際時間'),
           h('label', { class: 'field' }, '實際時間（台灣時間）', lateInput),
           h('button', {

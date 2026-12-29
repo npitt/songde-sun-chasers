@@ -91,6 +91,11 @@ function buildMini() {
     h('span', { class: 'hero-runner' }, runnerArt.cloneNode(true)));
   for (const node of mini.querySelectorAll('[id]')) node.removeAttribute('id');
   brand.after(mini);
+  // 瀏覽器還留著舊的樣式檔時，小橫幅會變成一大塊；高度不對就不顯示，等下次載到新樣式
+  if (mini.getBoundingClientRect().height > 60) {
+    mini.remove();
+    return null;
+  }
   top.closest('.site-header').classList.add('with-mini');
   // 大橫幅幾乎捲出畫面（只剩頁首高度以內）時才顯示
   const sync = () => mini.classList.toggle('shown', hero.getBoundingClientRect().bottom < 72);

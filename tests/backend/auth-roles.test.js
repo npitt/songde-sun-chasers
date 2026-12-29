@@ -60,7 +60,7 @@ const MIN = {
   me: null, signIn: null, listMedia: 'guest', initUpload: 'member', uploadChunk: 'member', uploadStatus: 'member',
   completeUpload: 'member', cancelUpload: 'member', updateMedia: 'member', deleteMedia: 'member', setMediaHidden: 'admin',
   getLegs: 'guest', saveLegs: 'member', listUsers: 'admin', setUser: 'admin', setRoster: 'admin', adminStats: 'admin',
-  listPlaces: 'guest', savePlace: 'member', deletePlace: 'member', chat: 'member',
+  listPlaces: 'guest', savePlace: 'member', deletePlace: 'member', chat: 'member', lookupPlace: 'member', getPrep: 'guest', setPrepCheck: 'member',
   getTrack: 'guest', checkIn: 'member', setShareLink: 'member', resetTrack: 'admin',
 };
 const RANK = { guest: 1, member: 2, admin: 3 };

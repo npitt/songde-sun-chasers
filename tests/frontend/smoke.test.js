@@ -354,11 +354,11 @@ describe('互動狀態（390px）', () => {
       const xss = '<img src=x onerror="window.__xss=1">';
       await page.locator('.place-form summary').click();
       await page.locator('.place-form select').selectOption('stay');
-      await page.locator('.place-form input').nth(0).fill(xss);
-      await page.locator('.place-form input').nth(1).fill('https://evil.example.com/maps');
+      await page.locator('.place-form input').nth(1).fill(xss);
+      await page.locator('.place-form input').nth(0).fill('https://evil.example.com/maps');
       await page.getByRole('button', { name: '新增', exact: true }).click();
       await page.getByText('地圖連結請貼上 Google 地圖的分享連結').waitFor();
-      await page.locator('.place-form input').nth(1).fill('');
+      await page.locator('.place-form input').nth(0).fill('');
       await page.getByRole('button', { name: '新增', exact: true }).click();
       await page.getByText('已新增。').waitFor();
       const added = page.locator('.place', { hasText: '<img src=x' });
@@ -369,7 +369,7 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(await smallTargets(page), []);
 
       await added.getByRole('button', { name: '修改' }).click();
-      await page.locator('.place-form input').nth(0).fill('台東的飯店');
+      await page.locator('.place-form input').nth(1).fill('台東的飯店');
       await page.getByRole('button', { name: '儲存修改' }).click();
       await page.locator('.place', { hasText: '台東的飯店' }).waitFor();
       // 別人新增的不能改
@@ -436,6 +436,61 @@ describe('互動狀態（390px）', () => {
       assert.equal(await page.evaluate(() => sessionStorage.getItem('chatLog')), '[]');
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
+  });
+
+  test('新增地點：貼上地圖連結自動帶出店名與分類，可修改；自己填過的名稱不會被蓋掉；讀不到時提示自己填', async () => {
+    const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
+    try {
+      const form = page.locator('.place-form');
+      const [link, name] = [form.locator('input').nth(0), form.locator('input').nth(1)];
+      await form.locator('summary').click();
+      await link.fill(`https://www.google.com/maps/place/${encodeURIComponent('花蓮海景民宿')}/@23.9,121.6,17z`);
+      await link.dispatchEvent('change');
+      await form.getByText('已帶入店名與分類').waitFor();
+      assert.equal(await name.inputValue(), '花蓮海景民宿');
+      assert.equal(await form.locator('select').inputValue(), 'stay');
+      // 帶入的名稱沒改過時，換連結會跟著換
+      await link.fill('https://maps.app.goo.gl/Another12345');
+      await link.dispatchEvent('change');
+      await page.waitForFunction(() => document.querySelectorAll('.place-form input')[1].value === '示範店家');
+      assert.equal(await form.locator('select').inputValue(), 'food');
+      // 自己改過名稱後，再換連結也不會被蓋掉
+      await name.fill('我取的名字');
+      await link.fill('https://maps.app.goo.gl/Third123456');
+      await link.dispatchEvent('change');
+      await page.waitForFunction(() => document.querySelector('.place-lookup').textContent === '');
+      assert.equal(await name.inputValue(), '我取的名字');
+      await form.getByRole('button', { name: '新增', exact: true }).click();
+      await page.getByText('已新增。').waitFor();
+      assert.equal(await page.locator('.place', { hasText: '我取的名字' }).locator('a.btn').getAttribute('href'), 'https://maps.app.goo.gl/Third123456');
+      // 讀不到店名
+      await page.locator('.place-form summary').click();
+      await page.locator('.place-form input').nth(0).fill('https://maps.app.goo.gl/NoName12345');
+      await page.locator('.place-form input').nth(0).dispatchEvent('change');
+      await page.getByText('這個連結讀不到店名，請自己填名稱。').waitFor();
+      await noOverflow(page, '新增地點');
+      assert.deepEqual(await smallTargets(page), []);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('補登打卡時間：起跑前不顯示，比賽期間與賽後才出現；階段以整天切換', async () => {
+    const before = await visit('index', 'member', VIEWPORTS.mobile);
+    await before.page.locator('#login .track-main').waitFor();
+    assert.equal(await before.page.locator('.track-late').count(), 0);
+    const phases = await before.page.evaluate(async () => {
+      const { racePhase } = await import('./js/phase.js');
+      return ['2027-04-08T23:59:59+08:00', '2027-04-09T00:00:00+08:00', '2027-04-11T23:59:59+08:00', '2027-04-12T00:00:00+08:00'].map((t) => racePhase(Date.parse(t)));
+    });
+    assert.deepEqual(phases, ['before', 'race', 'race', 'after']);
+    await before.context.close();
+    for (const phase of ['race', 'after']) {
+      const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=${phase}`);
+      await page.locator('#login .track-late').waitFor();
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
   });
 
   test('路線與地點：親友只能看美食，不能新增；未登入只看到找附近', async () => {
@@ -505,6 +560,45 @@ describe('互動狀態（390px）', () => {
     });
   });
 
+  test('行前清單：隊員的補給車清單是全隊共用（顯示誰勾的、不存本機），個人裝備只存本機；清除只清自己的', async () => {
+    const { page, context, errors } = await visit('prep', 'member', VIEWPORTS.mobile);
+    try {
+      await page.locator('body[data-prep="team"]').waitFor();
+      const item = (key) => page.locator(`label:has(input[data-key="${key}"])`);
+      // 別人已經勾的看得到
+      await item('a-nav').locator('.checked-by').waitFor();
+      assert.equal(await item('a-nav').locator('input').isChecked(), true);
+      assert.equal(await item('a-nav').locator('.checked-by').textContent(), '隊員二 已確認');
+      await item('a-lamp').locator('input').check();
+      await item('a-lamp').locator('.checked-by').waitFor();
+      await item('p-id').locator('input').check();
+      assert.match(await page.locator('[data-count="list-a"]').textContent(), /^2 \/ 13$/);
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('songde-prep-checks'))), ['p-id']);
+      await noOverflow(page, 'prep 共用清單');
+      assert.deepEqual(await smallTargets(page), []);
+      await page.getByRole('button', { name: '清除我的勾選' }).click();
+      assert.equal(await item('p-id').locator('input').isChecked(), false);
+      assert.equal(await item('a-lamp').locator('input').isChecked(), true);
+      await item('a-nav').locator('input').uncheck();
+      await page.waitForFunction(() => !document.querySelector('label:has(input[data-key="a-nav"]) .checked-by'));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('行前清單：後端存不成功時勾選退回原狀；親友與未登入的人勾共用清單只存本機', async () => {
+    const mockPatch = "actions.setPrepCheck = () => fail('INTERNAL', '系統發生錯誤，請稍後再試');";
+    const broken = await visit('prep', 'member', VIEWPORTS.mobile, { mockPatch });
+    await broken.page.locator('body[data-prep="team"]').waitFor();
+    await broken.page.locator('input[data-key="b-vest"]').click();
+    await broken.page.getByText('系統發生錯誤').waitFor();
+    assert.equal(await broken.page.locator('input[data-key="b-vest"]').isChecked(), false);
+    await broken.context.close();
+    const guest = await visit('prep', 'guest', VIEWPORTS.mobile);
+    await guest.page.locator('input[data-key="b-vest"]').check();
+    assert.deepEqual(await guest.page.evaluate(() => JSON.parse(localStorage.getItem('songde-prep-checks'))), ['b-vest']);
+    assert.equal(await guest.page.locator('.checked-by').count(), 0);
+    assert.deepEqual(guest.errors, []);
+    await guest.context.close();
+  });
   test('行前清單勾選存 localStorage，重新整理後保留', async () => {
     const { page, context } = await visit('prep', 'none', VIEWPORTS.mobile);
     await page.locator('input[data-key="p-id"]').check();

@@ -53,7 +53,7 @@ async function start() {
     const item = editing;
     const category = select({}, CATEGORIES.map(([value, label]) => [value, label]), item?.category || 'food');
     const name = h('input', { type: 'text', maxlength: LIMITS.name, value: item?.name || '', placeholder: '例如：東河包子' });
-    const mapUrl = h('input', { type: 'url', inputmode: 'url', value: item?.mapUrl || '', placeholder: 'https://maps.app.goo.gl/…（可不填）' });
+    const mapUrl = h('input', { type: 'url', inputmode: 'url', value: item?.mapUrl || '', placeholder: 'https://maps.app.goo.gl/…' });
     const note = h('input', { type: 'text', maxlength: LIMITS.note, value: item?.note || '', placeholder: '例如：第 9 棒附近，早上 6 點開' });
     const save = (event) => withBusy(event.currentTarget, async () => {
       const payload = { category: category.value, name: name.value.replace(/\s+/g, ' ').trim(), mapUrl: mapUrl.value.trim(), note: note.value.replace(/\s+/g, ' ').trim() };
@@ -73,13 +73,42 @@ async function start() {
         toast(errorText(error), 'error');
       }
     });
+    // 貼上連結就自動帶出店名與分類；帶出來的只是建議，隊員可以改，自己打過的字不會被蓋掉
+    const status = h('p', { class: 'muted place-lookup', role: 'status' });
+    let looked = item?.mapUrl || '';
+    let autoName = '';
+    async function lookup() {
+      const url = mapUrl.value.trim();
+      if (!url || url === looked || !MAP_URL.test(url)) return;
+      looked = url;
+      status.textContent = '讀取店名中…';
+      try {
+        const found = await api('lookupPlace', { mapUrl: url });
+        if (mapUrl.value.trim() !== url) return; // 等待期間又換了連結
+        const untouched = !name.value.trim() || name.value === autoName;
+        if (found.name && untouched) {
+          name.value = found.name;
+          autoName = found.name;
+          if (!item) category.value = found.category;
+          status.textContent = '已帶入店名與分類，確認沒問題就按下面的按鈕；不對可以直接改。';
+        } else {
+          status.textContent = found.name ? '' : '這個連結讀不到店名，請自己填名稱。';
+        }
+      } catch (error) {
+        status.textContent = `讀不到店名（${errorText(error)}），請自己填名稱。`;
+      }
+    }
+    mapUrl.addEventListener('paste', () => setTimeout(lookup, 0));
+    mapUrl.addEventListener('change', lookup);
     const field = (label, control) => h('label', { class: 'field' }, label, control);
     return h('details', { class: 'place-form', open: !!item },
       h('summary', {}, item ? `修改：${item.name}` : '新增地點'),
+      h('p', { class: 'muted' }, '貼上 Google 地圖的連結就好，店名和分類會自動帶出來。連結怎麼拿：在 Google 地圖 App 打開店家 → 分享 → 複製連結。'),
       h('div', { class: 'field-grid' },
-        field('分類', category), field('名稱', name),
-        field('Google 地圖連結（選填）', mapUrl), field('備註（選填）', note)),
-      h('p', { class: 'muted' }, '連結怎麼拿：在 Google 地圖 App 打開店家 → 分享 → 複製連結。沒填連結時，會用名稱在 Google 地圖搜尋。'),
+        field('Google 地圖連結', mapUrl), field('名稱', name),
+        field('分類', category), field('備註（選填）', note)),
+      status,
+      h('p', { class: 'muted' }, '沒有連結也可以只填名稱，導航時會用名稱在 Google 地圖搜尋。'),
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn', onclick: save }, item ? '儲存修改' : '新增'),
         item ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { editing = null; render(); } }, '取消') : null));

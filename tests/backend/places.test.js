@@ -107,3 +107,73 @@ describe('地點清單 listPlaces / savePlace / deletePlace', () => {
     assert.equal(list(b, m)[0].mapUrl, '');
   });
 });
+
+describe('貼上地圖連結自動帶出店名 lookupPlace', () => {
+  const redirect = (to) => ({ getResponseCode: () => 302, getContentText: () => '', getAllHeaders: () => ({ location: to }), getHeaders: () => ({}) });
+  const page = (status) => ({ getResponseCode: () => status, getContentText: () => '<html>', getAllHeaders: () => ({}), getHeaders: () => ({}) });
+  /** hops: { 短連結: 轉址目的地 | 狀態碼 }；回傳實際連過的網址。 */
+  function withHops(b, hops) {
+    const asked = [];
+    b.state.fault = (url, options) => {
+      if (!url.includes('goo.gl')) return undefined;
+      asked.push(url);
+      assert.equal(options.followRedirects, false);
+      const to = hops[url];
+      return typeof to === 'string' ? redirect(to) : page(to || 404);
+    };
+    return asked;
+  }
+  const LONG = 'https://www.google.com/maps/place/%E6%9D%B1%E6%B2%B3%E5%8C%85%E5%AD%90/@22.97,121.30,17z/data=!3m1!4b1?entry=ttu';
+
+  test('短連結：跟著轉址拿到完整網址，取出店名並猜分類', () => {
+    const { b, m } = world();
+    const asked = withHops(b, { [MAP]: LONG });
+    const r = b.call('lookupPlace', m, { mapUrl: ` ${MAP} ` });
+    assert.deepEqual(r.data, { mapUrl: MAP, name: '東河包子', category: 'food' });
+    assert.deepEqual(asked, [MAP]);
+  });
+  test('完整網址不必連線；加號當空白；依名稱猜住宿與去程', () => {
+    const { b, m } = world();
+    const asked = withHops(b, {});
+    const at = (name) => b.call('lookupPlace', m, { mapUrl: `https://www.google.com/maps/place/${name}/@23,121,17z` }).data;
+    assert.deepEqual([at('The+Gaya+Hotel').name, at('The+Gaya+Hotel').category], ['The Gaya Hotel', 'stay']);
+    assert.equal(at(encodeURIComponent('花蓮某某民宿')).category, 'stay');
+    assert.equal(at(encodeURIComponent('蘇澳服務區')).category, 'trip');
+    assert.equal(at(encodeURIComponent('池上飯包')).category, 'food');
+    assert.equal(b.call('lookupPlace', m, { mapUrl: 'https://maps.google.com/?q=%E9%B9%BF%E9%87%8E%E9%AB%98%E5%8F%B0' }).data.name, '鹿野高台');
+    assert.deepEqual(asked, []);
+  });
+  test('取不到店名時回空字串，不報錯：只有座標、轉址失敗、連不上、編碼壞掉', () => {
+    const { b, m } = world();
+    const other = 'https://maps.app.goo.gl/Other99999';
+    withHops(b, { [MAP]: 404, [other]: 'https://www.google.com/maps/place/22.7636,121.0395/@22.76,121.03,17z' });
+    assert.equal(b.call('lookupPlace', m, { mapUrl: MAP }).data.name, '');
+    assert.equal(b.call('lookupPlace', m, { mapUrl: other }).data.name, '');
+    assert.equal(b.call('lookupPlace', m, { mapUrl: 'https://www.google.com/maps/place/%E6%9D%B1%ZZ/@1,2' }).data.name, '');
+    b.state.fault = (url) => { if (url.includes('goo.gl')) throw new Error('network'); return undefined; };
+    assert.deepEqual(b.call('lookupPlace', m, { mapUrl: MAP }).data, { mapUrl: MAP, name: '', category: 'food' });
+  });
+  test('轉址只跟到 Google 地圖：轉到別的網站就停，最多跟三次', () => {
+    const { b, m } = world();
+    const evil = 'https://evil.example.com/maps/place/Hacked/';
+    let asked = withHops(b, { [MAP]: evil });
+    assert.equal(b.call('lookupPlace', m, { mapUrl: MAP }).data.name, '');
+    assert.deepEqual(asked, [MAP]);
+    const loop = 'https://maps.app.goo.gl/Loop000001';
+    asked = withHops(b, { [MAP]: loop, [loop]: MAP });
+    assert.equal(b.call('lookupPlace', m, { mapUrl: MAP }).data.name, '');
+    assert.equal(asked.length, 3);
+  });
+  test('名稱過長會截短、控制字元清掉；不是 Google 地圖的連結與空白一律拒絕；親友不能用', () => {
+    const { b, g, m } = world();
+    const asked = withHops(b, {});
+    const long = b.call('lookupPlace', m, { mapUrl: `https://www.google.com/maps/place/${encodeURIComponent(`店\u0001${'長'.repeat(90)}`)}/@1,2` }).data.name;
+    assert.equal(long.length <= 60, true);
+    assert.doesNotMatch(long, /\u0001/);
+    for (const mapUrl of ['', '   ', 'https://evil.example.com/maps', 'http://maps.app.goo.gl/abcde', undefined, 5]) {
+      assert.equal(code(b.call('lookupPlace', m, { mapUrl })), 'BAD_REQUEST', String(mapUrl));
+    }
+    assert.equal(code(b.call('lookupPlace', g, { mapUrl: MAP })), 'FORBIDDEN');
+    assert.deepEqual(asked, []);
+  });
+});
