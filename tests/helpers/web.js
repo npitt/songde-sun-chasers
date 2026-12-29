@@ -101,6 +101,17 @@ async function routeContext(context, { shim, backend, staticOrigin, external }) 
     external.push(route.request().url());
     return route.abort();
   });
+  // 天氣服務：回傳固定的假預報（現在起 48 小時，每小時一筆）
+  await context.route('https://api.open-meteo.com/**', (route) => {
+    const count = new URL(route.request().url()).searchParams.get('latitude').split(',').length;
+    const hour = Math.floor(Date.now() / 3600000) * 3600;
+    const time = Array.from({ length: 48 }, (_, i) => hour + (i - 2) * 3600);
+    const one = {
+      current: { time: hour, interval: 900, precipitation: 0 },
+      hourly: { time, temperature_2m: time.map(() => 23.4), relative_humidity_2m: time.map(() => 81), precipitation_probability: time.map(() => 30) },
+    };
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(count > 1 ? Array(count).fill(one) : one) });
+  });
   await context.route('https://www.google.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>map</title>' }));
   if (!shim) return;
   await context.route('**/docs/js/config.js', (route) => route.fulfill({

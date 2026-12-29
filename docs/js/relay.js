@@ -67,6 +67,7 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
   // 進度卡片自己載入與更新；打卡紀錄有變時重畫棒次表的時間
   const track = createTrack(me, {
     getLegs: () => data.legs,
+    getStartTime: () => data.startTime,
     onLog: (log) => { trackLog = log; if (!editing) renderView(); },
   });
 

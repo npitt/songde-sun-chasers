@@ -3,6 +3,8 @@ import { api, errorText } from './api.js';
 import { isMock } from './session.js';
 import { h, formatDateTime } from './ui.js';
 import { createTrack } from './track.js';
+import { weatherFor } from './weather.js';
+import { ROUTE } from './route-data.js';
 import { estimate, toNumber, readLegsCache, writeLegsCache } from './legs.js';
 
 initPage();
@@ -61,6 +63,13 @@ if (hero && sun) {
   setInterval(paintSky, 60000);
 }
 
+// 賽道起點（台東）正在下雨時，橫幅飄雨、跑者撐傘
+if (hero) {
+  weatherFor([{ point: ROUTE.line[0], time: Date.now() }]).then((result) => {
+    if (result?.[0]?.rainingNow) hero.dataset.rain = '1';
+  });
+}
+
 // 點跑者幫他加油：跳一下並冒出一句話
 const runner = document.getElementById('runner');
 const cheer = document.getElementById('cheer');
@@ -111,7 +120,7 @@ async function renderToday(me) {
         : h('p', { class: 'muted' }, '還沒有排到你的棒次。'));
   }
   function start() {
-    track = createTrack(me, { getLegs: () => legs.legs, onLog: (next) => { log = next; paintMine(); }, compact: true });
+    track = createTrack(me, { getLegs: () => legs.legs, getStartTime: () => legs.startTime, onLog: (next) => { log = next; paintMine(); }, compact: true });
     holder.replaceChildren(track.el);
     paintMine();
     track.load();

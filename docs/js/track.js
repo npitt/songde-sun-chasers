@@ -4,6 +4,8 @@ import { api, errorText } from './api.js';
 import { hasRole } from './auth.js';
 import { h, toast, withBusy, formatDateTime } from './ui.js';
 import { ROUTE } from './route-data.js';
+import { weatherFor } from './weather.js';
+import { estimate } from './legs.js';
 
 const LEGS = 30;
 const REFRESH_MS = 30000;
@@ -75,11 +77,11 @@ const runnerText = (leg) => `${leg.runner || '跑者未定'}${leg.car ? `（${le
 const toLocalInput = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(0, 16);
 
 /**
- * getLegs()：目前的 30 棒資料。onLog(log)：打卡紀錄有變時通知棒次表更新時間。
+ * getLegs()：目前的 30 棒資料。getStartTime()：預定出發時間（起跑前查天氣用）。onLog(log)：打卡紀錄有變時通知棒次表更新時間。
  * compact：首頁用的精簡版，不顯示「貼上我的分享連結」。
  * 回傳 { el, load, refresh }；load() 失敗時在卡片內顯示錯誤，不影響棒次表。
  */
-export function createTrack(me, { getLegs, onLog, compact = false }) {
+export function createTrack(me, { getLegs, getStartTime = () => null, onLog, compact = false }) {
   const canWrite = hasRole(me, 'member');
   const status = h('div', { class: 'track-status', 'aria-live': 'polite' });
   const share = h('div', { class: 'track-share' });
@@ -153,6 +155,34 @@ export function createTrack(me, { getLegs, onLog, compact = false }) {
     draw();
     toast(`沒有存成功：${errorText(failure)}`, 'error');
     if (failure.code === 'CONFLICT') await load({ quiet: true });
+  }
+
+  // 這一棒與下一棒的天氣：依該棒中段的位置與預計時間查預報
+  const weatherLine = h('p', { class: 'muted track-weather', hidden: true });
+  let weatherKey = null;
+  async function updateWeather() {
+    const legs = getLegs();
+    const count = Math.min(Math.max(state.log.length, 1), LEGS); // 起跑前看第 1、2 棒
+    const times = estimate(getStartTime(), legs, state.log);
+    const now = Date.now();
+    const wanted = [count, count + 1].filter((n) => n <= LEGS && state.log.length <= LEGS).map((n) => {
+      const { start, end } = times[n - 1];
+      // 進行中的棒次用現在的時間；還沒開始的用預計起跑到交棒的中間
+      const time = state.log.length === n ? now : start === null ? null : end === null ? start : (start + end) / 2;
+      return { leg: n, point: positionOnLeg(n, 0.5), time };
+    }).filter((r) => r.time !== null);
+    const key = wanted.map((r) => `${r.leg}@${Math.round(r.time / 3600000)}`).join('|');
+    if (key === weatherKey) return;
+    weatherKey = key;
+    const results = wanted.length ? await weatherFor(wanted) : [];
+    if (key !== weatherKey) return; // 等待期間已換棒
+    const parts = (results || []).map((w, i) => (w.temperature === null ? null
+      : `第 ${wanted[i].leg} 棒 ${Math.round(w.temperature)}°C、濕度 ${Math.round(w.humidity)}%${w.rainChance === null ? '' : `、降雨機率 ${Math.round(w.rainChance)}%`}`));
+    const text = !wanted.length || results === null ? ''
+      : parts.some(Boolean) ? `天氣預報｜${parts.filter(Boolean).join('｜')}`
+        : '天氣預報：比賽前 16 天內才會有資料。';
+    weatherLine.textContent = text;
+    weatherLine.hidden = !text;
   }
 
   function controls(count) {
@@ -253,7 +283,8 @@ export function createTrack(me, { getLegs, onLog, compact = false }) {
         h('p', { class: 'muted' }, `全隊進度：已完成 ${count - 1} / ${LEGS} 棒。位置是依配速推算，不是 GPS。`),
         h('progress', { max: LEGS, value: count - 1, 'aria-label': '全隊進度' }));
     }
-    status.replaceChildren(...[...parts, ...controls(count)].filter(Boolean));
+    status.replaceChildren(...[...parts, weatherLine, ...controls(count)].filter(Boolean));
+    updateWeather();
   }
 
   function renderShare() {

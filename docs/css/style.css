@@ -91,7 +91,7 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 @media (prefers-reduced-motion: reduce) { .hero-sun { transition: none; } }
 /* 首頁橫幅上的跑者：由左跑到右，跑向太陽。白天中途停下來喝水；晚上有頭燈、尾燈、反光條 */
 .hero-runner { position: absolute; z-index: 1; left: 0; bottom: 0.55rem; width: 3.1rem; height: 2.75rem; padding: 0; border: 0; background: none; color: #ffc98a; cursor: pointer; animation: runner-cross 22s linear infinite; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-.hero-runner svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 2.2rem; overflow: visible; }
+.hero-runner svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 2.93rem; overflow: visible; }
 .hero-runner:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 8px; }
 /* 點跑者：跳一下，頭上冒出加油的字 */
 .hero-runner.cheered svg { animation: runner-hop 0.5s ease-out 2; }
@@ -118,6 +118,15 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .hero[data-sky="day"] .hero-runner { animation-name: runner-cross-day; }
 .hero[data-sky="day"] .hero-runner .running { animation: runner-hide-at-stop 22s steps(1) infinite; }
 .hero[data-sky="day"] .hero-runner .drinking { animation: runner-show-at-stop 22s steps(1) infinite; }
+/* 下雨：跑者撐傘、橫幅飄雨；雨中不停下來喝水 */
+.hero-runner .umbrella { display: none; }
+.hero[data-rain] .hero-runner .umbrella { display: inline; }
+.hero-runner path.canopy { fill: #ff6b6b; stroke: #ff6b6b; stroke-width: 1; }
+.hero[data-rain][data-sky="day"] .hero-runner { animation-name: runner-cross; }
+.hero[data-rain][data-sky="day"] .hero-runner .running { animation: none; }
+.hero[data-rain][data-sky="day"] .hero-runner .drinking { animation: none; }
+.hero[data-rain]::after { content: ""; position: absolute; inset: -2rem 0 0; background: repeating-linear-gradient(100deg, transparent 0 17px, #ffffff2e 17px 18px); animation: rain-fall 0.6s linear infinite; pointer-events: none; }
+@keyframes rain-fall { from { background-position: 0 0; } to { background-position: -18px 102px; } }
 @keyframes runner-stride { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
 @keyframes runner-blink { 0%, 59.9% { opacity: 1; } 60%, 100% { opacity: 0.15; } }
 /* 用 left 的百分比才會以橫幅寬度為準（transform 的百分比是以跑者自己的寬度計算） */
@@ -125,14 +134,13 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 @keyframes runner-cross-day { 0% { left: -3.5rem; } 42% { left: 40%; } 56% { left: 40%; } 100% { left: 100%; } }
 @keyframes runner-hide-at-stop { 0% { opacity: 1; } 42% { opacity: 0; } 56% { opacity: 1; } }
 @keyframes runner-show-at-stop { 0% { opacity: 0; } 42% { opacity: 1; } 56% { opacity: 0; } }
+/* 開啟「減少動態效果」的裝置：跑者仍然會跑（小而慢的裝飾），只關掉閃爍與跳動 */
 @media (prefers-reduced-motion: reduce) {
-  .hero-runner, .hero[data-sky="day"] .hero-runner { animation: none; left: 22%; }
-  .hero-runner .pose, .hero-runner .taillight, .hero[data-sky="day"] .hero-runner .running, .hero[data-sky="day"] .hero-runner .drinking { animation: none; }
-  .hero-runner .pose-b { display: none; }
+  .hero-runner .taillight { animation: none; }
   .hero-runner.cheered svg { animation: none; }
-  .hero-runner.cheered .cheer { animation: none; opacity: 1; }
+  .hero[data-rain]::after { animation: none; }
 }
-.hero-text { position: relative; text-shadow: 0 1px 4px #0008; }
+.hero-text { position: relative; z-index: 2; text-shadow: 0 1px 4px #0008; }
 .count-label { margin-top: 1rem; }
 .countdown { display: flex; justify-content: center; gap: 0.5rem; }
 .count-unit { background: #0b1028b3; border-radius: 10px; min-width: 4rem; padding: 0.35rem; }

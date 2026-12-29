@@ -170,6 +170,8 @@ describe('互動狀態（390px）', () => {
       await card.getByText('尚未起跑').waitFor();
       await card.getByRole('button', { name: '第 1 棒出發', exact: true }).click();
       await card.getByRole('heading', { name: /^第 1 棒・/ }).waitFor();
+      // 這一棒與下一棒的天氣（示範模式用假資料，不連外）
+      await card.locator('.track-weather', { hasText: /天氣預報｜第 1 棒 24°C、濕度 78%、降雨機率 20%｜第 2 棒 23°C、濕度 79%/ }).waitFor();
       const hrefs = await card.locator('.track-status a').evaluateAll((links) => links.map((a) => a.href));
       assert.equal(hrefs.length, 2);
       assert.match(hrefs[0], /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=2[2-4]\.\d{5},121\.\d{5}$/);
@@ -196,6 +198,22 @@ describe('互動狀態（390px）', () => {
       await page.getByText('已儲存分享連結。').waitFor();
       await card.locator('.track-links a[href="https://maps.app.goo.gl/MyOwnLink999"]').waitFor();
       assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('首頁跑者：點一下會加油；下雨時撐傘、沒下雨時不撐', async () => {
+    const { page, context, errors, external } = await visit('index', 'none', VIEWPORTS.mobile);
+    try {
+      assert.equal(await page.locator('.hero').getAttribute('data-rain'), null);
+      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), false);
+      await page.locator('#runner').dispatchEvent('click'); // 跑者一直在移動，剛載入時還在畫面外，所以直接送出點擊事件
+      assert.match(await page.locator('#cheer').textContent(), /！$/);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&rain=1`);
+      await page.locator('.hero[data-rain]').waitFor();
+      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), true);
+      await noOverflow(page, 'index 下雨');
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external.filter((u) => !u.startsWith('data:')), []);
     } finally { await context.close(); }
   });
 
