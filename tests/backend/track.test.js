@@ -84,7 +84,10 @@ describe('交棒打卡 getTrack / checkIn / resetTrack', () => {
     b.call('checkIn', m, { count: 0 });
     for (const t of [g, m]) assert.equal(code(b.call('resetTrack', t)), 'FORBIDDEN');
     assert.equal(log(b, m).length, 1);
-    assert.deepEqual(b.call('resetTrack', a).data.log, []);
+    // 已有交棒紀錄：管理員也要帶確認字串（設計第一輪審查 12）
+    assert.equal(code(b.call('resetTrack', a)), 'BAD_REQUEST');
+    assert.equal(log(b, m).length, 1);
+    assert.deepEqual(b.call('resetTrack', a, { confirm: '清除' }).data.log, []);
     assert.deepEqual(log(b, m), []);
   });
   test('試算表裡的紀錄被改壞時視為沒有紀錄，不會出錯', () => {

@@ -4,7 +4,7 @@
 
 網站網址（完成設定後）：<https://npitt.github.io/songde-sun-chasers/>
 
-第一次架設請照 [SETUP.md](SETUP.md) 操作。
+第一次架設請照 [SETUP.md](SETUP.md) 操作。已經上線的網站要升級到棒次表 v2，照 [UPGRADE-V2.md](UPGRADE-V2.md) 操作。比賽當天的用法在 [RACE-DAY.md](RACE-DAY.md)。
 
 ## 功能
 
@@ -12,7 +12,8 @@
 |---|---|---|
 | 首頁 | 倒數計時、各頁入口、登入 | 所有人 |
 | 賽事資訊、路線、行前準備 | 賽事說明、地圖、裝備清單 | 所有人 |
-| 棒次表 | 30 棒分配與預估時間 | 核准的親友、隊員、管理員（隊員以上可編輯） |
+| 棒次表 | 30 棒分配、棒位 A 到 J、預估交接區間、關門與負荷檢查、下載離線棒次表 | 核准的親友、隊員、管理員。隊員可改區段、備註、車輛說明與自己的配速；路段資料、跑者、車別、起跑時間只有管理員能改 |
+| 比賽模式（首頁與棒次頁的狀態卡、A 車與 B 車分頁） | 目前進度、交棒與復原、延誤與補登、沒訊號時先存手機再補送、預演模式 | 同上；只有管理員與指定車長能按交棒 |
 | 相簿 | 照片與影片 | 核准的親友、隊員、管理員（隊員以上可上傳） |
 | 管理 | 核准使用者、用量、媒體管理 | 管理員 |
 
@@ -24,9 +25,12 @@
 - `apps-script/`：後端（Google Apps Script）。照片與影片存在擁有者的 Google 雲端硬碟，資料存在 Google 試算表
 - `tests/`：自動測試
 
+後端檔案是 `apps-script/` 的 14 個 `.gs` 加 `appsscript.json`。v2 新增 `Upgrade.gs`（就地升級）與 `RelayLog.gs`（修改紀錄），以及前端的離線快取 `docs/sw.js`。
+試算表工作表：`Users`、`Media`、`Legs`、`Slots`、`TrackEvents`、`RelayLog`、`Settings`、`Uploads`。
+
 ## 目前狀態
 
-這套程式尚未在真實的 Google 環境執行過。上線前請完成 [SETUP.md 的實機驗證清單](SETUP.md#12-上線前實機驗證清單)。
+網站已上線。棒次表 v2 的程式**尚未在真實的 Google 環境與實體手機上執行過**。升級後請完成 [UPGRADE-V2.md 的實機驗證清單](UPGRADE-V2.md#4-上線前實機驗證清單)。
 
 ## 在本機預覽
 
@@ -51,5 +55,7 @@ python3 -m http.server
 ```bash
 npm test
 ```
+
+改了 `docs/` 裡被離線快取的檔案（包括 `config.js`），要先重算 `docs/sw.js` 的 `VERSION` 再測試，做法見 [UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)。
 
 若出現找不到 `playwright` 模組，請把環境變數 `NODE_PATH` 指向全域的 `node_modules`。詳見 [tests/README.md](tests/README.md)。

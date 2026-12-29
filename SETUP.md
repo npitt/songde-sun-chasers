@@ -4,7 +4,8 @@
 
 - 請用電腦操作第 1 到第 11 節。完成後，大家用手機開網址就能使用，不需安裝 App。
 - Google 與 GitHub 的畫面常改版。若畫面名稱略有不同，請找意思相近的選項。
-- 重要：這套程式**尚未在真實的 Google 環境執行過**。做完設定後，一定要完成第 12 節的實機驗證，再把網址發給大家。
+- 重要：棒次表 v2 的程式**尚未在真實的 Google 環境與實體手機上執行過**。做完設定後，一定要完成第 12 節的實機驗證，再把網址發給大家。
+- **網站已經上線、要升級到 v2**：不要照本文件重做，改照 [UPGRADE-V2.md](UPGRADE-V2.md)。比賽當天的用法在 [RACE-DAY.md](RACE-DAY.md)。
 
 你需要：
 
@@ -134,8 +135,11 @@
 | `Drive.gs` | `Drive` | 新增 |
 | `Legs.gs` | `Legs` | 新增 |
 | `Media.gs` | `Media` | 新增 |
+| `RelayLog.gs` | `RelayLog` | 新增 |
 | `Setup.gs` | `Setup` | 新增 |
 | `Store.gs` | `Store` | 新增 |
+| `Track.gs` | `Track` | 新增 |
+| `Upgrade.gs` | `Upgrade` | 新增 |
 | `Uploads.gs` | `Uploads` | 新增 |
 | `Users.gs` | `Users` | 新增 |
 | `Validate.gs` | `Validate` | 新增 |
@@ -149,7 +153,7 @@
 4. 貼上。
 5. 按 `Ctrl+S`（Mac 按 `Command+S`）儲存。
 
-成功時：左側共有 11 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
+成功時：左側共有 14 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
 
 ## 4. 設定指令碼屬性
 
@@ -169,6 +173,8 @@
 另外兩個屬性 `SPREADSHEET_ID` 和 `MEDIA_FOLDER_ID` **不要手動新增**，下一步會自動寫入。
 
 ## 5. 執行初始化並授權
+
+`setup` 只用於全新安裝。已經有資料的線上網站要升級，照 [UPGRADE-V2.md](UPGRADE-V2.md) 用 `upgradeRelayV2`。
 
 1. 回到 `編輯器`。
 2. 點開 `Setup` 檔案。
@@ -231,7 +237,7 @@
    export const GOOGLE_CLIENT_ID = 'xxxxxxxx.apps.googleusercontent.com';
    ```
 
-4. 按 `Commit changes`，在跳出的視窗再按一次確認。
+4. 按 `Commit changes`，在跳出的視窗再按一次確認。改了 `config.js` 也要更新 `docs/sw.js` 的 `VERSION`，否則用過網站的手機會停在舊設定，做法見 [UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)。
 5. 等幾分鐘讓 GitHub Pages 重新發布。專案的 `Actions` 分頁出現綠色勾勾代表完成。
 6. 重新整理網站。
 
@@ -277,8 +283,11 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | 身分 | 能做什麼 |
 |---|---|
 | 親友 | 看相簿、看棒次表 |
-| 隊員 | 親友的全部功能，加上上傳、修改與刪除自己的檔案、編輯棒次表 |
-| 管理員 | 隊員的全部功能，加上核准與撤銷使用者、隱藏或刪除任何檔案、看用量 |
+| 隊員 | 親友的全部功能，加上上傳、修改與刪除自己的檔案、改棒次表的區段、備註、車輛說明與自己的配速 |
+| 車長（由管理員指定的隊員） | 隊員的全部功能，加上按交棒、補登、補記延誤、勾選到場、套用配速建議 |
+| 管理員 | 車長的全部功能，加上核准與撤銷使用者、隱藏或刪除任何檔案、看用量、改路段資料與跑者、指定車長、設定係數與關門時間、更正交棒時間 |
+
+車長在 `棒次表` → `設定` → `車長` 指定，每車最多兩位。
 
 之後要改身分或暱稱，在 `所有使用者` 修改後按 `儲存`。要取消某人的權限按 `撤銷`。
 
@@ -298,7 +307,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 
 ## 10. 之後更新後端程式
 
-只有 `apps-script` 資料夾的檔案有改時才需要做。網站（`docs`）的修改在 GitHub 上合併後會自動發布。
+只有 `apps-script` 資料夾的檔案有改時才需要做。網站（`docs`）的修改在 GitHub 上合併後會自動發布，但合併前要先更新 `docs/sw.js` 的 `VERSION` 並跑 `npm test`（[UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)）。從舊版升級到棒次表 v2 請照 [UPGRADE-V2.md](UPGRADE-V2.md)，不要只做本節。
 
 1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。
 2. 按 `部署` → `管理部署作業`。
@@ -308,7 +317,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 
 這樣 `/exec` 網址不變。**不要**用 `新增部署作業`，那會產生新網址，得重做第 7 節。
 
-若更新的內容包含 `appsscript.json` 的權限，或更新說明要求，請再執行一次 `setup` 並同意授權。
+若更新的內容包含 `appsscript.json` 的權限，或更新說明要求，請照更新說明執行指定的函式並同意授權。
 
 ## 11. 可調整的設定
 
@@ -324,6 +333,20 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `maxActiveUploads` | 每人同時進行中的上傳數 | `5` |
 | `allowedOrigins` | 允許上傳的網站來源，多個用逗號分隔 | `https://npitt.github.io` |
 
+棒次表 v2 另外用到下列 key。**不要手動改**，請在網站上操作。全新安裝或剛升級時，有些 key 要用到才會出現。
+
+| key | 意義 | 預設值 |
+|---|---|---|
+| `relaySchema` | 升級完成標記 | `2` |
+| `relayConfig` | 係數與關門時間（在 `設定` 分頁修改） | 見下 |
+| `captains` | 兩車車長 | 空白 |
+| `trackRun` | 目前場次，清除預演紀錄時換新 | `r0` |
+| `racePlan` | 起跑時記下的原計畫 | 空白 |
+| `routeUnlockUntil` | 路段資料暫時解鎖到何時 | 空白 |
+| `trackLog`、`trackSynced` | 打卡時間紀錄與比對用副本 | 空白 |
+
+`relayConfig` 沒填的欄位使用預設值：`round2` 1.03、`round3` 1.06、`night` 1.03、`descent` 1.03、`descentMinM` 150、`cap` 1.15、`bufferMin` 1、`standbyMin` 20、`mainScenario` `sheet`、`finishLimitHours` 28、`finishCutoffAt` `2027-04-11T13:00:00+08:00`、`cutoffs` 空。
+
 - 1 MB = 1048576 位元組。
 - 上傳區的說明文字「照片 20MB、影片 200MB 以內」是寫在網站裡的，改了設定不會跟著變。
 - **不要修改任何工作表的標題列（第 1 列），不要新增、刪除或調換欄位，不要改工作表名稱。** 網站會因此出錯。
@@ -334,13 +357,16 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 |---|---|
 | `Users` | `email`, `name`, `nickname`, `picture`, `role`, `status`, `requestedAt`, `approvedAt`, `approvedBy` |
 | `Media` | `id`, `fileId`, `type`, `mimeType`, `name`, `caption`, `leg`, `uploaderEmail`, `createdAt`, `size`, `hidden`, `deleted` |
-| `Legs` | `leg`, `section`, `distanceKm`, `runner`, `car`, `paceMinPerKm`, `note` |
+| `Legs` | `leg`, `section`, `distanceKm`, `runner`, `car`, `paceMinPerKm`, `note`, `ascentM`, `descentM`, `start`, `end`, `mapUrl` |
+| `Slots` | `slot`, `runner`, `car`, `paceMinPerKm` |
+| `TrackEvents` | `id`, `run`, `kind`, `count`, `at`, `deviceAt`, `receivedAt`, `byEmail`, `byCar`, `delayMin`, `reason`, `refId`, `field`, `value` |
+| `RelayLog` | `at`, `byEmail`, `action`, `target`, `field`, `oldValue`, `newValue` |
 | `Settings` | `key`, `value` |
 | `Uploads` | `uploadId`, `email`, `size`, `mimeType`, `name`, `createdAt`, `expiresAt`, `status`, `lastActivityAt`, `progressBytes` |
 
 ## 12. 上線前實機驗證清單
 
-程式尚未在真實環境執行過。下面每一項都請實際操作。測試用的照片影片不要含私密內容，測完刪掉。
+棒次表 v2 尚未在真實環境執行過。下面每一項都請實際操作，另外要做 [UPGRADE-V2.md 的實機驗證清單](UPGRADE-V2.md#4-上線前實機驗證清單)。測試用的照片影片不要含私密內容，測完刪掉。
 
 建議先準備一個「第二個 Google 帳號」扮演隊員。
 

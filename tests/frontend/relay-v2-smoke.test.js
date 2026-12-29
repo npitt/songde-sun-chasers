@@ -97,6 +97,22 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
         } finally { await v.context.close(); }
       });
     }
+    test('編輯頁的儲存列在任何捲動位置都點得到（不被分頁列或頁首蓋住）', async () => {
+      const v = await visit('relay.html?mock=1&role=admin', viewport);
+      try {
+        await v.page.getByRole('button', { name: '編輯棒次表' }).click();
+        for (const ratio of [0, 0.3, 0.6, 1]) {
+          await v.page.evaluate((r) => window.scrollTo(0, document.documentElement.scrollHeight * r), ratio);
+          const hit = await v.page.locator('.save-bar button').evaluateAll((list) => list.map((b) => {
+            const r = b.getBoundingClientRect();
+            return r.bottom <= window.innerHeight && [[0.5, 0.5], [0.5, 0.95], [0.5, 0.05]]
+              .every(([x, y]) => { const at = document.elementFromPoint(r.x + r.width * x, r.y + r.height * y); return at === b || b.contains(at); });
+          }));
+          assert.deepEqual(hit, [true, true], `捲動 ${ratio}`);
+        }
+        clean(v);
+      } finally { await v.context.close(); }
+    });
     test('預演模式：紅色提示、假時間控制、可交棒，版面正常', async () => {
       const v = await visit('relay.html?mock=1&role=member&practice=1', viewport);
       try {
@@ -132,6 +148,7 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
         const html = fs.readFileSync(await download.path(), 'utf8');
         assert.doesNotMatch(html, /@example\.com|示範帳號|<script/i);
         assert.match(html, /22°43/); // 交接點座標（第 1 接力區）
+        assert.match(html, /起點座標[^<]*22°45/, '第 1 棒起點座標');
         const sheet = await v.context.newPage();
         await sheet.setContent(html);
         assert.equal(await sheet.locator('tbody tr').count() >= 30, true);
@@ -177,8 +194,6 @@ describe('XSS 與連結白名單', () => {
           }
           await v.page.getByRole('button', { name: '編輯棒次表' }).click();
           await safe('編輯');
-          // 黏在底部的儲存列在手機上被底部分頁列蓋住（main 版既有），捲到最底才按得到
-          await v.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
           await v.page.getByRole('button', { name: '取消' }).click();
           const [download] = await Promise.all([v.page.waitForEvent('download'), v.page.getByRole('button', { name: '下載離線棒次表' }).click()]);
           const html = fs.readFileSync(await download.path(), 'utf8');

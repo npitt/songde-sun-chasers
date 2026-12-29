@@ -6,18 +6,31 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const crypto = require('node:crypto');
 const { createBackend, ADMIN } = require('../helpers/fake-google');
 const { startShim, routeContext, chromium, ROOT } = require('../helpers/web');
 
 const BASE = '/songde-sun-chasers/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const swSource = fs.readFileSync(path.join(ROOT, 'docs/sw.js'), 'utf8');
-const VERSION = swSource.match(/const VERSION = '([^']+)'/)[1];
+const SOURCE_VERSION = swSource.match(/const VERSION = '([^']+)'/)[1];
 const FILES = [...swSource.match(/const FILES = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
 const overrides = new Map();
 const missing = new Set();
 let backend; let shim; let server; let origin; let browser; let context; let page;
 const errors = [];
+const CONFIG = () => `export const APPS_SCRIPT_URL = '${shim.execUrl}';\nexport const GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';\n`;
+/** 伺服器目前送出的檔案內容（config.js 換成測試值；overrides 模擬發布新版）。 */
+const content = (file) => (file === 'js/config.js' ? CONFIG() : overrides.get(file) ?? fs.readFileSync(path.join(ROOT, 'docs', file)));
+/** 依實際送出的內容計算 VERSION（算法見 docs/sw.js 檔頭），等同發布時的必做步驟。 */
+function versionOf() {
+  const hash = crypto.createHash('sha256');
+  for (const f of FILES) hash.update(`${f}\n`).update(content(f)).update('\n');
+  return hash.digest('hex').slice(0, 12);
+}
+const swWith = (version) => swSource.replace(SOURCE_VERSION, version);
+let pinned = null; // 非 null 時 sw.js 固定宣告這個版本
+let VERSION;
 
 const read = (file) => fs.readFileSync(path.join(ROOT, 'docs', file), 'utf8');
 before(async () => {
@@ -28,8 +41,7 @@ before(async () => {
     const file = pathname.startsWith(BASE) ? pathname.slice(BASE.length) || 'index.html' : '';
     const full = path.join(ROOT, 'docs', file);
     if (!file || file.includes('..') || missing.has(file) || !fs.existsSync(full) || !fs.statSync(full).isFile()) { res.writeHead(404).end(); return; }
-    let body = overrides.get(file) ?? fs.readFileSync(full);
-    if (file === 'js/config.js') body = `export const APPS_SCRIPT_URL = '${shim.execUrl}';\nexport const GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';\n`;
+    const body = file === 'sw.js' ? swWith(pinned ?? versionOf()) : content(file);
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'max-age=600' }).end(body);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -43,11 +55,16 @@ before(async () => {
   await routeContext(context, { external: [] }); // 只擋外部請求
   await context.route('https://accounts.google.com/gsi/client', (route) => route.fulfill({ contentType: 'text/javascript', body:
     `window.google={accounts:{id:{initialize(o){this.cb=o.callback},renderButton(el){const b=document.createElement('button');b.textContent='FAKE-GOOGLE-LOGIN';b.onclick=async()=>this.cb(await (await fetch('${shim.origin}/fake-token?email=${ADMIN}&name=Boss')).json());el.append(b)},disableAutoSelect(){}}}};` }));
-  page = await context.newPage();
-  page.setDefaultTimeout(10000);
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('dialog', (d) => d.accept());
-});
+  page = await newPage();
+  VERSION = versionOf();
+}, { timeout: 60000 });
+async function newPage() {
+  const p = await context.newPage();
+  p.setDefaultTimeout(10000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('dialog', (d) => d.accept());
+  return p;
+}
 after(async () => {
   await browser?.close();
   await shim?.close();
@@ -68,7 +85,10 @@ test('在子路徑註冊：scope 與快取路徑都在 /songde-sun-chasers/，�
   await page.goto(`${origin}${BASE}relay.html`);
   await page.getByText('FAKE-GOOGLE-LOGIN').click();
   await page.locator('table.legs tbody tr').nth(29).waitFor();
-  const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+  const scope = await page.evaluate(() => Promise.race([
+    navigator.serviceWorker.ready.then((r) => r.scope),
+    new Promise((resolve) => setTimeout(() => resolve('Service Worker 沒有啟用'), 10000)),
+  ]));
   assert.equal(scope, `${origin}${BASE}`);
   await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), '接手');
   const caches = await cacheState();
@@ -126,38 +146,86 @@ test('離線且是全新分頁（登入憑證不在了）：以快取顯示並�
   await context.setOffline(false);
 });
 
-test('新版安裝中任一檔案失敗：舊版快取繼續服務', async () => {
-  overrides.set('sw.js', swSource.replace(VERSION, 'bbbbbbbbbbbb'));
-  missing.add('js/ui.js');
-  await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.getRegistration();
-    await reg.update().catch(() => {});
+/** 要求檢查更新，並等這次安裝結束（installed 或 redundant）。回傳結束狀態。 */
+const update = () => page.evaluate(async () => {
+  const limit = (promise) => Promise.race([promise, new Promise((r) => setTimeout(() => r('timeout'), 8000))]);
+  const reg = await navigator.serviceWorker.getRegistration();
+  const found = limit(new Promise((resolve) => reg.addEventListener('updatefound', () => {
     const worker = reg.installing;
-    if (worker) await new Promise((r) => worker.addEventListener('statechange', () => worker.state === 'redundant' && r()));
-  });
-  const caches = await cacheState();
-  assert.ok(caches[`songde-${VERSION}`].length === FILES.length);
+    const done = () => { if (['installed', 'redundant', 'activated'].includes(worker.state)) resolve(worker.state); };
+    worker.addEventListener('statechange', done);
+    done();
+  }, { once: true })));
+  await limit(reg.update().catch(() => {}));
+  return found;
+});
+const css = () => page.evaluate(async () => (await fetch('./css/style.css')).text());
+const loaded = () => page.locator('table.legs tbody tr').nth(29).waitFor();
+const publish = (marker) => { overrides.set('css/style.css', `${read('css/style.css')}\n/* ${marker} */`); return versionOf(); };
+
+async function assertOldStillServes() {
+  assert.ok((await cacheState())[`songde-${VERSION}`].length === FILES.length);
   await context.setOffline(true);
   await page.reload();
-  await page.locator('table.legs tbody tr').nth(29).waitFor();
+  await loaded();
+  assert.doesNotMatch(await css(), /NEW-/);
   await context.setOffline(false);
+}
+
+test('新版安裝中任一檔案抓不到：放棄安裝，舊版繼續服務', async () => {
+  publish('NEW-A');
+  missing.add('js/ui.js');
+  assert.equal(await update(), 'redundant');
   missing.clear();
+  await assertOldStillServes();
 });
 
-test('換版：新快取建立、舊 songde- 快取刪除、其他快取保留、提示更新並拿到新檔', async () => {
+test('拿到和 VERSION 不符的內容（CDN 舊檔）：放棄安裝，不留下混雜的快取', async () => {
+  const next = publish('NEW-B');
+  overrides.delete('css/style.css'); // sw.js 宣告新版本，伺服器卻還給舊的 style.css
+  pinned = next;
+  assert.equal(await update(), 'redundant');
+  pinned = null;
+  assert.equal(((await cacheState())[`songde-${next}`] || []).length, 0);
+  await assertOldStillServes();
+});
+
+test('新版裝好後不在載入途中接手；按「更新」才換版、刪舊快取、保留別人的快取', async () => {
   await page.reload();
-  await page.locator('table.legs tbody tr').nth(29).waitFor();
+  await loaded();
   await page.evaluate(() => caches.open('other-app'));
-  overrides.set('sw.js', swSource.replace(VERSION, 'cccccccccccc'));
-  overrides.set('css/style.css', `${read('css/style.css')}\n/* NEW-VERSION */`);
-  await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+  const next = publish('NEW-C');
+  assert.equal(await update(), 'installed');
+  await page.locator('#sw-update').waitFor();
+  assert.doesNotMatch(await css(), /NEW-C/);
+  await page.reload(); // 重新整理不等於按更新
+  await loaded();
+  assert.doesNotMatch(await css(), /NEW-C/);
+  assert.ok(`songde-${VERSION}` in await cacheState());
+  // 按下後頁面會自己重新載入；等它發生，不要在期間一直送請求（會讓舊版一直忙碌）
+  const reloaded = page.waitForEvent('load', { timeout: 15000 });
+  await page.locator('#sw-update').getByRole('button', { name: '更新' }).click();
+  await reloaded;
+  await loaded();
+  assert.match(await css(), /NEW-C/);
+  await until(async () => !(`songde-${VERSION}` in await cacheState()), '刪除舊快取');
+  const names = Object.keys(await cacheState()).sort();
+  assert.deepEqual(names, ['other-app', `songde-${next}`].sort());
+  VERSION = next;
+});
+
+test('不按更新、把分頁全部關掉再開：換成新版', async () => {
+  const next = publish('NEW-D');
+  assert.equal(await update(), 'installed');
+  await page.close();
+  page = await newPage();
+  await page.goto(`${origin}${BASE}relay.html`);
   await until(async () => {
     const names = Object.keys(await cacheState());
-    return names.includes('songde-cccccccccccc') && !names.includes(`songde-${VERSION}`) && !names.includes('songde-bbbbbbbbbbbb');
-  }, '汰換舊快取');
-  assert.ok(Object.keys(await cacheState()).includes('other-app'));
-  await page.locator('#sw-update').getByRole('button', { name: '更新' }).click();
-  await page.locator('table.legs tbody tr').nth(29).waitFor();
-  assert.match(await page.evaluate(async () => (await fetch('./css/style.css')).text()), /NEW-VERSION/);
+    if (names.includes(`songde-${next}`) && !names.includes(`songde-${VERSION}`)) return true;
+    await page.reload();
+    return false;
+  }, '換版');
+  assert.match(await css(), /NEW-D/);
   assert.deepEqual(errors, []);
 });

@@ -434,7 +434,9 @@ describe('racePlan 凍結與 resetTrack', () => {
     const w = world({ startOffset: 10 * 24 * 3600e3 });
     const old = w.track().run;
     ok(w.ev('capA', 'handoff', 0).res);
-    const t = ok(w.call('a', 'resetTrack'));
+    // 目前場次已有交棒：即使不在比賽時段也要確認（審查 12）
+    denied(w, () => w.call('a', 'resetTrack'), 'BAD_REQUEST');
+    const t = ok(w.call('a', 'resetTrack', { confirm: '清除' }));
     assert.notEqual(t.run, old);
     assert.deepEqual([t.log, t.handoffs, t.plan], [[], [], null]);
     const stale = w.ev('capA', 'handoff', 1, { run: old });

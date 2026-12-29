@@ -6,6 +6,8 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 
 const GS_DIR = path.join(__dirname, '..', '..', 'apps-script');
+// 線上舊版（main）的後端程式快照，供版本切換、退版與相容測試用。
+const V1_DIR = path.join(__dirname, '..', 'fixtures', 'v1-backend');
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 const ADMIN = 'admin@example.com';
 const ACCESS_TOKEN = 'ya29.FAKE-OWNER-ACCESS-TOKEN-do-not-leak';
@@ -96,7 +98,7 @@ function response(status, body, headers = {}) {
 }
 
 /** 建立一個獨立的後端實例。setup: false 時不呼叫 setup()。 */
-function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true } = {}) {
+function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true, gsDir = GS_DIR, omit = [] } = {}) {
   const state = {
     offset: 0, // 假時鐘位移（毫秒）
     props: new Map(),
@@ -285,6 +287,8 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
   const signed = (buf) => Array.from(buf, (b) => (b > 127 ? b - 256 : b));
   const capture = (...args) => state.logs.push(args.map(String).join(' '));
 
+  /** 同一份試算表與指令碼屬性，換一套程式（模擬重新部署、退版、漏貼檔案）。 */
+  function load(dir, skip = []) {
   const context = vm.createContext({
     Date: FakeDate,
     console: { log: capture, error: capture, warn: capture, info: capture },
@@ -329,18 +333,21 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
       createTextOutput: (text) => ({ text, setMimeType() { return this; }, getContent() { return this.text; } }),
     },
   });
-  for (const file of fs.readdirSync(GS_DIR).filter((f) => f.endsWith('.gs')).sort()) {
-    vm.runInContext(fs.readFileSync(path.join(GS_DIR, file), 'utf8'), context, { filename: path.join(GS_DIR, file) });
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.gs') && !skip.includes(f)).sort()) {
+    vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context, { filename: path.join(dir, file) });
+  }
+  return context;
   }
 
   const backend = {
     state,
-    context,
+    context: load(gsDir, omit),
+    deploy(version, { omit: skip = [] } = {}) { backend.context = load(version === 'v1' ? V1_DIR : GS_DIR, skip); },
     sessionPut,
     /** 把假時鐘往後撥；舊 token 可能過期，admin() 會重新發。 */
     advance(ms) { state.offset += ms; backend.adminToken = null; },
     /** 原始請求字串 → 原始回應字串。 */
-    raw(contents) { return context.doPost({ postData: { contents } }).getContent(); },
+    raw(contents) { return backend.context.doPost({ postData: { contents } }).getContent(); },
     post(body) { return JSON.parse(backend.raw(JSON.stringify(body))); },
     /** 發一個假 ID token；claims 可覆寫任何欄位。 */
     token(email, claims = {}) {
@@ -393,8 +400,8 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
       return backend.call('completeUpload', token, { uploadId, caption, leg });
     },
   };
-  if (setup) context.setup();
+  if (setup) backend.context.setup();
   return backend;
 }
 
-module.exports = { createBackend, CLIENT_ID, ADMIN, ACCESS_TOKEN, ORIGIN };
+module.exports = { createBackend, CLIENT_ID, ADMIN, ACCESS_TOKEN, ORIGIN, GS_DIR, V1_DIR };
