@@ -66,6 +66,27 @@ describe('AI 小幫手 chat', () => {
     }
     assert.doesNotMatch(sent[0].options.payload, /@example\.com|Real Name Person|SecretLink123|admin/i);
   });
+  test('最長最短、合計、每人跑哪幾棒由程式先算好交給模型', () => {
+    const { b, sent, a, m } = world();
+    const legs = b.call('getLegs', a).data;
+    const set = (n, patch) => { legs.legs[n - 1] = { ...legs.legs[n - 1], ...patch }; };
+    set(3, { runner: '隊員乙', distanceKm: 7.5 });
+    set(10, { runner: '隊員甲', distanceKm: 8.9 });
+    set(13, { runner: '隊員乙', distanceKm: 8 });
+    set(17, { runner: '隊員甲', distanceKm: 8.2 });
+    set(20, { distanceKm: 3.1 });
+    assert.equal(code(b.call('saveLegs', a, { version: legs.version, startTime: legs.startTime, cars: legs.cars, legs: legs.legs })), 'OK');
+    b.call('chat', m, ask('哪一棒最長？'));
+    const system = sent[0].body.system[0].text;
+    for (const want of [
+      '全程合計：35.7 km（只算有填距離的 5 棒）',
+      '距離由長到短的前三名：第10棒（8.9 km）、第17棒（8.2 km）、第13棒（8 km）',
+      '距離由短到長的前三名：第20棒（3.1 km）、第3棒（7.5 km）、第13棒（8 km）',
+      '隊員乙：第 3、13 棒，共 15.5 km', '隊員甲：第 10、17 棒，共 17.1 km', '還沒填配速的棒數：30',
+    ]) assert.ok(system.includes(want), `缺少 ${want}\n${system.slice(0, 900)}`);
+    assert.match(system, /還沒排跑者的棒次：第 1、2、4、/);
+    assert.equal(sent[0].body.output_config.effort, 'medium');
+  });
   test('親友、未核准、未登入都不能用，而且不會呼叫 Claude', () => {
     const { b, sent, g } = world();
     assert.equal(code(b.call('chat', g, ask('嗨'))), 'FORBIDDEN');

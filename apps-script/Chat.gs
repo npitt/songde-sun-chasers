@@ -89,6 +89,37 @@ function chatLegLine_(leg) {
   return parts.join('｜');
 }
 
+/** 模型不擅長在 30 列裡比大小、加總，所以最長最短、每人跑哪幾棒先由程式算好。 */
+function chatLegFacts_(legs) {
+  var known = legs.filter(function (leg) { return leg.distanceKm !== null; });
+  var km = function (value) { return Math.round(value * 10) / 10 + ' km'; };
+  var lines = [];
+  if (known.length) {
+    var sorted = known.slice().sort(function (a, b) { return b.distanceKm - a.distanceKm || a.leg - b.leg; });
+    var name = function (leg) { return '第' + leg.leg + '棒（' + km(leg.distanceKm) + '）'; };
+    lines.push('全程合計：' + km(known.reduce(function (sum, leg) { return sum + leg.distanceKm; }, 0)) +
+      (known.length < legs.length ? '（只算有填距離的 ' + known.length + ' 棒）' : ''));
+    lines.push('距離由長到短的前三名：' + sorted.slice(0, 3).map(name).join('、'));
+    lines.push('距離由短到長的前三名：' + sorted.slice(-3).reverse().map(name).join('、'));
+  }
+  var byRunner = {};
+  var order = [];
+  legs.forEach(function (leg) {
+    if (!leg.runner) return;
+    if (!byRunner[leg.runner]) { byRunner[leg.runner] = { legs: [], total: 0 }; order.push(leg.runner); }
+    byRunner[leg.runner].legs.push(leg.leg);
+    byRunner[leg.runner].total += leg.distanceKm || 0;
+  });
+  order.forEach(function (runner) {
+    lines.push(runner + '：第 ' + byRunner[runner].legs.join('、') + ' 棒，共 ' + km(byRunner[runner].total));
+  });
+  var unassigned = legs.filter(function (leg) { return !leg.runner; }).map(function (leg) { return leg.leg; });
+  if (unassigned.length) lines.push('還沒排跑者的棒次：第 ' + unassigned.join('、') + ' 棒');
+  var noPace = legs.filter(function (leg) { return leg.paceMinPerKm === null; }).length;
+  if (noPace) lines.push('還沒填配速的棒數：' + noPace + '（沒有配速就算不出預計時間）');
+  return lines;
+}
+
 /** 交給模型的隊伍資料。只有暱稱；信箱、真實姓名、位置分享連結都不放。 */
 function chatTeamData_(user) {
   var settings = readSettings_();
@@ -102,8 +133,12 @@ function chatTeamData_(user) {
   lines.push('A 車：' + (settings.cars.A || '尚未填寫'));
   lines.push('B 車：' + (settings.cars.B || '尚未填寫'));
   lines.push('');
+  var legs = loadLegs_();
+  lines.push('【重點整理（程式算好的，比較與加總請直接用這裡的數字）】');
+  chatLegFacts_(legs).forEach(function (line) { lines.push(line); });
+  lines.push('');
   lines.push('【30 棒分配】');
-  loadLegs_().forEach(function (leg) { lines.push(chatLegLine_(leg)); });
+  legs.forEach(function (leg) { lines.push(chatLegLine_(leg)); });
   lines.push('');
   lines.push('【地點清單】');
   var places = loadPlaces_().filter(function (place) { return canSeePlace_(user, place); });
@@ -123,6 +158,7 @@ function chatSystemPrompt_(user) {
     '回答方式：',
     '- 使用臺灣慣用的繁體中文，口吻像隊友，簡短直接，通常三五句以內。這裡只能顯示純文字，不要用 Markdown 符號、表格或標題。',
     '- 隊伍的事（誰跑哪一棒、距離、車輛、地點）只根據下方「隊伍資料」回答。資料裡沒有的就直說網站上還沒有這項資料，不要猜。',
+    '- 問到最長、最短、合計、某人跑哪幾棒時，直接用「重點整理」的數字。先確認好再回答，只給最後的答案，不要在回答裡改口。',
     '- 賽事規定、裝備清單、交通管制等細節，網站的「賽事資訊」與「行前準備」頁面才是準的；你不確定時請隊員去看那兩頁或大會公告。',
     '- 跑步訓練、補給、行程安排這類一般問題可以用你的常識回答，涉及傷病時提醒對方找專業人員。',
     '- 你沒有地圖或上網工具，查不到營業時間、路況或即時天氣。需要導航時，請隊員到「地點」頁按導航，或用「找附近」的按鈕。',
@@ -175,7 +211,7 @@ function askClaude_(apiKey, system, messages) {
       payload: JSON.stringify({
         model: chatModel_(),
         max_tokens: CHAT_MAX_TOKENS,
-        output_config: { effort: 'low' },
+        output_config: { effort: 'medium' },
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         tools: CHAT_TOOLS,
         messages: messages
