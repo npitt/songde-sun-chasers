@@ -1,6 +1,6 @@
 // 後端 API 層：真實模式打 Apps Script，Mock 模式走記憶體假資料。
 import { APPS_SCRIPT_URL } from './config.js';
-import { isMock, getToken, clearToken } from './session.js';
+import { isMock, getToken, clearToken, setSession } from './session.js';
 
 export class ApiError extends Error {
   constructor(code, message) {
@@ -38,15 +38,13 @@ function loadMock() {
   return mockModule;
 }
 
-async function callReal(action, params) {
-  const idToken = getToken();
-  if (!idToken) throw new ApiError('UNAUTHENTICATED');
+async function post(payload) {
   let body;
   try {
     const response = await fetch(APPS_SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ ...params, action, idToken }),
+      body: JSON.stringify(payload),
       redirect: 'follow',
     });
     body = await response.json();
@@ -57,6 +55,24 @@ async function callReal(action, params) {
     throw new ApiError(body?.error?.code || 'INTERNAL', body?.error?.message);
   }
   return body.data;
+}
+
+async function callReal(action, params) {
+  const sessionToken = getToken();
+  if (!sessionToken) throw new ApiError('UNAUTHENTICATED');
+  const data = await post({ ...params, action, sessionToken });
+  // 開站時後端可能順便換發憑證（時效重新起算）；存起來，不往外傳
+  if (action === 'me' && data?.session) {
+    setSession(data.session);
+    delete data.session;
+  }
+  return data;
+}
+
+/** 用 Google 登入拿到的 ID token 換網站自己的登入憑證。 */
+export async function signIn(idToken) {
+  const data = await post({ action: 'signIn', idToken });
+  setSession(data);
 }
 
 /** silent: 不廣播登入過期事件（頁面初次載入時自行顯示登入區塊）。 */
@@ -79,12 +95,12 @@ export function cancelUploadOnExit(uploadId) {
     api('cancelUpload', { uploadId }, { silent: true }).catch(() => {});
     return;
   }
-  const idToken = getToken();
-  if (!idToken) return;
+  const sessionToken = getToken();
+  if (!sessionToken) return;
   fetch(APPS_SCRIPT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'cancelUpload', uploadId, idToken }),
+    body: JSON.stringify({ action: 'cancelUpload', uploadId, sessionToken }),
     keepalive: true,
   }).catch(() => {});
 }

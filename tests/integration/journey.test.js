@@ -40,15 +40,19 @@ async function persona(email, name, viewport = { width: 390, height: 844 }) {
   await context.addInitScript((who) => localStorage.setItem('__who', who), JSON.stringify({ email, name }));
   return { email, context };
 }
-/** 開新分頁；若出現登入閘門就按假的 Google 按鈕（sessionStorage 為每分頁獨立）。 */
+/** 開新分頁；若出現登入閘門就按假的 Google 按鈕。 */
 async function open(who, file) {
   const page = await who.context.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => pageErrors.push(`${file}: ${e.message}`));
   page.on('dialog', (d) => d.accept());
   await page.goto(`${site.origin}/docs/${file}`);
-  await page.getByText('FAKE-GOOGLE-LOGIN').click();
-  await page.getByRole('button', { name: '登出' }).first().waitFor();
+  // 登入憑證存在 localStorage，同一個 context 的其他分頁已登入時不會再出現登入按鈕
+  const login = page.getByText('FAKE-GOOGLE-LOGIN');
+  const logout = page.getByRole('button', { name: '登出' }).first();
+  await login.or(logout).first().waitFor();
+  if (await login.isVisible()) await login.click();
+  await logout.waitFor();
   return page;
 }
 const row = (table, fn) => backend.table(table).find(fn);
@@ -331,6 +335,7 @@ test('13. admin 隱藏 → 親友看不到；取消隱藏；刪除 → 垃圾桶
 test('14. ID token 失效（UNAUTHENTICATED）→ 重新登入對話框，重登後可繼續', async () => {
   const page = await open(people.runner, 'relay.html');
   backend.state.tokens.clear();
+  backend.state.props.delete('SESSION_SECRET'); // 簽章金鑰換掉，已發出的網站憑證全部失效
   delete backend.adminToken;
   for (const k of [...backend.state.cache.keys()]) if (k.startsWith('token:')) backend.state.cache.delete(k);
   await page.getByRole('button', { name: '重新整理' }).click();

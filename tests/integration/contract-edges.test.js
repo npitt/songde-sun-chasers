@@ -25,8 +25,12 @@ async function open(email, file, name) {
   page.setDefaultTimeout(6000);
   page.on('dialog', (d) => d.accept());
   await page.goto(`${site.origin}/docs/${file}`);
-  await page.getByText('FAKE-GOOGLE-LOGIN').click();
-  await page.getByRole('button', { name: '登出' }).first().waitFor();
+  // 登入憑證存在 localStorage，同一個 context 的其他分頁已登入時不會再出現登入按鈕
+  const login = page.getByText('FAKE-GOOGLE-LOGIN');
+  const logout = page.getByRole('button', { name: '登出' }).first();
+  await login.or(logout).first().waitFor();
+  if (await login.isVisible()) await login.click();
+  await logout.waitFor();
   return page;
 }
 
@@ -119,4 +123,35 @@ test('QUOTA_EXCEEDED 訊息；中繼途中 INTERNAL 後按重試沿用同一 ses
   await page.locator('.upload-status', { hasText: '上傳完成' }).waitFor();
   assert.equal(backend.state.sessions.size, 1);
   assert.equal(backend.table('Media').length, 1);
+});
+
+test('登入一次後：新分頁不必重新登入、Google 憑證過期後仍可用、開站時自動延長、登出即清除', async () => {
+  backend.user('m@example.com', 'member', { nickname: '隊員甲' });
+  const page = await open('m@example.com', 'relay.html');
+  await page.locator('table.legs').waitFor();
+  // Google 的 ID token 只在 signIn 用一次，其餘請求都帶網站憑證
+  const sent = shim.requests.map((r) => [r.request.action, 'idToken' in r.request, 'sessionToken' in r.request]);
+  assert.deepEqual(sent.filter(([, id]) => id).map(([action]) => action), ['signIn']);
+  assert.ok(sent.filter(([action]) => action !== 'signIn').every(([, , session]) => session));
+
+  // 兩小時後 Google 憑證早已過期；同一台裝置開新分頁，直接是登入狀態
+  backend.advance(2 * 3600000);
+  const second = await context.newPage();
+  await second.goto(`${site.origin}/docs/gallery.html`);
+  await second.locator('.uploader').waitFor(); // 相簿是空的，以上傳區塊出現代表已通過登入閘門
+  assert.equal(await second.getByText('FAKE-GOOGLE-LOGIN').count(), 0);
+
+  // 超過 6 小時後開站，後端換發憑證，瀏覽器存下新的那張
+  const before = await second.evaluate(() => localStorage.getItem('session'));
+  backend.advance(7 * 3600000);
+  await second.goto(`${site.origin}/docs/index.html`);
+  await second.locator('#login .track').waitFor();
+  const afterVisit = await second.evaluate(() => localStorage.getItem('session'));
+  assert.notEqual(afterVisit, before);
+  assert.ok(Date.parse(JSON.parse(afterVisit).expiresAt) > Date.parse(JSON.parse(before).expiresAt));
+
+  // 登出後憑證與暫存的棒次表都清掉
+  await second.getByRole('button', { name: '登出' }).first().click();
+  await second.getByText('FAKE-GOOGLE-LOGIN').waitFor();
+  assert.deepEqual(await second.evaluate(() => [localStorage.getItem('session'), localStorage.getItem('legsCache')]), [null, null]);
 });

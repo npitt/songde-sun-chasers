@@ -1,7 +1,7 @@
 // 登入、登出、權限閘門（僅為畫面體驗，真正的授權在後端）。
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { api, errorText } from './api.js';
-import { isMock, canLeaveMock, getToken, setToken, mockRole, store } from './session.js';
+import { api, errorText, signIn } from './api.js';
+import { isMock, canLeaveMock, getToken, clearToken, mockRole, store } from './session.js';
 import { h, select, toast, renderChrome } from './ui.js';
 import { clearLegsCache } from './legs.js';
 
@@ -18,7 +18,7 @@ export function logout() {
   clearLegsCache();
   if (isMock) store.set('mockRole', 'none');
   else {
-    store.remove('idToken');
+    clearToken();
     window.google?.accounts?.id?.disableAutoSelect();
   }
   location.reload();
@@ -89,8 +89,15 @@ function loadGis() {
     script.onload = () => {
       window.google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID,
-        callback: ({ credential }) => {
-          setToken(credential);
+        callback: async ({ credential }) => {
+          // Google 的憑證一小時就過期，先向後端換成網站自己的登入憑證
+          toast('登入中…');
+          try {
+            await signIn(credential);
+          } catch (error) {
+            toast(`登入沒有成功：${errorText(error)}`, 'error');
+            return;
+          }
           onSignedIn();
         },
       });

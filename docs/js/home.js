@@ -61,6 +61,20 @@ if (hero && sun) {
   setInterval(paintSky, 60000);
 }
 
+// 點跑者幫他加油：跳一下並冒出一句話
+const runner = document.getElementById('runner');
+const cheer = document.getElementById('cheer');
+const CHEERS = ['加油！', '衝啊！', '追日成功！', '你最棒！', '記得補水！', '快到了！', '穩穩跑！'];
+let cheerTimer = 0;
+runner?.addEventListener('click', () => {
+  cheer.textContent = CHEERS[Math.floor(Math.random() * CHEERS.length)];
+  runner.classList.remove('cheered');
+  void runner.offsetWidth; // 重新觸發動畫
+  runner.classList.add('cheered');
+  clearTimeout(cheerTimer);
+  cheerTimer = setTimeout(() => { runner.classList.remove('cheered'); cheer.textContent = ''; }, 1500);
+});
+
 const ROLE_NAMES = { guest: '親友', member: '隊員', admin: '管理員' };
 const panel = document.getElementById('login');
 

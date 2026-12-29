@@ -303,6 +303,15 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
         return signed(Buffer.from(text, 'base64'));
       },
       getUuid: () => crypto.randomUUID(),
+      Charset: { UTF_8: 'utf8' },
+      computeHmacSha256Signature: (value, key) => signed(crypto.createHmac('sha256', key).update(value, 'utf8').digest()),
+      base64EncodeWebSafe: (data) => (typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data.map((b) => b & 0xff)))
+        .toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
+      base64DecodeWebSafe(text) {
+        if (!/^[A-Za-z0-9_-]*={0,2}$/.test(text) || text.length % 4) throw new Error('invalid base64');
+        return signed(Buffer.from(text.replace(/-/g, '+').replace(/_/g, '/'), 'base64'));
+      },
+      newBlob: (bytes) => ({ getDataAsString: () => Buffer.from(bytes.map((b) => b & 0xff)).toString('utf8') }),
     },
     ContentService: {
       MimeType: { JSON: 'application/json' },
