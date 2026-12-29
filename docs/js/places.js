@@ -3,7 +3,7 @@
 import { api, errorText } from './api.js';
 import { initPage, fetchMe, hasRole } from './auth.js';
 import { h, select, toast, withBusy } from './ui.js';
-import { isPlaceUrl } from './relay-calc.js';
+import { isMapUrl } from './relay-calc.js';
 
 initPage();
 
@@ -57,7 +57,7 @@ async function start() {
     const save = (event) => withBusy(event.currentTarget, async () => {
       const payload = { category: category.value, name: name.value.replace(/\s+/g, ' ').trim(), mapUrl: mapUrl.value.trim(), note: note.value.replace(/\s+/g, ' ').trim() };
       if (!payload.name) { toast('請填寫名稱。', 'error'); name.focus(); return; }
-      if (payload.mapUrl && !isPlaceUrl(payload.mapUrl)) {
+      if (payload.mapUrl && !isMapUrl(payload.mapUrl)) {
         toast('地圖連結請貼上 Google 地圖的分享連結；不確定就留空，會用名稱搜尋。', 'error');
         mapUrl.focus();
         return;
@@ -87,7 +87,7 @@ async function start() {
   function row(place) {
     const mine = place.mine || hasRole(me, 'admin');
     // 不符合的連結一律不做成超連結，改用名稱搜尋
-    const href = isPlaceUrl(place.mapUrl) ? place.mapUrl : searchUrl(place.name);
+    const href = isMapUrl(place.mapUrl) ? place.mapUrl : searchUrl(place.name);
     return h('li', { class: 'place' },
       h('div', { class: 'place-text' },
         h('strong', {}, place.name),

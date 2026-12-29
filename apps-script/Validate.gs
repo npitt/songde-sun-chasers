@@ -57,18 +57,24 @@ function checkIntegerOrNull_(value, min, max, label) {
 }
 
 /**
- * Google 地圖連結白名單；前端必須用完全相同的三條規則：
+ * Google 地圖連結白名單，棒次表與地點清單共用；前端 relay-calc.js 的 isMapUrl 必須用完全相同的三條規則：
  *   1. 整串符合 MAP_URL_PATTERN（www 與 maps.google.com 的路徑須以 /maps 開頭；maps.google.com 另可只有根路徑）。
- *   2. 不含 MAP_URL_FORBIDDEN：「..」、百分比編碼的 . / \。
- *   3. 問號之前的路徑沒有名為 url 的區段（Google 的轉址頁）。
+ *   2. 不含 MAP_URL_FORBIDDEN：「..」、百分比編碼的 . 與 \。%2F 可以：店家頁的網址常有 !16s%2Fg%2F…。
+ *   3. 問號之前的路徑解碼一次後，仍不含第 2 條的內容，也沒有名為 url 的區段（Google 的轉址頁）；無法解碼就不收。
  */
-var MAP_URL_PATTERN = /^https:\/\/(maps\.app\.goo\.gl\/[A-Za-z0-9_-]+\/?|(www|maps)\.google\.com\/maps(\/[A-Za-z0-9\-._~:\/@!$&()*+,;=%]*)?|maps\.google\.com\/?)(\?[A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
-var MAP_URL_FORBIDDEN = /\.\.|%(2e|2f|5c)/i;
-var MAP_URL_REDIRECT = /\/url(\/|$)/i;
+var MAP_URL_PATTERN = /^https:\/\/((maps\.app\.goo\.gl|goo\.gl\/maps)\/[A-Za-z0-9_-]+\/?|(www|maps)\.google\.com\/maps(\/[A-Za-z0-9\-._~:\/@!$&()*+,;=%]*)?|maps\.google\.com\/?)(\?[A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
+var MAP_URL_FORBIDDEN = /\.\.|\\|%(2e|5c)/i;
+var MAP_URL_REDIRECT = /(\/|%2f)url(\/|%2f|$)/i;
 
 function isMapUrl_(value) {
-  return typeof value === 'string' && value.length <= LIMITS.url && MAP_URL_PATTERN.test(value) &&
-    !MAP_URL_FORBIDDEN.test(value) && !MAP_URL_REDIRECT.test(value.split('?')[0]);
+  if (typeof value !== 'string' || value.length > LIMITS.url || !MAP_URL_PATTERN.test(value) || MAP_URL_FORBIDDEN.test(value)) return false;
+  var path;
+  try {
+    path = decodeURIComponent(value.split('?')[0]);
+  } catch (err) {
+    return false;
+  }
+  return !MAP_URL_FORBIDDEN.test(path) && !MAP_URL_REDIRECT.test(path);
 }
 
 /** 空字串代表清除。 */
@@ -184,4 +190,4 @@ function nextOffsetFromRange_(range) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_VALIDATE = 'relay-v2-20270102';
+var FILE_VERSION_VALIDATE = 'relay-v2-20270103';

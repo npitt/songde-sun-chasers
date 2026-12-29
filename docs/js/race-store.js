@@ -16,6 +16,8 @@ const GOOD_SAMPLE_MS = 8000; // 往返比這更久的回應不拿來校正時鐘
 // 不知道有沒有成功、或之後可能會成功：留在佇列自動重送。其餘錯誤需要使用者處理。
 const RETRY = ['NETWORK', 'INTERNAL', 'NOT_READY', 'UNAUTHENTICATED'];
 const LOST_ACCESS = ['REVOKED', 'PENDING', 'FORBIDDEN'];
+// 交棒以外的紀錄屬於舊場次時，提示要說明是哪一種
+const STALE_KIND = { undo: '的復原', delay: '的延誤紀錄', ready: '的準備狀態', fix: '的時間更正' };
 const SCENARIO_KEY = 'relayScenario';
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -243,7 +245,7 @@ export function createRaceStore(me, { practice = false } = {}) {
     const name = event.count === 0 ? '第 1 棒出發' : event.count === LEGS ? '抵達終點' : `第 ${event.count} 棒交接`;
     if (outcome === 'duplicate') toast(`另一車已經回報「${name}」，以先收到的時間為準。`);
     else if (outcome === 'conflict') toast(`「${name}」的時間和其他紀錄不一致，已標示衝突，等隊長確認。`, 'error');
-    else if (outcome === 'stale') toast(`「${name}」屬於已清除的預演場次，沒有計入目前進度。`, 'error');
+    else if (outcome === 'stale') toast(`「${name}」${STALE_KIND[event.kind] || ''}屬於已清除的預演場次，沒有計入目前進度。`, 'error');
   }
 
   /** 事件所屬場次和後端目前場次不同時，不論後端怎麼說都沒有計入目前進度。 */
@@ -291,8 +293,12 @@ export function createRaceStore(me, { practice = false } = {}) {
             await loadTrack();
             if (confirmed !== 'v2') break;
           }
-          save({ ...item, state: 'blocked', error: errorText(error) });
-          toast(`這筆紀錄被拒絕：${errorText(error)}`, 'error');
+          // 另一個分頁可能已經送達、丟棄或標成舊場次：只有還在等待的才標成被拒絕
+          const latest = mine().find((i) => i.event.eventId === event.eventId);
+          if (latest && !latest.stale) {
+            save({ ...latest, state: 'blocked', error: errorText(error) });
+            toast(`這筆紀錄被拒絕：${errorText(error)}`, 'error');
+          }
           emit('track');
           continue;
         }

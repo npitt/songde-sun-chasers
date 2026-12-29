@@ -102,6 +102,24 @@ describe('退版後舊網站的紀錄變成空的', () => {
     assert.equal(w.b.table('TrackEvents').filter((e) => e.run === old).length, 3);
     assert.equal(ok(w.call('cap', 'checkIn', w.input('handoff', 0))).outcome, 'accepted');
   });
+  test('後面的回報全部未採用（順序衝突）也算看不到的交接 → NOT_READY 且零寫入', () => {
+    const w = world();
+    w.hand(0);
+    const early = new Date(Date.parse(w.track().log[0]) - 10 * MIN).toISOString();
+    assert.equal(ok(w.call('cap', 'checkIn', w.input('handoff', 1, { deviceAt: early }))).outcome, 'conflict');
+    w.b.deploy('v1');
+    ok(w.call('m1', 'checkIn', { count: 1, undo: true }));
+    w.b.deploy('v2');
+    const { run } = w.track();
+    const input = w.input('handoff', 1);
+    const before = w.dump();
+    const r = w.call('cap', 'checkIn', input);
+    assert.equal(code(r), 'NOT_READY');
+    assert.match(r.error.message, /還有 1 次舊網站看不到的交接（第一筆是第 1 次交接）.*處理待確認的交接/);
+    assert.equal(w.dump(), before);
+    assert.equal(w.track().run, run);
+    assert.notEqual(ok(w.call('a', 'resetTrack', { confirm: '清除' })).run, run);
+  });
   test('沒有缺口時舊網站清除全部 → 照舊自動換場次', () => {
     const w = world();
     w.hand(0, 1, 2);
@@ -116,47 +134,103 @@ describe('退版後舊網站的紀錄變成空的', () => {
   });
 });
 
-describe('地點連結', () => {
+describe('地圖連結：棒次表與地點清單共用、前後端相同', () => {
+  const PLACE = 'https://www.google.com/maps/place/%E5%8F%B0%E6%9D%B1%E8%BB%8A%E7%AB%99/@22.79,121.12,17z/data=!3m1!4b1!4m6!3m5!1s0x346fb:0x1!8m2!3d22.79!4d121.12!16s%2Fg%2F11abc?entry=ttu&g_ep=EgoyMDI1%3D%3D';
   const GOOD = [
-    'https://maps.app.goo.gl/AbC_1-2', 'https://maps.app.goo.gl/AbC?g_st=ic', 'https://goo.gl/maps/AbC_1-2',
+    'https://maps.app.goo.gl/AbC_1-2', 'https://maps.app.goo.gl/AbC?g_st=ic', 'https://maps.app.goo.gl/AbC?g_st=com.google.maps.preview.copy',
+    'https://goo.gl/maps/AbC_1-2', 'https://goo.gl/maps/AbC/', 'https://goo.gl/maps/AbC?g_st=ic', PLACE, PLACE.replaceAll('%2F', '%2f'),
     'https://www.google.com/maps', 'https://www.google.com/maps?q=23.1,121.3', 'https://www.google.com/maps/place/x/@23.1,121.3,17z',
+    'https://www.google.com/maps/dir/', 'https://www.google.com/maps/dir/22.7,121.1/23.1,121.3/', 'https://www.google.com/maps/dir/?api=1&destination=22.7%2C121.1',
+    'https://www.google.com/maps/search/?api=1&query=%E5%BA%97', 'https://www.google.com/maps/place/curl/@1,2,17z',
     'https://maps.google.com/?q=23.1,121.3', 'https://maps.google.com/maps?q=x',
   ];
   const BAD = [
-    'https://www.google.com/maps/../url?q=https://evil.example', 'https://maps.google.com/url?q=https://evil.example',
-    'https://www.google.com/maps/%2e%2e/url?q=x', 'https://www.google.com/maps/url?q=https://evil.example', 'https://www.google.com/url?q=x',
-    'https://goo.gl/maps', 'https://goo.gl/maps/', 'https://goo.gl/maps/../abc', 'https://goo.gl/maps/a/b', 'https://goo.gl/maps/a?x=1', 'https://goo.gl/abc',
-    'https://maps.app.goo.gl/', 'http://goo.gl/maps/abc', 'https://goo.gl.evil.example/maps/abc', 'https://goo.gl/maps/abc\n',
-    `https://goo.gl/maps/${'a'.repeat(500)}`, 'javascript:alert(1)', '', null, 1,
+    'https://www.google.com/maps/../url?q=https://evil.example', 'https://www.google.com/maps/%2e%2e/url?q=x', 'https://www.google.com/maps/%2E%2E/url?q=x',
+    'https://www.google.com/maps/%252e%252e/x', 'https://www.google.com/maps/%5curl', 'https://www.google.com/maps/url?q=https://evil.example',
+    'https://www.google.com/maps/%75rl?q=https://evil.example', 'https://www.google.com/maps/ur%6C?q=https://evil.example', 'https://www.google.com/maps/%55RL/x',
+    'https://www.google.com/maps%2Furl', 'https://www.google.com/maps/%2Furl?q=x', 'https://www.google.com/maps/x%2furl%2Fy', 'https://www.google.com/maps/x%252Furl',
+    'https://www.google.com/maps/..%2Furl', 'https://www.google.com/maps/%zz', 'https://www.google.com/maps/%E5%8F', 'https://maps.google.com/url?q=https://evil.example',
+    'https://www.google.com/url?q=x', 'http://www.google.com/maps', 'https://user@www.google.com/maps', 'https://maps.app.goo.gl.evil.com/AbC', 'https://www.google.com/mapsevil',
+    'https://goo.gl/maps', 'https://goo.gl/maps/', 'https://goo.gl/maps/../abc', 'https://goo.gl/maps/a/b', 'https://goo.gl/abc', 'https://goo.gl/maps/%75rl',
+    'https://maps.app.goo.gl/', 'http://goo.gl/maps/abc', 'https://goo.gl.evil.example/maps/abc', 'https://goo.gl/maps/abc\n', 'https://www.google.com/maps/a b',
+    'https://www.google.com/maps/"a', "https://www.google.com/maps/'a", 'https://www.google.com/maps/\nurl', `https://goo.gl/maps/${'a'.repeat(500)}`, 'javascript:alert(1)', '', null, 1,
   ];
-  test('前後端判定一致', async () => {
-    const { isPlaceUrl } = await import('../../docs/js/relay-calc.js');
-    const { isPlaceUrl_: server } = createBackend().context;
+  test('合法與必拒清單、大量隨機字串：前後端判定一致，接受的網址正規化並解碼後仍是 Google 地圖', async () => {
+    const { isMapUrl } = await import('../../docs/js/relay-calc.js');
+    const { isMapUrl_: server } = createBackend().context;
     for (const [urls, expected] of [[GOOD, true], [BAD, false]]) {
-      for (const url of urls) assert.deepEqual([isPlaceUrl(url), server(url)], [expected, expected], String(url));
+      for (const url of urls) assert.deepEqual([isMapUrl(url), server(url)], [expected, expected], String(url));
     }
-    // 固定種子的隨機組合
-    let seed = 20270102;
+    let seed = 20270103; // 固定種子
     const pick = (list) => { seed = (seed * 48271) % 2147483647; return list[seed % list.length]; };
-    const hosts = ['maps.app.goo.gl', 'goo.gl', 'www.google.com', 'maps.google.com', 'goo.gl.evil.example', 'u@goo.gl'];
-    const parts = ['/maps', '/url', '/..', '/%2e', '/AbC_1-2', '/', '?q=x', '#a', ' ', '"', '\\', '/@1,2'];
+    const starts = ['https://www.google.com/maps', 'https://www.google.com/maps/', 'https://maps.google.com', 'https://maps.google.com/maps/', 'https://maps.app.goo.gl/', 'https://goo.gl/maps/', 'https://goo.gl', 'https://www.google.com', 'http://www.google.com/maps', 'https://u@goo.gl/maps/', 'https://goo.gl.evil.example/maps/'];
+    const parts = ['/', 'maps', 'url', 'URL', '%75rl', 'ur%6c', '.', '..', '%2e', '%2F', '%2f', '%5C', '%25', '2e', '2F', '%E5%8F%B0', '%E5', '%', '?', '?q=', '=', '&', '#', '@1,2', 'AbC_1-2', '!16s', ' ', '"', "'", '\\', '\n', ';', ':', '台'];
     let accepted = 0;
-    for (let i = 0; i < 20000; i += 1) {
-      const url = `https://${pick(hosts)}${pick(parts)}${pick(['', ...parts])}${pick(['', ...parts])}`;
-      assert.equal(isPlaceUrl(url), server(url), url);
-      if (server(url)) accepted += 1;
+    for (let i = 0; i < 200000; i += 1) {
+      let url = pick(starts);
+      for (let n = pick([0, 1, 2, 3, 4, 5]); n > 0; n -= 1) url += pick(parts);
+      const front = isMapUrl(url);
+      if (front !== server(url)) assert.fail(`前後端不同：${JSON.stringify(url)}`);
+      if (!front) continue;
+      accepted += 1;
+      const u = new URL(url);
+      const path = decodeURIComponent(u.pathname);
+      const isMap = (['www.google.com', 'maps.google.com'].includes(u.host) && /^\/maps(\/|$)/.test(u.pathname))
+        || (u.host === 'maps.google.com' && u.pathname === '/') || (u.host === 'maps.app.goo.gl' && u.pathname.length > 1) || (u.host === 'goo.gl' && /^\/maps\/./.test(u.pathname));
+      if (!isMap || u.protocol !== 'https:' || u.username || /\/url(\/|$)|\.\.|\\/i.test(path)) assert.fail(`不該接受：${JSON.stringify(url)}`);
     }
-    assert.ok(accepted > 100);
+    assert.ok(accepted > 1000, String(accepted));
   });
-  test('儲存與讀取都套用；試算表裡不合格的舊連結讀出來是空的', () => {
-    const w = world();
-    const save = (mapUrl) => w.call('m1', 'savePlace', { category: 'food', name: '店', mapUrl, note: '' });
-    for (const url of GOOD) assert.equal(ok(save(url)).mapUrl, url);
-    for (const url of BAD.filter((u) => u && typeof u === 'string' && u === u.trim())) assert.equal(code(save(url)), 'BAD_REQUEST', url);
+  const place = (extra) => ({ category: 'food', name: '店', mapUrl: '', note: '', ...extra });
+  const cell = (w, value) => {
     const sheet = w.b.state.spreadsheets.get(w.b.state.props.get('SPREADSHEET_ID')).sheets.find((s) => s.name === 'Places');
     const column = sheet.rows[0].indexOf('mapUrl');
-    sheet.rows[1][column] = 'https://maps.google.com/url?q=https://evil.example';
-    assert.equal(ok(w.call('m1', 'listPlaces')).places[0].mapUrl, '');
+    if (value !== undefined) sheet.rows[1][column] = value;
+    return sheet.rows[1][column];
+  };
+  test('地點與棒次表的儲存都套用', () => {
+    const w = world();
+    const leg = (mapUrl) => w.call('a', 'saveLegs', { version: ok(w.call('a', 'getLegs')).version, slots: [], legs: [{ leg: 1, mapUrl }] });
+    for (const url of GOOD) {
+      assert.equal(ok(w.call('m1', 'savePlace', place({ mapUrl: url }))).mapUrl, url);
+      ok(leg(url));
+      assert.equal(ok(w.call('a', 'getLegs')).legs[0].mapUrl, url);
+    }
+    for (const url of BAD.filter((u) => u && typeof u === 'string' && u === u.trim())) {
+      const r = w.call('m1', 'savePlace', place({ mapUrl: url }));
+      assert.equal(code(r), 'BAD_REQUEST', url);
+      if (url.length <= 500) assert.match(r.error.message, /分享連結.*複製連結/);
+      assert.equal(code(leg(url)), 'BAD_REQUEST', url);
+    }
+  });
+  test('既有連結不合規則：讀出來是空的；只改備註或刪除都不動原儲存格；改成合格連結才覆寫', () => {
+    const w = world();
+    const { id } = ok(w.call('m1', 'savePlace', place({ mapUrl: PLACE })));
+    const raw = 'https://www.google.com/maps/place/台東車站/@22.7,121.1,17z';
+    cell(w, raw);
+    const [read] = ok(w.call('m1', 'listPlaces')).places;
+    assert.equal(read.mapUrl, '');
+    assert.equal('storedUrl' in read, false, '原值不可送到前端');
+    const saved = ok(w.call('m1', 'savePlace', place({ id, mapUrl: read.mapUrl, note: '改備註' })));
+    assert.deepEqual([saved.mapUrl, saved.note, 'storedUrl' in saved], ['', '改備註', false]);
+    assert.equal(cell(w), raw);
+    assert.equal(code(w.call('m1', 'savePlace', place({ id, mapUrl: 'https://maps.google.com/url?q=x' }))), 'BAD_REQUEST');
+    assert.equal(cell(w), raw);
+    assert.equal(ok(w.call('m1', 'savePlace', place({ id, mapUrl: PLACE }))).mapUrl, PLACE);
+    assert.equal(cell(w), PLACE);
+    assert.equal(ok(w.call('m1', 'savePlace', place({ id }))).mapUrl, '');
+    assert.equal(cell(w), '', '合格的連結仍可清空');
+    cell(w, raw);
+    ok(w.call('m1', 'deletePlace', { id }));
+    assert.equal(cell(w), raw);
+  });
+  test('棒次表既有連結不合規則：改別的欄位不動原儲存格', () => {
+    const w = world();
+    const sheet = w.b.state.spreadsheets.get(w.b.state.props.get('SPREADSHEET_ID')).sheets.find((s) => s.name === 'Legs');
+    const column = sheet.rows[0].indexOf('mapUrl');
+    sheet.rows[1][column] = 'https://evil.example/a';
+    ok(w.call('a', 'saveLegs', { version: ok(w.call('a', 'getLegs')).version, slots: [], legs: [{ leg: 1, note: '改備註' }] }));
+    assert.equal(sheet.rows[1][column], 'https://evil.example/a');
   });
 });
 

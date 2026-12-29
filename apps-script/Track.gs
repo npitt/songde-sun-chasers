@@ -298,11 +298,13 @@ function planTrackImport_(settings, events) {
   // 舊網站的紀錄變成空的：它看得到的就是全部時，視為清除全部而換場次。ID 由內容決定，每次算出來都相同。
   var syncedCount = parseTrackLog_(settings.trackSynced).length;
   if (isIntact && settings.relayReady && !log.length && syncedCount) {
-    var hidden = reduceTrack_(events, run).handoffs.filter(function (handoff) { return handoff.count >= syncedCount; });
+    // 沒有採用的回報（待確認的衝突）也算：換場次會讓它們一起消失。
+    var hidden = live.map(function (reports, count) { return reports.length ? count : -1; })
+      .filter(function (count) { return count >= syncedCount; });
     if (hidden.length) {
-      out.problem = '舊網站上的打卡已被清空，但還有 ' + hidden.length + ' 次舊網站看不到的交接（第一筆是' + handoffLabel_(hidden[0].count) +
+      out.problem = '舊網站上的打卡已被清空，但還有 ' + hidden.length + ' 次舊網站看不到的交接（第一筆是' + handoffLabel_(hidden[0]) +
         '），無法判斷是復原一次還是清除全部。要保留目前進度，請隊長把試算表 Settings 的 trackLog 改成與 trackSynced 相同，' +
-        '再到網站補登漏報的交接；若要放棄目前進度，可在網站清除全部紀錄';
+        '再到網站補登漏報的交接、處理待確認的交接；若要放棄目前進度，可在網站清除全部紀錄';
       return out;
     }
     out.newRun = 'r-' + sha256Hex_(run + settings.trackSynced).slice(0, 32);
@@ -802,4 +804,4 @@ function actionSetShareLink_(user, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_TRACK = 'relay-v2-20270102';
+var FILE_VERSION_TRACK = 'relay-v2-20270103';

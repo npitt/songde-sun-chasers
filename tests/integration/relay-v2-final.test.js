@@ -123,6 +123,56 @@ for (const [name, tamper] of [['', () => {}], ['（後端回 replayed 時由前�
   });
 }
 
+for (const cleared of [false, true]) {
+  test(`兩個分頁送同一筆，慢的那個遭拒：${cleared ? '「需要處理」的標記保留' : '已送達的不會再以被拒絕寫回'}`, async () => {
+    const one = await open(A);
+    await pressUnsent(one);
+    const two = await newPage();
+    await two.goto(`${site.origin}/docs/relay.html`);
+    await card(two).getByText(/尚未同步 1 筆/).waitFor();
+    if (cleared) admin('resetTrack', { confirm: '清除' });
+    await sleep(500);
+    const from = shim.requests.length;
+    let arrived = 0;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    shim.hook = async (info) => { // 先到的扣住，後到的先處理完
+      if (info.action !== 'checkIn') return;
+      arrived += 1;
+      if (arrived === 1) await gate;
+    };
+    await Promise.all([wake(one), wake(two)]);
+    await until(() => arrived === 2 && sent('checkIn', from).length === 1, '其中一個先處理');
+    await until(async () => { const list = await items(one); return cleared ? list[0]?.stale : list.length === 0; }, '先處理的分頁更新佇列');
+    admin('saveLegs', { version: admin('getLegs').version, slots: [], captains: { A: [], B: ['隊員乙'] } });
+    release();
+    await until(() => sent('checkIn', from).length === 2, '另一個遭拒');
+    assert.equal(sent('checkIn', from)[1].response.error.code, 'FORBIDDEN');
+    await sleep(500);
+    assert.deepEqual((await items(one)).map((i) => [i.state, i.stale, i.error]), cleared ? [['blocked', true, '這筆是在清除紀錄之前的場次記下的']] : []);
+    for (const page of [one, two]) assert.equal(await card(page).getByText(/沒有被接受/).count(), 0);
+  });
+}
+
+test('清除後才送到的延誤與復原：提示說明是哪種紀錄', async () => {
+  const page = await open(A);
+  await pressUnsent(page);
+  await page.evaluate(() => { // 記下出現過的提示
+    window.__seen = '';
+    new MutationObserver(() => { window.__seen += document.body.innerText; }).observe(document.body, { childList: true, subtree: true });
+  });
+  const [item] = await items(page);
+  await page.evaluate(({ email, event }) => {
+    [['delay', { delayMin: 5 }], ['undo', { refId: event.eventId }]].forEach(([kind, extra], i) => localStorage.setItem(`relayQueue:x-${kind}`,
+      JSON.stringify({ email, nickname: '隊員甲', state: 'pending', createdAt: Date.now() + i, sequence: 90 + i, event: { eventId: `x-${kind}`, run: event.run, kind, count: 0, deviceAt: event.deviceAt, ...extra } })));
+  }, item);
+  admin('resetTrack', { confirm: '清除' });
+  shim.hook = null;
+  await until(async () => { await wake(page); return (await items(page)).length === 0; }, '清空');
+  const seen = await page.evaluate(() => window.__seen);
+  for (const text of ['「第 1 棒出發」屬於已清除的預演場次', '「第 1 棒出發」的延誤紀錄屬於已清除的預演場次', '「第 1 棒出發」的復原屬於已清除的預演場次']) assert.ok(seen.includes(text), text);
+});
+
 test('示範模式：清除後重送同一筆 → stale，且不重複存', async () => {
   const page = await newPage();
   await page.goto(`${site.origin}/docs/relay.html?mock=1&role=admin`);
@@ -188,7 +238,7 @@ test('地點：?q= 形式的連結可用；轉址連結前端擋下，既有資�
   await page.getByText('地圖連結請貼上 Google 地圖的分享連結', { exact: false }).first().waitFor();
   assert.equal(sent('savePlace', from).length, 0);
   // 就算後端給了不合格的連結，前端也不做成超連結
-  backend.context.isPlaceUrl_ = () => true;
+  backend.context.isMapUrl_ = () => true;
   admin('savePlace', { category: 'food', name: '丙店', mapUrl: evil, note: '' });
   await page.reload();
   await page.locator('.place', { hasText: '丙店' }).waitFor();

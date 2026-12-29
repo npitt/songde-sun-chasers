@@ -220,7 +220,7 @@ export function renderEditor(store, { onDirty, onClose, onReload }) {
     descentM: [(v) => parseNumber(v, LIMITS.climbMax, true), Number.isNaN, `「下坡」需為 0–${LIMITS.climbMax} 的整數`],
     start: [squash, (v) => v !== '' && !parseCoord(v), '「起點座標」看不懂，例如 22.76361, 121.0395'],
     end: [squash, (v) => v !== '' && !parseCoord(v), '「終點座標」看不懂，例如 22.76361, 121.0395'],
-    mapUrl: [(v) => v.trim(), (v) => v !== '' && !isMapUrl(v), '「Google 地圖連結」只接受 maps.app.goo.gl、www.google.com/maps、maps.google.com'],
+    mapUrl: [(v) => v.trim(), (v) => v !== '' && !isMapUrl(v), '「Google 地圖連結」請貼上 Google 地圖的分享連結（開頭通常是 https://maps.app.goo.gl/）'],
   };
   /** 收集改過的欄位；有錯誤時標示欄位並回傳 null。 */
   function collect() {
