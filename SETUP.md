@@ -172,7 +172,7 @@
 
 `ADMIN_EMAILS` 裡的帳號登入後自動是管理員，不需核准，網站上也無法把他降級或撤銷。
 
-另外兩個屬性 `SPREADSHEET_ID` 和 `MEDIA_FOLDER_ID` **不要手動新增**，下一步會自動寫入。
+另外兩個屬性 `SPREADSHEET_ID` 和 `MEDIA_FOLDER_ID` **不要手動新增**，下一步會自動寫入。`SESSION_SECRET`（登入憑證用的金鑰）也不要手動新增，第一次有人登入時會自動產生。
 
 ## 5. 執行初始化並授權
 
@@ -311,7 +311,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 
 只有 `apps-script` 資料夾的檔案有改時才需要做。網站（`docs`）的修改在 GitHub 上合併後會自動發布，但合併前要先更新 `docs/sw.js` 的 `VERSION` 並跑 `npm test`（[UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)）。從舊版升級到棒次表 v2 請照 [UPGRADE-V2.md](UPGRADE-V2.md)，不要只做本節。
 
-1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。
+1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。若這次更新換了檔尾的版本字串（例如 `relay-v2-20270103`），16 個 `.gs` 要全部一起重貼。
 2. 按 `部署` → `管理部署作業`。
 3. 選目前的部署作業，按鉛筆圖示 `編輯`。
 4. `版本` 選 `建立新版本`。
@@ -364,6 +364,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `TrackEvents` | `id`, `run`, `kind`, `count`, `at`, `deviceAt`, `receivedAt`, `byEmail`, `byCar`, `delayMin`, `reason`, `refId`, `field`, `value` |
 | `RelayLog` | `at`, `byEmail`, `action`, `target`, `field`, `oldValue`, `newValue` |
 | `Settings` | `key`, `value` |
+| `Places` | `id`, `category`, `name`, `mapUrl`, `note`, `addedBy`, `createdAt`, `deleted` |
 | `Uploads` | `uploadId`, `email`, `size`, `mimeType`, `name`, `createdAt`, `expiresAt`, `status`, `lastActivityAt`, `progressBytes` |
 
 ## 12. 上線前實機驗證清單
@@ -431,6 +432,10 @@ Google 不允許在 App 內建瀏覽器登入。按網頁上的 `用外部瀏覽
 
 **想讓所有人立刻登出（例如懷疑有人的手機遺失）**
 到 Apps Script 的 `專案設定` → `指令碼屬性`，刪除 `SESSION_SECRET` 這一筆。所有人已發出的登入憑證會立刻失效，下次使用時要重新登入；系統會自動產生新的金鑰。只針對一個人時，在 `管理` 頁撤銷他即可。
+
+**貼 Google 地圖連結被拒絕**
+棒次表和路線頁的地點清單用同一套規則，只接受 Google 地圖網址（電腦版店家頁網址和 `https://goo.gl/maps/` 短網址也可以）。未編碼的中文、`#`、未編碼的單引號、超過 500 字，以及 `..`、`/url` 這類轉址寫法會被擋。建議一律貼 Google 地圖的分享連結：在 Google 地圖按 `分享` → `複製連結`（通常是 `https://maps.app.goo.gl/` 開頭）。
+清單裡原本就有的不合格連結，按 `導航` 會改用名稱搜尋，儲存格的原值會保留。也因此無法在網站上把它清空：請改貼合格連結、刪除該地點，或直接改試算表。
 
 **上傳失敗**
 按 `重試`。多個檔案按 `全部重試`。常見原因：
