@@ -80,6 +80,7 @@ const placeDto = (p, me) => ({
 });
 
 let chatCount = 0;
+const prepChecks = { 'a-nav': '隊員二' }; // 示範：別人已經勾了一項
 const sessions = new Map();
 const localUrls = new Map();
 let uploadCount = 0;
@@ -527,6 +528,28 @@ const actions = {
     const visible = places.filter((p) => !p.deleted && (me.role !== 'guest' || !['stay', 'trip'].includes(p.category)));
     return { places: visible.map((p) => placeDto(p, me)) };
   },
+  getPrep(me) {
+    requireRole(me, 'guest');
+    return { checks: { ...prepChecks } };
+  },
+  setPrepCheck(me, { key, checked }) {
+    requireRole(me, 'member');
+    if (!/^[abtd]-[a-z0-9]{1,20}$/.test(String(key)) || typeof checked !== 'boolean') fail('BAD_REQUEST', '清單項目有誤，請重新整理頁面');
+    if (checked) prepChecks[key] ||= me.nickname;
+    else delete prepChecks[key];
+    return { checks: { ...prepChecks } };
+  },
+  // 示範模式不連線：完整網址取出店名，短連結一律回「示範店家」
+  lookupPlace(me, { mapUrl }) {
+    requireRole(me, 'member');
+    const url = String(mapUrl || '').trim();
+    if (!url) fail('BAD_REQUEST', '請貼上 Google 地圖的分享連結');
+    const match = /\/maps\/place\/([^/@?#]+)/.exec(url);
+    let name = '示範店家';
+    if (match) { try { name = decodeURIComponent(match[1].replace(/\+/g, ' ')); } catch { name = ''; } }
+    if (url.includes('NoName')) name = '';
+    return { mapUrl: url, name, category: /飯店|民宿|旅館|hotel/i.test(name) ? 'stay' : 'food' };
+  },
   savePlace(me, { id, category, name, mapUrl = '', note = '', clearUrl = false }) {
     requireRole(me, 'member');
     if (!['food', 'stay', 'trip', 'other'].includes(category) || !String(name || '').trim()) fail('BAD_REQUEST', '請填寫名稱');
@@ -558,7 +581,8 @@ const actions = {
       const name = wanted[1].replace(/[。.!！?？]+$/, '').trim().slice(0, 60);
       return { reply: `要把「${name}」加進美食清單嗎？`, proposals: [{ category: 'food', name, note: '' }], remaining };
     }
-    return { reply: `（示範回答）你問的是：${last.text}`, proposals: [], remaining };
+    const declined = messages.filter((m) => m.role === 'user' && /^（我按了「不用」/.test(m.text)).length;
+    return { reply: `（示範回答）你問的是：${last.text}${declined ? `｜已知不加入 ${declined} 筆` : ''}`, proposals: [], remaining };
   },
   listUsers(me) {
     requireRole(me, 'admin');

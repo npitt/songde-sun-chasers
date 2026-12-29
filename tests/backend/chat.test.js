@@ -80,13 +80,38 @@ describe('AI 小幫手 chat', () => {
     const system = sent[0].body.system[0].text;
     for (const want of [
       '全程合計：35.7 km（只算有填距離的 5 棒）',
-      '距離由長到短的前三名：第10棒（8.9 km）、第17棒（8.2 km）、第13棒（8 km）',
-      '距離由短到長的前三名：第20棒（3.1 km）、第3棒（7.5 km）、第13棒（8 km）',
+      '距離由長到短的前三名：第10棒（8.9 km）、第17棒（8.2 km）、第13棒（8 km）（只比較有填距離的 5 棒）',
+      '距離由短到長的前三名：第20棒（3.1 km）、第3棒（7.5 km）、第13棒（8 km）（只比較有填距離的 5 棒）',
       '隊員乙：第 3、13 棒，共 15.5 km', '隊員甲：第 10、17 棒，共 17.1 km',
     ]) assert.ok(system.includes(want), `缺少 ${want}\n${system.slice(0, 900)}`);
     assert.match(system, /還沒排跑者的棒次：第 1、2、4、/);
     assert.doesNotMatch(system, /還沒填配速/); // 棒次表 v2：單棒沒填時由棒位的配速帶出
     assert.equal(sent[0].body.output_config.effort, 'medium');
+  });
+  test('有棒次沒填距離時，個人里程不把它當 0 公里', () => {
+    const { b, sent, a, m } = world();
+    const legs = b.call('getLegs', a).data;
+    const set = (n, patch) => { legs.legs[n - 1] = { ...legs.legs[n - 1], ...patch }; };
+    set(1, { runner: '隊員甲', distanceKm: 6 });
+    set(2, { runner: '隊員甲', distanceKm: null });
+    set(3, { runner: '隊員乙', distanceKm: null });
+    set(4, { runner: '隊員乙', distanceKm: null });
+    assert.equal(code(b.call('saveLegs', a, { version: legs.version, startTime: legs.startTime, cars: legs.cars, legs: legs.legs })), 'OK');
+    b.call('chat', m, ask('我跑幾公里？'));
+    const system = sent[0].body.system[0].text;
+    assert.ok(system.includes('隊員甲：第 1、2 棒，已知共 6 km（另有 1 棒距離沒填）'), system.slice(0, 600));
+    assert.ok(system.includes('隊員乙：第 3、4 棒，距離都還沒填'));
+    assert.doesNotMatch(system, /共 0 km/);
+  });
+  test('不在後端另算各棒時間：提示請隊員看棒次表，資料裡也不附預計時間', () => {
+    const { b, sent, a, m } = world();
+    const legs = b.call('getLegs', a).data;
+    legs.legs[0] = { ...legs.legs[0], distanceKm: 10, paceMinPerKm: 6 };
+    assert.equal(code(b.call('saveLegs', a, { version: legs.version, startTime: '2027-04-10T06:00:00+08:00', cars: legs.cars, legs: legs.legs })), 'OK');
+    b.call('chat', m, ask('第 2 棒幾點起跑？'));
+    const system = sent[0].body.system[0].text;
+    assert.match(system, /不要自己推算各棒的預計起跑[\s\S]*看「棒次表」頁/);
+    assert.doesNotMatch(system, /預計起跑 \d|預計交棒 \d/);
   });
   test('親友、未核准、未登入都不能用，而且不會呼叫 Claude', () => {
     const { b, sent, g } = world();

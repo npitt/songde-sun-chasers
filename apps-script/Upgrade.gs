@@ -19,6 +19,7 @@ function checkFilesComplete_() {
     ['Legs.gs', function () { return FILE_VERSION_LEGS; }],
     ['Media.gs', function () { return FILE_VERSION_MEDIA; }],
     ['Places.gs', function () { return FILE_VERSION_PLACES; }],
+    ['Prep.gs', function () { return FILE_VERSION_PREP; }],
     ['RelayLog.gs', function () { return FILE_VERSION_RELAY_LOG; }],
     ['Session.gs', function () { return FILE_VERSION_SESSION; }],
     ['Setup.gs', function () { return FILE_VERSION_SETUP; }],
@@ -266,4 +267,4 @@ function legsSnapshot_() {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_UPGRADE = 'relay-v2-20270105';
+var FILE_VERSION_UPGRADE = 'relay-v2-20270106';

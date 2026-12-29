@@ -114,7 +114,7 @@ async function routeContext(context, { shim, backend, staticOrigin, external }) 
     const hour = Math.floor(Date.now() / 3600000) * 3600;
     const time = Array.from({ length: 48 }, (_, i) => hour + (i - 2) * 3600);
     const one = {
-      current: { time: hour, interval: 900, precipitation: 0 },
+      current: { time: hour, interval: 900, precipitation: 0, cloud_cover: 45 },
       hourly: { time, temperature_2m: time.map(() => 23.4), relative_humidity_2m: time.map(() => 81), precipitation_probability: time.map(() => 30) },
     };
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(count > 1 ? Array(count).fill(one) : one) });

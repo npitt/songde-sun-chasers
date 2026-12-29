@@ -1,6 +1,7 @@
 // 比賽模式的狀態卡：目前進度、一鍵交棒與復原、延誤、衝突裁決、各人的位置分享連結。
 // 網站不讀取任何人的 GPS；真實位置由隊員自己用 Google 地圖 App 分享。
 import { api, errorText } from './api.js';
+import { racePhase } from './phase.js';
 import { hasRole, showRelogin } from './auth.js';
 import { h, select, toast, withBusy } from './ui.js';
 import { ROUTE } from './route-data.js';
@@ -111,6 +112,8 @@ export function nextTurn(view, legs, nickname, startTime) {
  * 回傳 { el, load, refresh }；載入失敗時在卡片內顯示錯誤，不影響棒次表。
  */
 export function createTrack(me, { store, compact = false, onCalibration = null }) {
+  // 賽前（4/8 以前）還沒起跑時沒有東西需要補登，先不顯示；預演模式照常顯示，才能練習
+  const tooEarlyForLate = (count) => count === 0 && racePhase() === 'before' && !store.practice;
   const isMember = hasRole(me, 'member');
   const isAdmin = hasRole(me, 'admin');
   // 標題常駐，只在文字改變時更新，朗讀軟體才不會每 30 秒重唸一次
@@ -336,7 +339,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
         parts.push(h('button', { type: 'button', class: 'btn track-main', onclick: () => handoff(current) }, label));
       }
       const open = [...(current <= LEGS && !recent ? [current] : []), ...state.missing];
-      if (open.length) parts.push(lazyDetails('忘了按？補登實際時間', () => lateForm(open)));
+      if (open.length && !tooEarlyForLate(current)) parts.push(lazyDetails('忘了按？補登實際時間', () => lateForm(open)));
       if (!recent && last && last.count > 0) parts.push(lazyDetails(`補記延誤（第 ${last.count} 棒${last.delayMin ? `，已記 ${last.delayMin} 分` : ''}）`, () => delayForm(last.count, last)));
       if (!recent && last && isAdmin) {
         parts.push(h('button', {
@@ -369,7 +372,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
     const label = count === 0 ? '第 1 棒出發' : count < LEGS ? `交棒：第 ${count + 1} 棒出發` : '抵達終點';
     paint(controls, ['legacy', count], () => h('div', { class: 'track-controls' },
       count <= LEGS ? h('button', { type: 'button', class: 'btn track-main', onclick: () => send({}, '已打卡。') }, label) : null,
-      count <= LEGS ? lazyDetails('忘了按？補登實際時間', () => {
+      count <= LEGS && !tooEarlyForLate(count) ? lazyDetails('忘了按？補登實際時間', () => {
         const input = h('input', { type: 'datetime-local', value: toLocalInput(store.now()) });
         return [h('label', { class: 'field' }, '實際時間（台灣時間）', input), h('button', {
           type: 'button', class: 'btn btn-ghost', onclick: () => {

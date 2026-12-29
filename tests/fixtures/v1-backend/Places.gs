@@ -59,7 +59,7 @@ function actionListPlaces_(user) {
 }
 
 function checkPlaceUrl_(value) {
-  if (typeof value !== 'string' || value.length > LIMITS.url) throw badRequest_('地圖連結格式有誤');
+  if (typeof value !== 'string' || value.length > LIMITS.placeUrl) throw badRequest_('地圖連結格式有誤');
   var url = value.trim();
   if (url === '') return '';
   if (!PLACE_URL_PATTERN.test(url)) {
@@ -112,4 +112,63 @@ function actionDeletePlace_(user, params) {
     writeRecords_('Places', place.row, [place]);
     return {};
   });
+}
+
+// ---- 貼上 Google 地圖連結，自動帶出店名與分類 ----
+// 不需要 Google 的金鑰：短連結會轉址到含店名的完整網址，後端只讀轉址的目的地，不下載頁面內容。
+
+var PLACE_SHORT_HOST = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//;
+// 轉址只跟到 Google 地圖自己的網址，其他一律不連，避免被拿來探測別的網站
+var PLACE_REDIRECT_OK = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|maps\.google\.com)[\/?]/;
+var PLACE_MAX_HOPS = 3;
+var PLACE_STAY_WORDS = /飯店|旅館|民宿|酒店|旅店|旅舍|會館|渡假|度假|青年旅|背包客|hotel|hostel|resort|villa|b&b|\binn\b/i;
+var PLACE_TRIP_WORDS = /休息站|服務區|加油站|交流道|停車場|車站|轉運站|便利商店|7-eleven|全家便利|集合/i;
+
+/** 沿著短連結的轉址走，回傳最後的完整網址；連不上或轉到別處時回傳目前拿到的網址。 */
+function resolveMapUrl_(url) {
+  var current = url;
+  for (var hop = 0; hop < PLACE_MAX_HOPS && PLACE_SHORT_HOST.test(current); hop++) {
+    var response;
+    try {
+      response = UrlFetchApp.fetch(current, { method: 'get', followRedirects: false, muteHttpExceptions: true });
+    } catch (err) {
+      break;
+    }
+    var status = response.getResponseCode();
+    var next = headerValue_(response.getAllHeaders(), 'Location');
+    if (status < 300 || status >= 400 || !PLACE_REDIRECT_OK.test(next) || next.length > 4000) break;
+    current = next;
+  }
+  return current;
+}
+
+/** 從完整的 Google 地圖網址取出店名；取不到時回傳 ''。 */
+function placeNameFromUrl_(url) {
+  var raw = '';
+  var place = /\/maps\/place\/([^\/@?#]+)/.exec(url);
+  if (place) raw = place[1];
+  else {
+    var query = /[?&](?:q|query)=([^&#]+)/.exec(url);
+    if (query) raw = query[1];
+  }
+  var name;
+  try { name = decodeURIComponent(raw.replace(/\+/g, ' ')); } catch (err) { return ''; }
+  name = name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  // 只有座標（例如 22.76,121.04）不算店名
+  if (!name || /^[-\d.,\s°'"NSEW]+$/i.test(name)) return '';
+  return truncate_(name, LIMITS.placeName).trim();
+}
+
+function guessPlaceCategory_(name) {
+  if (PLACE_STAY_WORDS.test(name)) return 'stay';
+  if (PLACE_TRIP_WORDS.test(name)) return 'trip';
+  return 'food'; // 清單以美食為主；猜錯時隊員在儲存前可以改
+}
+
+/** 貼上連結後先查一次：回傳猜到的名稱與分類，由隊員確認、修改後再存。 */
+function actionLookupPlace_(user, params) {
+  var mapUrl = checkPlaceUrl_(params.mapUrl);
+  if (!mapUrl) throw badRequest_('請貼上 Google 地圖的分享連結');
+  var name = placeNameFromUrl_(resolveMapUrl_(mapUrl));
+  return { mapUrl: mapUrl, name: name, category: name ? guessPlaceCategory_(name) : 'food' };
 }

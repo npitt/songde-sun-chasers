@@ -128,8 +128,9 @@ function chatLegFacts_(legs) {
     var name = function (leg) { return '第' + leg.leg + '棒（' + km(leg.distanceKm) + '）'; };
     lines.push('全程合計：' + km(known.reduce(function (sum, leg) { return sum + leg.distanceKm; }, 0)) +
       (known.length < legs.length ? '（只算有填距離的 ' + known.length + ' 棒）' : ''));
-    lines.push('距離由長到短的前三名：' + sorted.slice(0, 3).map(name).join('、'));
-    lines.push('距離由短到長的前三名：' + sorted.slice(-3).reverse().map(name).join('、'));
+    var partial = known.length < legs.length ? '（只比較有填距離的 ' + known.length + ' 棒）' : '';
+    lines.push('距離由長到短的前三名：' + sorted.slice(0, 3).map(name).join('、') + partial);
+    lines.push('距離由短到長的前三名：' + sorted.slice(-3).reverse().map(name).join('、') + partial);
   }
   var climbs = legs.filter(function (leg) { return leg.ascentM !== null; })
     .sort(function (a, b) { return b.ascentM - a.ascentM || a.leg - b.leg; });
@@ -140,12 +141,18 @@ function chatLegFacts_(legs) {
   var order = [];
   legs.forEach(function (leg) {
     if (!leg.runner) return;
-    if (!byRunner[leg.runner]) { byRunner[leg.runner] = { legs: [], total: 0 }; order.push(leg.runner); }
+    if (!byRunner[leg.runner]) { byRunner[leg.runner] = { legs: [], total: 0, missing: 0 }; order.push(leg.runner); }
     byRunner[leg.runner].legs.push(leg.leg);
-    byRunner[leg.runner].total += leg.distanceKm || 0;
+    // 沒填距離的棒次不能當成 0 公里，另外記下來
+    if (leg.distanceKm === null) byRunner[leg.runner].missing += 1;
+    else byRunner[leg.runner].total += leg.distanceKm;
   });
   order.forEach(function (runner) {
-    lines.push(runner + '：第 ' + byRunner[runner].legs.join('、') + ' 棒，共 ' + km(byRunner[runner].total));
+    var mine = byRunner[runner];
+    var distance = mine.missing === mine.legs.length ? '距離都還沒填'
+      : mine.missing ? '已知共 ' + km(mine.total) + '（另有 ' + mine.missing + ' 棒距離沒填）'
+        : '共 ' + km(mine.total);
+    lines.push(runner + '：第 ' + mine.legs.join('、') + ' 棒，' + distance);
   });
   var unassigned = legs.filter(function (leg) { return !leg.runner; }).map(function (leg) { return leg.leg; });
   if (unassigned.length) lines.push('還沒排跑者的棒次：第 ' + unassigned.join('、') + ' 棒');
@@ -205,10 +212,11 @@ function chatSystemPrompt_(user) {
     '',
     '新增地點：',
     '- 隊員想把店家或地點加進清單時（例如「幫我加東河包子」「記一下這家咖啡」），呼叫 propose_place。這只是提議，畫面會跳出確認卡，隊員按下確認才會真的加入，所以不要說「已經加好了」。',
-    '- 分類：吃的喝的用 food，住的地方用 stay，從台北開車過去的集合點與休息站用 trip，其餘用 other。',
+    '- 分類：吃的喝的用 food，住的地方用 stay，從台北開車過去的集合點與休息站用 trip；便利商店、加油站、停車場、藥局這類補給點，以及其他不屬於前三類的，用 other。',
     '- 名稱用隊員說的店名，不要自己加地址或評價。備註只放隊員提到的資訊（例如在第幾棒附近、幾點開），沒有就留空字串。',
     '- 隊員沒說清楚是哪一家時先問，不要自己編店名。清單裡已經有同名的地點時提醒對方，不要重複提議。',
     '- 修改或刪除地點你做不到，請隊員到「地點」頁操作。',
+    '- 對話裡括號開頭的「（我按了…）」是系統記下隊員對確認卡的選擇。隊員按了「不用」就不要再提那一筆，除非對方又主動要求。',
     '',
     '以下是隊伍資料：',
     '<team_data>',
@@ -318,4 +326,4 @@ function actionChat_(user, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_CHAT = 'relay-v2-20270105';
+var FILE_VERSION_CHAT = 'relay-v2-20270106';

@@ -15,7 +15,7 @@ async function fetchForecasts(points) {
     latitude: points.map(([lat]) => lat.toFixed(3)).join(','),
     longitude: points.map(([, lng]) => lng.toFixed(3)).join(','),
     hourly: 'temperature_2m,relative_humidity_2m,precipitation_probability',
-    current: 'precipitation',
+    current: 'precipitation,cloud_cover',
     timeformat: 'unixtime',
     forecast_days: '16',
   });
@@ -31,14 +31,18 @@ async function fetchForecasts(points) {
 
 /**
  * requests：[{ point: [緯度, 經度], time: 毫秒 }]。
- * 回傳同樣長度的陣列，每項是 { temperature, humidity, rainChance, rainingNow }；
+ * 回傳同樣長度的陣列，每項是 { temperature, humidity, rainChance, rainingNow, cloudCover }；
+ * cloudCover 是現在的雲量（0–100）。
  * 該時間超出預報範圍（未來 16 天）時 temperature 等為 null；整個查詢失敗時回傳 null。
  */
 export async function weatherFor(requests) {
   if (!requests.length) return [];
   if (isMock) {
-    const rain = new URLSearchParams(location.search).get('rain') === '1';
-    return requests.map((_, i) => ({ temperature: 24 - i, humidity: 78 + i, rainChance: rain ? 80 : 20, rainingNow: rain }));
+    const params = new URLSearchParams(location.search);
+    const rain = params.get('rain') === '1';
+    const cloud = Number.parseFloat(params.get('cloud')); // 示範模式可用 ?cloud=80 指定雲量
+    const cloudCover = cloud >= 0 && cloud <= 100 ? cloud : rain ? 90 : 10;
+    return requests.map((_, i) => ({ temperature: 24 - i, humidity: 78 + i, rainChance: rain ? 80 : 20, rainingNow: rain, cloudCover }));
   }
   try {
     const forecasts = await fetchForecasts(requests.map((r) => r.point));
@@ -58,6 +62,7 @@ export async function weatherFor(requests) {
         humidity: value('relative_humidity_2m'),
         rainChance: value('precipitation_probability'),
         rainingNow: typeof forecast?.current?.precipitation === 'number' ? forecast.current.precipitation >= RAIN_MM : null,
+        cloudCover: typeof forecast?.current?.cloud_cover === 'number' ? forecast.current.cloud_cover : null,
       };
     });
   } catch {

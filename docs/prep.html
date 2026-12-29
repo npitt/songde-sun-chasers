@@ -15,10 +15,10 @@
   <main>
     <h1>行前準備</h1>
     <p>上半部是要準備的東西和要先辦的事，可以逐項勾選；下半部是過來人的經驗談，出發前讀過一遍就好。</p>
-    <p class="muted">勾選紀錄只存在這支手機（或電腦）的瀏覽器裡。</p>
+    <p class="muted">個人裝備各自勾選，只存在這支手機（或電腦）的瀏覽器裡。補給車、行前要辦的事、重要期限是全隊共用一份：隊員登入後，一個人勾了大家都看得到，不必每個人各勾一次。</p>
     <p class="src-legend"><span class="tag src-official">大會規定</span> 簡章或一般規則要求，一定要有。<br><span class="tag src-advice">大會建議</span> 大會建議自備。<br><span class="tag src-friend">過來人建議</span> 跑過的朋友提醒，大會沒有要求。</p>
     <section class="card" aria-labelledby="personal">
-      <h2 id="personal">個人裝備 <span class="count" data-count="list-personal"></span></h2>
+      <h2 id="personal">個人裝備 <span class="tag tag-shared">自己勾</span> <span class="count" data-count="list-personal"></span></h2>
       <ul class="checklist" id="list-personal">
         <li><label><input type="checkbox" data-key="p-id"><span>身分證 <span class="tag src-official">大會規定</span></span></label></li>
         <li><label><input type="checkbox" data-key="p-nhi"><span>健保卡 <span class="tag src-official">大會規定</span></span></label></li>
@@ -36,7 +36,7 @@
       <p class="muted">行李越少越好，建議每人一個跑馬包加一個隨身包。</p>
     </section>
     <section class="card" aria-labelledby="car-a">
-      <h2 id="car-a">補給車 A <span class="count" data-count="list-a"></span></h2>
+      <h2 id="car-a">補給車 A <span class="tag tag-shared">全隊共用</span> <span class="count" data-count="list-a"></span></h2>
       <ul class="checklist" id="list-a">
         <li><label><input type="checkbox" data-key="a-lamp"><span>頭燈 2 個以上 <span class="tag src-official">大會規定</span></span></label></li>
         <li><label><input type="checkbox" data-key="a-vest"><span>反光背心 5 件 <span class="tag src-official">大會規定</span></span></label></li>
@@ -54,7 +54,7 @@
       </ul>
     </section>
     <section class="card" aria-labelledby="car-b">
-      <h2 id="car-b">補給車 B <span class="count" data-count="list-b"></span></h2>
+      <h2 id="car-b">補給車 B <span class="tag tag-shared">全隊共用</span> <span class="count" data-count="list-b"></span></h2>
       <ul class="checklist" id="list-b">
         <li><label><input type="checkbox" data-key="b-lamp"><span>頭燈 2 個以上 <span class="tag src-official">大會規定</span></span></label></li>
         <li><label><input type="checkbox" data-key="b-vest"><span>反光背心 5 件 <span class="tag src-official">大會規定</span></span></label></li>
@@ -72,7 +72,7 @@
       </ul>
     </section>
     <section class="card" aria-labelledby="todo">
-      <h2 id="todo">行前要先辦的事 <span class="count" data-count="list-todo"></span></h2>
+      <h2 id="todo">行前要先辦的事 <span class="tag tag-shared">全隊共用</span> <span class="count" data-count="list-todo"></span></h2>
       <ul class="checklist" id="list-todo">
         <li><label><input type="checkbox" data-key="t-stay"><span>訂好起跑前一晚的住宿 <span class="tag src-friend">過來人建議</span></span></label></li>
         <li><label><input type="checkbox" data-key="t-car"><span>備妥兩輛 5 人座以上的補給車，並確認還車方式 <span class="tag src-official">大會規定</span></span></label></li>
@@ -109,7 +109,7 @@
       </ul>
     </section>
     <section class="card" aria-labelledby="dates">
-      <h2 id="dates">重要期限 <span class="count" data-count="list-dates"></span></h2>
+      <h2 id="dates">重要期限 <span class="tag tag-shared">全隊共用</span> <span class="count" data-count="list-dates"></span></h2>
       <p class="muted">以下都是大會公告的日期。</p>
       <ul class="checklist" id="list-dates">
         <li><label><input type="checkbox" data-key="d-swap"><span><strong>2027/03/07</strong> 替換隊員期限（簡章另一處寫 02/05，待大會確認）</span></label></li>
@@ -118,7 +118,7 @@
         <li><label><input type="checkbox" data-key="d-vote"><span><strong>2027/04/11 10:00</strong> 創意影片獎票選截止</span></label></li>
       </ul>
     </section>
-    <button type="button" class="btn btn-ghost" id="reset">清除勾選</button>
+    <button type="button" class="btn btn-ghost" id="reset">清除我的勾選</button>
 
     <section class="card kb" aria-labelledby="kb">
       <h2 id="kb">過來人經驗談</h2>

@@ -1,4 +1,5 @@
 // 共用 DOM 工具、頁首頁尾、提示訊息。所有文字一律以文字節點插入。
+import { racePhase } from './phase.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -77,20 +78,47 @@ const NAV = [
   ['admin.html', '管理', 'admin', '管理', 'admin'],
 ];
 
+// 手機底部分頁列只放四個最常用的，其餘收進「更多」；哪四個依賽事階段自動切換。
+// 賽前以準備為主，比賽期間以進度、棒次、地點為主，賽後以相簿回顧為主。電腦版全部列出，只調整順序。
+const PRIMARY = {
+  before: ['index.html', 'prep.html', 'relay.html', 'route.html'],
+  race: ['index.html', 'relay.html', 'route.html', 'gallery.html'],
+  after: ['index.html', 'gallery.html', 'relay.html', 'route.html'],
+};
+
 /** 建立頁首與頁尾，回傳帳號區與管理連結供登入狀態更新。 */
 export function renderChrome() {
   const current = location.pathname.split('/').pop() || 'index.html';
   const account = h('div', { class: 'account', 'aria-live': 'polite' });
+  const phase = racePhase();
+  document.body.dataset.phase = phase;
   let adminLink = null;
-  const links = NAV.map(([href, label, only, short, icon]) => {
+  const item = ([href, label, only, short, icon]) => {
     // 桌面顯示完整名稱；手機顯示圖示加短名稱，朗讀仍用完整名稱
     const link = h('a', { href: `./${href}`, 'aria-current': href === current ? 'page' : null, 'aria-label': label, 'data-icon': icon },
       h('span', { class: 'nav-full', 'aria-hidden': 'true' }, label),
       h('span', { class: 'nav-short', 'aria-hidden': 'true' }, short));
-    const item = h('li', { hidden: only === 'admin' && href !== current }, link);
-    if (only === 'admin') adminLink = item;
-    return item;
+    const li = h('li', { hidden: only === 'admin' && href !== current }, link);
+    if (only === 'admin') adminLink = li;
+    return li;
+  };
+  const primary = PRIMARY[phase].map((href) => NAV.find((entry) => entry[0] === href));
+  const extra = NAV.filter((entry) => !primary.includes(entry));
+  const moreButton = h('button', {
+    type: 'button', class: 'nav-more-btn', 'aria-expanded': 'false', 'aria-controls': 'nav-more',
+    'data-current': extra.some(([href]) => href === current) ? '' : null,
+  }, '更多');
+  const more = h('li', { class: 'nav-more' }, moreButton, h('ul', { id: 'nav-more', class: 'nav-more-list' }, extra.map(item)));
+  const setOpen = (open) => {
+    more.classList.toggle('open', open);
+    moreButton.setAttribute('aria-expanded', String(open));
+  };
+  moreButton.addEventListener('click', () => setOpen(!more.classList.contains('open')));
+  document.addEventListener('click', (event) => { if (!more.contains(event.target)) setOpen(false); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && more.classList.contains('open')) { setOpen(false); moreButton.focus(); }
   });
+  const links = [...primary.map(item), more];
   const header = h('header', { class: 'site-header' },
     h('div', { class: 'header-top' },
       h('a', { class: 'brand', href: './index.html' },

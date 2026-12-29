@@ -80,7 +80,8 @@ async function checkGate(page, name, role) {
     if (role === 'revoked') assert.match(text, /已被撤銷/);
     if (role === 'none') assert.match(text, /隊員與親友登入/);
   }
-  assert.equal(await page.locator('nav a[href="./admin.html"]').isVisible(), role === 'admin' || name === 'admin', `${name}/${role} 管理連結`);
+  // 管理連結只給管理員；手機版收在「更多」裡，所以看的是選單項目有沒有被隱藏
+  assert.equal(await page.locator('nav li:has(> a[href="./admin.html"])').evaluate((li) => !li.hidden), role === 'admin' || name === 'admin', `${name}/${role} 管理連結`);
   // AI 小幫手只給核准的隊員；其他身分連按鈕都沒有
   if (canWrite) await page.locator('#chat-open').waitFor();
   else assert.equal(await page.locator('#chat-open').count(), 0, `${name}/${role} 小幫手按鈕`);
@@ -215,19 +216,140 @@ describe('互動狀態（390px）', () => {
   test('首頁跑者：點一下會加油；下雨時撐傘、沒下雨時不撐', async () => {
     const { page, context, errors, external } = await visit('index', 'none', VIEWPORTS.mobile);
     try {
-      assert.equal(await page.locator('.hero').getAttribute('data-rain'), null);
-      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), false);
+      assert.equal(await page.locator('main .hero').getAttribute('data-rain'), null);
+      assert.equal(await page.locator('#runner .umbrella').isVisible(), false);
       await page.locator('#runner').dispatchEvent('click'); // 跑者一直在移動，剛載入時還在畫面外，所以直接送出點擊事件
       assert.match(await page.locator('#cheer').textContent(), /！$/);
       await page.goto(`${site.origin}/docs/index.html?mock=1&rain=1`);
-      await page.locator('.hero[data-rain]').waitFor();
-      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), true);
+      await page.locator('main .hero[data-rain]').waitFor();
+      assert.equal(await page.locator('#runner .umbrella').isVisible(), true);
       await noOverflow(page, 'index 下雨');
       assert.deepEqual(errors, []);
       assert.deepEqual(external.filter((u) => !u.startsWith('data:')), []);
     } finally { await context.close(); }
   });
 
+  test('首頁月亮：月相與已知的朔望日相符；晚上顯示淡黃色月亮並依月相畫圓缺，白天不顯示', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=none`);
+      await page.locator('#sun .moon-lit').waitFor();
+      const facts = await page.evaluate(async () => {
+        const { moonPhase, moonPath, lunarDay } = await import('./js/moon.js');
+        const at = (iso) => moonPhase(new Date(iso));
+        return {
+          newMoon: at('2024-04-08T18:21:00Z'), fullMoon: at('2025-09-07T18:09:00Z'), today: lunarDay(at('2026-12-29T13:30:00Z')),
+          paths: [0.1, 0.4, 0.6, 0.9].map(moonPath),
+        };
+      });
+      assert.ok(facts.newMoon > 0.98 || facts.newMoon < 0.02, `朔 ${facts.newMoon}`);
+      assert.ok(Math.abs(facts.fullMoon - 0.5) < 0.02, `望 ${facts.fullMoon}`);
+      assert.equal(facts.today, 21);
+      // 上半月亮在右邊（外緣順時針），下半月亮在左邊；眉月與凸月的交界線方向相反
+      assert.deepEqual(facts.paths.map((d) => d.match(/ (\d) 50 100 A[\d.]+ 50 0 0 (\d) /).slice(1).join('')), ['10', '11', '00', '01']);
+      const night = await page.evaluate(() => ({
+        body: document.querySelector('main .hero').dataset.body, day: document.querySelector('main .hero').dataset.lunarDay,
+        lit: getComputedStyle(document.querySelector('#sun .moon-lit')).fill, shown: document.querySelector('#sun .moon').checkVisibility(),
+        d: document.querySelector('#sun .moon-lit').getAttribute('d'),
+      }));
+      assert.deepEqual([night.body, night.day, night.lit, night.shown], ['moon', '21', 'rgb(255, 238, 176)', true]);
+      assert.match(night.d, /^M50 0 A50 50 0 0 0 50 100 /); // 農曆廿一：亮在左邊
+      await page.clock.setFixedTime(new Date('2026-12-30T12:00:00+08:00'));
+      await page.reload();
+      await page.locator('#sun .moon-lit').waitFor({ state: 'attached' });
+      assert.equal(await page.evaluate(() => document.querySelector('main .hero').dataset.body), 'sun');
+      assert.equal(await page.locator('#sun .moon').isVisible(), false);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('首頁天色：一天分六段；晴朗的夜晚有星星，多雲飄雲，陰天有雲遮住日月且看不到星星', async () => {
+    const open = async (time, query) => {
+      const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+      await routeContext(context, { external: [] });
+      const page = await context.newPage();
+      await page.clock.install({ time: new Date(time) });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=none${query || ''}`);
+      await page.locator('main .hero[data-cloud]').waitFor();
+      await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' }); // 星星是淡入的，直接看最後的樣子
+      const state = await page.evaluate(() => {
+        const hero = document.querySelector('main .hero');
+        return {
+          sky: hero.dataset.sky, body: hero.dataset.body, cloud: hero.dataset.cloud,
+          stars: Number(getComputedStyle(hero, '::before').opacity > 0 ? 1 : 0),
+          clouds: [...hero.querySelectorAll('.cloud')].filter((c) => getComputedStyle(c).display !== 'none').length,
+          cover: getComputedStyle(hero.querySelector('.cloud-cover')).display !== 'none',
+          bg: getComputedStyle(hero).backgroundImage,
+        };
+      });
+      await context.close();
+      return state;
+    };
+    const stages = [['03:00', 'night', 'moon'], ['05:00', 'dawn', 'moon'], ['06:30', 'sunrise', 'sun'], ['12:00', 'day', 'sun'], ['17:00', 'sunset', 'sun'], ['18:30', 'dusk', 'moon'], ['22:00', 'night', 'moon']];
+    const seen = new Set();
+    for (const [clock, sky, body] of stages) {
+      const s = await open(`2027-04-10T${clock}:00+08:00`);
+      assert.deepEqual([s.sky, s.body], [sky, body], clock);
+      seen.add(s.bg);
+    }
+    assert.equal(seen.size, 6, '六段天色的背景各不相同');
+    const night = '2027-04-10T22:00:00+08:00';
+    const clear = await open(night, '&cloud=5');
+    assert.deepEqual([clear.cloud, clear.stars, clear.clouds, clear.cover], ['clear', 1, 0, false]);
+    const partly = await open(night, '&cloud=50');
+    assert.deepEqual([partly.cloud, partly.stars, partly.clouds, partly.cover], ['partly', 1, 2, false]);
+    const cloudy = await open(night, '&cloud=90');
+    assert.deepEqual([cloudy.cloud, cloudy.stars, cloudy.clouds, cloudy.cover], ['cloudy', 0, 5, true]);
+    const noon = await open('2027-04-10T12:00:00+08:00', '&cloud=5');
+    assert.equal(noon.stars, 0, '白天沒有星星');
+  });
+  test('首頁頁首小橫幅：捲過大橫幅後出現，天色、月相、雲、雨、跑者裝備都和大橫幅一致；捲回去就收起', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&rain=1`);
+      await page.locator('.mini-hero[data-rain]').waitFor({ state: 'attached' });
+      const mini = page.locator('.mini-hero');
+      assert.equal(await mini.isVisible(), false);
+      assert.equal(await mini.getAttribute('aria-hidden'), 'true');
+      await page.locator('#login .my-legs, #login .today .muted').first().waitFor(); // 內容載入後頁面才夠長，捲得過大橫幅
+      await page.evaluate(() => window.scrollTo(0, document.querySelector('main .hero').offsetHeight + 400));
+      await page.locator('.mini-hero.shown').waitFor();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-hero')).opacity === '1');
+      const same = await page.evaluate(() => {
+        const big = document.querySelector('main .hero'); const small = document.querySelector('.mini-hero');
+        const gear = (root, sel) => getComputedStyle(root.querySelector(sel)).display;
+        const box = small.getBoundingClientRect(); const head = document.querySelector('.site-header').getBoundingClientRect();
+        return {
+          data: JSON.stringify({ ...small.dataset }) === JSON.stringify({ ...big.dataset }),
+          sky: small.dataset.sky, cloud: small.dataset.cloud, rain: small.dataset.rain,
+          moon: small.querySelector('.moon-lit').getAttribute('d') === big.querySelector('.moon-lit').getAttribute('d'),
+          moonShown: small.querySelector('.moon').checkVisibility(),
+          night: gear(small, '.hero-runner .night-gear'), umbrella: gear(small, '.hero-runner .umbrella'),
+          running: getComputedStyle(small.querySelector('.hero-runner')).animationName,
+          ids: small.querySelectorAll('[id]').length, buttons: small.querySelectorAll('button').length,
+          inHeader: box.top >= head.top && box.bottom <= head.bottom && head.top === 0, width: box.width,
+        };
+      });
+      assert.deepEqual(same, {
+        data: true, sky: 'night', cloud: 'cloudy', rain: '1', moon: true, moonShown: true, night: 'inline', umbrella: 'inline',
+        running: 'runner-cross', ids: 0, buttons: 0, inHeader: true, width: same.width,
+      });
+      assert.ok(same.width > 60, `小橫幅太窄：${same.width}`);
+      await noOverflow(page, '頁首小橫幅');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForFunction(() => !document.querySelector('.mini-hero').classList.contains('shown'));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
   test('路線與地點：找附近、新增／修改／刪除地點、導航連結、XSS 字串只顯示為文字', async () => {
     const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
     try {
@@ -242,11 +364,11 @@ describe('互動狀態（390px）', () => {
       const xss = '<img src=x onerror="window.__xss=1">';
       await page.locator('.place-form summary').click();
       await page.locator('.place-form select').selectOption('stay');
-      await page.locator('.place-form input').nth(0).fill(xss);
-      await page.locator('.place-form input').nth(1).fill('https://evil.example.com/maps');
+      await page.locator('.place-form input').nth(1).fill(xss);
+      await page.locator('.place-form input').nth(0).fill('https://evil.example.com/maps');
       await page.getByRole('button', { name: '新增', exact: true }).click();
       await page.getByText('地圖連結請貼上 Google 地圖的分享連結').waitFor();
-      await page.locator('.place-form input').nth(1).fill('');
+      await page.locator('.place-form input').nth(0).fill('');
       await page.getByRole('button', { name: '新增', exact: true }).click();
       await page.getByText('已新增。').waitFor();
       const added = page.locator('.place', { hasText: '<img src=x' });
@@ -257,7 +379,7 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(await smallTargets(page), []);
 
       await added.getByRole('button', { name: '修改' }).click();
-      await page.locator('.place-form input').nth(0).fill('台東的飯店');
+      await page.locator('.place-form input').nth(1).fill('台東的飯店');
       await page.getByRole('button', { name: '儲存修改' }).click();
       await page.locator('.place', { hasText: '台東的飯店' }).waitFor();
       // 別人新增的不能改
@@ -275,8 +397,14 @@ describe('互動狀態（390px）', () => {
       await page.locator('#chat-open').click();
       const chat = page.locator('#chat');
       await chat.getByRole('button', { name: '哪一棒最長？' }).click();
+      // 等回答時有跳動的點點，回答出來後消失
+      const dots = chat.locator('.chat-wait .chat-dots i');
+      await dots.first().waitFor();
+      assert.equal(await dots.count(), 3);
+      assert.match(await dots.first().evaluate((el) => getComputedStyle(el).animationName), /^chat-dot/);
       await chat.locator('.chat-assistant', { hasText: '示範回答' }).waitFor();
       assert.equal(await chat.locator('.chat-user').textContent(), '哪一棒最長？');
+      assert.equal(await chat.locator('.chat-wait').count(), 0);
 
       const xss = '<img src=x onerror="window.__xss=1">';
       await chat.locator('textarea').fill(`幫我加 ${xss}`);
@@ -306,6 +434,47 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
+  test('AI 小幫手：按「不用」會記進對話讓小幫手知道，但畫面不顯示這則紀錄；每次回答後顯示今天剩幾則', async () => {
+    const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
+    try {
+      await page.locator('#chat-open').click();
+      const chat = page.locator('#chat');
+      await chat.locator('textarea').fill('幫我加 7-11');
+      await chat.getByRole('button', { name: '送出' }).click();
+      await chat.locator('.chat-card').getByRole('button', { name: '不用' }).click();
+      await chat.getByText('好，沒有加入。').waitFor();
+      assert.match(await chat.locator('.chat-left').textContent(), /^今天還能問 29 則。$/);
+      await chat.locator('textarea').fill('下一題');
+      await chat.getByRole('button', { name: '送出' }).click();
+      await chat.locator('.chat-assistant', { hasText: '已知不加入 1 筆' }).waitFor();
+      assert.equal(await chat.getByText('我按了「不用」').count(), 0);
+      // 關掉再打開，那則紀錄仍然不顯示
+      await chat.getByRole('button', { name: '關閉' }).click();
+      await page.locator('#chat-open').click();
+      assert.equal(await chat.locator('.chat-user').count(), 2);
+      assert.equal(await chat.getByText('我按了「不用」').count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('AI 小幫手：等太久沒回應時不會一直卡住，顯示訊息並把問題留在輸入框', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    // 把等待上限改成比示範模式的回應時間還短，模擬後端遲遲不回
+    const source = fs.readFileSync(path.join(ROOT, 'docs/js/chat.js'), 'utf8');
+    assert.match(source, /CHAT_TIMEOUT_MS = 90000;/);
+    await context.route('**/docs/js/chat.js', (r) => r.fulfill({ contentType: 'text/javascript', body: source.replace('CHAT_TIMEOUT_MS = 90000;', 'CHAT_TIMEOUT_MS = 5;') }));
+    const page = await context.newPage();
+    try {
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member`);
+      await page.locator('#chat-open').click();
+      await page.locator('#chat textarea').fill('哈囉');
+      await page.locator('#chat').getByRole('button', { name: '送出' }).click();
+      await page.locator('#chat .chat-error', { hasText: '回應太久了' }).waitFor();
+      assert.equal(await page.locator('#chat .chat-wait').count(), 0);
+      assert.equal(await page.locator('#chat textarea').inputValue(), '哈囉');
+      assert.equal(await page.locator('#chat').getByRole('button', { name: '送出' }).isEnabled(), true);
+    } finally { await context.close(); }
+  });
   test('AI 小幫手：後端回錯誤時顯示訊息、問題留在輸入框、不留在對話紀錄', async () => {
     const mockPatch = "actions.chat = () => fail('QUOTA_EXCEEDED', '你今天問小幫手的次數已達上限（30 則），明天再來');";
     const { page, context, errors } = await visit('index', 'member', VIEWPORTS.desktop, { mockPatch });
@@ -318,6 +487,104 @@ describe('互動狀態（390px）', () => {
       assert.equal(await page.evaluate(() => sessionStorage.getItem('chatLog')), '[]');
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
+  });
+
+  test('新增地點：貼上地圖連結自動帶出店名與分類，可修改；自己填過的名稱不會被蓋掉；讀不到時提示自己填', async () => {
+    const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
+    try {
+      const form = page.locator('.place-form');
+      const [link, name] = [form.locator('input').nth(0), form.locator('input').nth(1)];
+      await form.locator('summary').click();
+      await link.fill(`https://www.google.com/maps/place/${encodeURIComponent('花蓮海景民宿')}/@23.9,121.6,17z`);
+      await link.dispatchEvent('change');
+      await form.getByText('已帶入店名與分類').waitFor();
+      assert.equal(await name.inputValue(), '花蓮海景民宿');
+      assert.equal(await form.locator('select').inputValue(), 'stay');
+      // 帶入的名稱沒改過時，換連結會跟著換
+      await link.fill('https://maps.app.goo.gl/Another12345');
+      await link.dispatchEvent('change');
+      await page.waitForFunction(() => document.querySelectorAll('.place-form input')[1].value === '示範店家');
+      assert.equal(await form.locator('select').inputValue(), 'food');
+      // 自己改過名稱後，再換連結也不會被蓋掉
+      await name.fill('我取的名字');
+      await link.fill('https://maps.app.goo.gl/Third123456');
+      await link.dispatchEvent('change');
+      await page.waitForFunction(() => document.querySelector('.place-lookup').textContent === '');
+      assert.equal(await name.inputValue(), '我取的名字');
+      await form.getByRole('button', { name: '新增', exact: true }).click();
+      await page.getByText('已新增。').waitFor();
+      assert.equal(await page.locator('.place', { hasText: '我取的名字' }).locator('a.btn').getAttribute('href'), 'https://maps.app.goo.gl/Third123456');
+      // 讀不到店名
+      await page.locator('.place-form summary').click();
+      await page.locator('.place-form input').nth(0).fill('https://maps.app.goo.gl/NoName12345');
+      await page.locator('.place-form input').nth(0).dispatchEvent('change');
+      await page.getByText('這個連結讀不到店名，請自己填名稱。').waitFor();
+      await noOverflow(page, '新增地點');
+      assert.deepEqual(await smallTargets(page), []);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('補登打卡時間：起跑前不顯示，比賽期間與賽後才出現；階段以整天切換', async () => {
+    const before = await visit('index', 'member', VIEWPORTS.mobile);
+    await before.page.locator('#login .track-main').waitFor();
+    assert.equal(await before.page.locator('.track-late').count(), 0);
+    const phases = await before.page.evaluate(async () => {
+      const { racePhase } = await import('./js/phase.js');
+      return ['2027-04-08T23:59:59+08:00', '2027-04-09T00:00:00+08:00', '2027-04-11T23:59:59+08:00', '2027-04-12T00:00:00+08:00'].map((t) => racePhase(Date.parse(t)));
+    });
+    assert.deepEqual(phases, ['before', 'race', 'race', 'after']);
+    await before.context.close();
+    for (const phase of ['race', 'after']) {
+      const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=${phase}`);
+      await page.locator('#login .track-late').waitFor();
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  });
+
+  test('分頁列依賽事階段切換：手機只放四個常用的，其餘收進「更多」；電腦版全部列出；首頁入口跟著排序', async () => {
+    const want = {
+      before: [['首頁', '準備', '棒次', '地點'], ['賽事資訊', '相簿'], '行前準備'],
+      race: [['首頁', '棒次', '地點', '相簿'], ['賽事資訊', '行前準備'], '棒次表'],
+      after: [['首頁', '相簿', '棒次', '地點'], ['賽事資訊', '行前準備'], '相簿'],
+    };
+    for (const [phase, [bar, extra, firstEntry]] of Object.entries(want)) {
+      const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=${phase}`);
+      await page.locator('.nav-more-btn').waitFor();
+      const shown = await page.locator('nav > ul > li > a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-short').textContent));
+      assert.deepEqual(shown, bar, phase);
+      assert.equal(await page.locator('.nav-more-list a').first().isVisible(), false);
+      await page.locator('.nav-more-btn').click();
+      assert.equal(await page.locator('.nav-more-btn').getAttribute('aria-expanded'), 'true');
+      assert.equal(await page.locator('#chat-open').isVisible(), false, '選單打開時小幫手按鈕要讓開');
+      const menu = await page.locator('.nav-more-list li:not([hidden]) a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-full').textContent));
+      assert.deepEqual(menu, extra, phase);
+      assert.deepEqual(await smallTargets(page), []);
+      await noOverflow(page, `分頁列 ${phase}`);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.nav-more-list a').first().isVisible(), false);
+      assert.equal(await page.locator('#chat-open').isVisible(), true);
+      assert.equal(await page.locator('.entries strong').first().textContent(), firstEntry);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    // 管理員的「更多」多一項管理；目前頁面在「更多」裡時按鈕會亮起來
+    const admin = await visit('admin', 'admin', VIEWPORTS.mobile);
+    assert.equal(await admin.page.locator('.nav-more-btn').getAttribute('data-current'), '');
+    await admin.page.locator('.nav-more-btn').click();
+    assert.equal(await admin.page.locator('.nav-more-list a[href="./admin.html"]').isVisible(), true);
+    await admin.context.close();
+    // 電腦版：沒有「更多」按鈕，全部攤開，只是順序跟著階段
+    const desk = await visit('index', 'member', VIEWPORTS.desktop);
+    await desk.page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=race`);
+    await desk.page.locator('.site-header nav').waitFor();
+    assert.equal(await desk.page.locator('.nav-more-btn').isVisible(), false);
+    const all = await desk.page.locator('nav a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-full').textContent));
+    assert.deepEqual(all, ['首頁', '棒次表', '路線與地點', '相簿', '賽事資訊', '行前準備']);
+    await desk.context.close();
   });
 
   test('路線與地點：親友只能看美食，不能新增；未登入只看到找附近', async () => {
@@ -387,6 +654,45 @@ describe('互動狀態（390px）', () => {
     });
   });
 
+  test('行前清單：隊員的補給車清單是全隊共用（顯示誰勾的、不存本機），個人裝備只存本機；清除只清自己的', async () => {
+    const { page, context, errors } = await visit('prep', 'member', VIEWPORTS.mobile);
+    try {
+      await page.locator('body[data-prep="team"]').waitFor();
+      const item = (key) => page.locator(`label:has(input[data-key="${key}"])`);
+      // 別人已經勾的看得到
+      await item('a-nav').locator('.checked-by').waitFor();
+      assert.equal(await item('a-nav').locator('input').isChecked(), true);
+      assert.equal(await item('a-nav').locator('.checked-by').textContent(), '隊員二 已確認');
+      await item('a-lamp').locator('input').check();
+      await item('a-lamp').locator('.checked-by').waitFor();
+      await item('p-id').locator('input').check();
+      assert.match(await page.locator('[data-count="list-a"]').textContent(), /^2 \/ 13$/);
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('songde-prep-checks'))), ['p-id']);
+      await noOverflow(page, 'prep 共用清單');
+      assert.deepEqual(await smallTargets(page), []);
+      await page.getByRole('button', { name: '清除我的勾選' }).click();
+      assert.equal(await item('p-id').locator('input').isChecked(), false);
+      assert.equal(await item('a-lamp').locator('input').isChecked(), true);
+      await item('a-nav').locator('input').uncheck();
+      await page.waitForFunction(() => !document.querySelector('label:has(input[data-key="a-nav"]) .checked-by'));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('行前清單：後端存不成功時勾選退回原狀；親友與未登入的人勾共用清單只存本機', async () => {
+    const mockPatch = "actions.setPrepCheck = () => fail('INTERNAL', '系統發生錯誤，請稍後再試');";
+    const broken = await visit('prep', 'member', VIEWPORTS.mobile, { mockPatch });
+    await broken.page.locator('body[data-prep="team"]').waitFor();
+    await broken.page.locator('input[data-key="b-vest"]').click();
+    await broken.page.getByText('系統發生錯誤').waitFor();
+    assert.equal(await broken.page.locator('input[data-key="b-vest"]').isChecked(), false);
+    await broken.context.close();
+    const guest = await visit('prep', 'guest', VIEWPORTS.mobile);
+    await guest.page.locator('input[data-key="b-vest"]').check();
+    assert.deepEqual(await guest.page.evaluate(() => JSON.parse(localStorage.getItem('songde-prep-checks'))), ['b-vest']);
+    assert.equal(await guest.page.locator('.checked-by').count(), 0);
+    assert.deepEqual(guest.errors, []);
+    await guest.context.close();
+  });
   test('行前清單勾選存 localStorage，重新整理後保留', async () => {
     const { page, context } = await visit('prep', 'none', VIEWPORTS.mobile);
     await page.locator('input[data-key="p-id"]').check();

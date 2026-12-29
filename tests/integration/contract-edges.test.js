@@ -167,13 +167,13 @@ test('天氣：向 Open-Meteo 查詢、對到最接近的整點、超出預報�
       { point: [24.03, 121.62], time: now + 40 * 24 * 3600000 },
     ]);
   });
-  assert.deepEqual(out.slice(0, 2), Array(2).fill({ temperature: 23.4, humidity: 81, rainChance: 30, rainingNow: false }));
-  assert.deepEqual(out[2], { temperature: null, humidity: null, rainChance: null, rainingNow: false });
+  assert.deepEqual(out.slice(0, 2), Array(2).fill({ temperature: 23.4, humidity: 81, rainChance: 30, rainingNow: false, cloudCover: 45 }));
+  assert.deepEqual(out[2], { temperature: null, humidity: null, rainChance: null, rainingNow: false, cloudCover: 45 });
   await context.route('https://api.open-meteo.com/**', (route) => route.fulfill({ status: 500, body: 'x' }));
   const failed = await page.evaluate(async () => {
     const { weatherFor } = await import('./js/weather.js');
     return weatherFor([{ point: [10, 10], time: Date.now() }]);
   });
   assert.equal(failed, null);
-  assert.equal(await page.locator('.hero').getAttribute('data-rain'), null);
+  assert.equal(await page.locator('main .hero').getAttribute('data-rain'), null);
 });

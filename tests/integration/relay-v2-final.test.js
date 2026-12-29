@@ -225,7 +225,7 @@ test('地點：?q= 形式的連結可用；轉址連結前端擋下，既有資�
   const add = async (name, url) => {
     await page.locator('.place-form').evaluate((node) => { node.open = true; });
     await page.getByLabel('名稱', { exact: true }).fill(name);
-    await page.getByLabel('Google 地圖連結（選填）').fill(url);
+    await page.getByLabel('Google 地圖連結', { exact: true }).fill(url);
     await page.getByRole('button', { name: '新增', exact: true }).click();
   };
   const href = (name) => page.locator('.place', { hasText: name }).getByRole('link', { name: '導航' }).getAttribute('href');

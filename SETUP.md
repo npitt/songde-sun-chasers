@@ -156,7 +156,7 @@
 4. 貼上。
 5. 按 `Ctrl+S`（Mac 按 `Command+S`）儲存。
 
-成功時：左側共有 17 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
+成功時：左側共有 18 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
 
 ## 4. 設定指令碼屬性
 
@@ -312,7 +312,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 
 只有 `apps-script` 資料夾的檔案有改時才需要做。網站（`docs`）的修改在 GitHub 上合併後會自動發布，但合併前要先更新 `docs/sw.js` 的 `VERSION` 並跑 `npm test`（[UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)）。從舊版升級到棒次表 v2 請照 [UPGRADE-V2.md](UPGRADE-V2.md)，不要只做本節。
 
-1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。若這次更新換了檔尾的版本字串（例如 `relay-v2-20270105`），17 個 `.gs` 要全部一起重貼。
+1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。若這次更新換了檔尾的版本字串（例如 `relay-v2-20270106`），18 個 `.gs` 要全部一起重貼。
 2. 按 `部署` → `管理部署作業`。
 3. 選目前的部署作業，按鉛筆圖示 `編輯`。
 4. `版本` 選 `建立新版本`。
