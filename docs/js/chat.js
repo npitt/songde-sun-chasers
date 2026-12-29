@@ -1,12 +1,13 @@
 // AI 小幫手：右下角的聊天視窗，只有核准的隊員會載入。
 // 回答來自後端（後端再去問 Claude）；所有文字一律以文字節點顯示。
 // 小幫手不能直接改資料：它提議的地點要按「加入」才會寫入。
-import { api, errorText } from './api.js';
+import { api, errorText, ApiError } from './api.js';
 import { h, toast, withBusy } from './ui.js';
 
 const MAX_QUESTION = 500; // 與後端相同
 const MAX_TURNS = 12; // 一次帶給後端的對話則數，與後端相同
 const STORE_KEY = 'chatLog';
+const CHAT_TIMEOUT_MS = 90000; // 等超過這麼久就當作沒回應，不讓畫面一直卡在「想一下」
 const CATEGORY = { food: '美食', stay: '住宿', trip: '去程路線與休息點', other: '其他' };
 const EXAMPLES = ['我跑哪幾棒？', '哪一棒最長？', '幫我加東河包子'];
 
@@ -15,7 +16,8 @@ function readLog() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORE_KEY));
     if (!Array.isArray(saved)) return [];
-    return saved.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string').slice(-40);
+    return saved.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
+      .map((m) => ({ role: m.role, text: m.text, ...(m.note ? { note: true } : {}) })).slice(-40);
   } catch {
     return [];
   }
@@ -49,6 +51,12 @@ export function mountChat() {
   }
   function scrollDown() { list.scrollTop = list.scrollHeight; }
 
+  /** 把隊員對確認卡的選擇記進對話（畫面上不顯示），小幫手下一題才知道結果。 */
+  function remember(text) {
+    log.push({ role: 'user', text, note: true });
+    writeLog(log);
+  }
+
   function proposalCard(proposal) {
     const card = h('div', { class: 'chat-card' });
     const add = h('button', {
@@ -57,6 +65,7 @@ export function mountChat() {
           await api('savePlace', { category: proposal.category, name: proposal.name, mapUrl: '', note: proposal.note });
           card.replaceChildren(h('p', {}, `已加入${CATEGORY[proposal.category]}：${proposal.name}。 `, h('a', { href: './route.html' }, '到地點頁看看')));
           window.dispatchEvent(new CustomEvent('places:changed'));
+          remember(`（我按了「加入」，「${proposal.name}」已經加進地點清單）`);
         } catch (error) {
           toast(errorText(error), 'error');
         }
@@ -67,14 +76,18 @@ export function mountChat() {
       h('p', {}, h('strong', {}, proposal.name), h('span', { class: 'muted' }, `　${CATEGORY[proposal.category] || '其他'}`)),
       proposal.note ? h('p', { class: 'muted' }, proposal.note) : null,
       h('div', { class: 'btn-row' }, add,
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => card.replaceChildren(h('p', { class: 'muted' }, '好，沒有加入。')) }, '不用')),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => {
+            card.replaceChildren(h('p', { class: 'muted' }, '好，沒有加入。'));
+            remember(`（我按了「不用」，沒有把「${proposal.name}」加進地點清單）`);
+          },
+        }, '不用')),
     ].filter(Boolean));
     return card;
   }
 
   function draw() {
     list.replaceChildren();
-    if (!log.length) {
+    if (!log.some((message) => !message.note)) {
       list.append(
         h('p', { class: 'muted' }, '我知道棒次表、車輛分配和地點清單。可以這樣問：'),
         h('div', { class: 'btn-row' }, EXAMPLES.map((text) => h('button', {
@@ -82,7 +95,7 @@ export function mountChat() {
         }, text))));
       return;
     }
-    for (const message of log) list.append(bubble(message.role, message.text));
+    for (const message of log) if (!message.note) list.append(bubble(message.role, message.text));
     scrollDown();
   }
 
@@ -96,7 +109,7 @@ export function mountChat() {
   async function ask(question) {
     const text = String(question).trim();
     if (!text || busy) return;
-    if (!log.length) list.replaceChildren();
+    if (!log.some((message) => !message.note)) list.replaceChildren();
     busy = true;
     send.disabled = true;
     log.push({ role: 'user', text });
@@ -108,10 +121,13 @@ export function mountChat() {
     scrollDown();
     try {
       // 最後一則一定是剛問的問題；太舊的對話不帶
-      const result = await api('chat', { messages: log.slice(-MAX_TURNS + 1) });
+      const result = await Promise.race([
+        api('chat', { messages: log.slice(-MAX_TURNS + 1).map(({ role, text: body }) => ({ role, text: body })) }),
+        new Promise((_, reject) => { setTimeout(() => reject(new ApiError('TIMEOUT', '小幫手回應太久了，請再問一次。')), CHAT_TIMEOUT_MS); }),
+      ]);
       log.push({ role: 'assistant', text: result.reply });
       waiting.replaceWith(bubble('assistant', result.reply), ...(result.proposals || []).map(proposalCard));
-      left.textContent = Number.isInteger(result.remaining) && result.remaining <= 5 ? `今天還能問 ${result.remaining} 則。` : '';
+      left.textContent = Number.isInteger(result.remaining) ? `今天還能問 ${result.remaining} 則。` : '';
     } catch (error) {
       log.pop(); // 沒問成功的不留在紀錄裡，免得下一次帶著沒有回答的問題
       waiting.replaceWith(h('div', { class: 'chat-msg chat-error', role: 'alert' }, errorText(error)));

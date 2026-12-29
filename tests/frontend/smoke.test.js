@@ -426,6 +426,47 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
+  test('AI 小幫手：按「不用」會記進對話讓小幫手知道，但畫面不顯示這則紀錄；每次回答後顯示今天剩幾則', async () => {
+    const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
+    try {
+      await page.locator('#chat-open').click();
+      const chat = page.locator('#chat');
+      await chat.locator('textarea').fill('幫我加 7-11');
+      await chat.getByRole('button', { name: '送出' }).click();
+      await chat.locator('.chat-card').getByRole('button', { name: '不用' }).click();
+      await chat.getByText('好，沒有加入。').waitFor();
+      assert.match(await chat.locator('.chat-left').textContent(), /^今天還能問 29 則。$/);
+      await chat.locator('textarea').fill('下一題');
+      await chat.getByRole('button', { name: '送出' }).click();
+      await chat.locator('.chat-assistant', { hasText: '已知不加入 1 筆' }).waitFor();
+      assert.equal(await chat.getByText('我按了「不用」').count(), 0);
+      // 關掉再打開，那則紀錄仍然不顯示
+      await chat.getByRole('button', { name: '關閉' }).click();
+      await page.locator('#chat-open').click();
+      assert.equal(await chat.locator('.chat-user').count(), 2);
+      assert.equal(await chat.getByText('我按了「不用」').count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('AI 小幫手：等太久沒回應時不會一直卡住，顯示訊息並把問題留在輸入框', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    // 把等待上限改成比示範模式的回應時間還短，模擬後端遲遲不回
+    const source = fs.readFileSync(path.join(ROOT, 'docs/js/chat.js'), 'utf8');
+    assert.match(source, /CHAT_TIMEOUT_MS = 90000;/);
+    await context.route('**/docs/js/chat.js', (r) => r.fulfill({ contentType: 'text/javascript', body: source.replace('CHAT_TIMEOUT_MS = 90000;', 'CHAT_TIMEOUT_MS = 5;') }));
+    const page = await context.newPage();
+    try {
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member`);
+      await page.locator('#chat-open').click();
+      await page.locator('#chat textarea').fill('哈囉');
+      await page.locator('#chat').getByRole('button', { name: '送出' }).click();
+      await page.locator('#chat .chat-error', { hasText: '回應太久了' }).waitFor();
+      assert.equal(await page.locator('#chat .chat-wait').count(), 0);
+      assert.equal(await page.locator('#chat textarea').inputValue(), '哈囉');
+      assert.equal(await page.locator('#chat').getByRole('button', { name: '送出' }).isEnabled(), true);
+    } finally { await context.close(); }
+  });
   test('AI 小幫手：後端回錯誤時顯示訊息、問題留在輸入框、不留在對話紀錄', async () => {
     const mockPatch = "actions.chat = () => fail('QUOTA_EXCEEDED', '你今天問小幫手的次數已達上限（30 則），明天再來');";
     const { page, context, errors } = await visit('index', 'member', VIEWPORTS.desktop, { mockPatch });

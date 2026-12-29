@@ -283,7 +283,8 @@ const actions = {
       const name = wanted[1].replace(/[。.!！?？]+$/, '').trim().slice(0, 60);
       return { reply: `要把「${name}」加進美食清單嗎？`, proposals: [{ category: 'food', name, note: '' }], remaining };
     }
-    return { reply: `（示範回答）你問的是：${last.text}`, proposals: [], remaining };
+    const declined = messages.filter((m) => m.role === 'user' && /^（我按了「不用」/.test(m.text)).length;
+    return { reply: `（示範回答）你問的是：${last.text}${declined ? `｜已知不加入 ${declined} 筆` : ''}`, proposals: [], remaining };
   },
   listUsers(me) {
     requireRole(me, 'admin');
