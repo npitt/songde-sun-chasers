@@ -60,6 +60,7 @@ const MIN = {
   me: null, listMedia: 'guest', initUpload: 'member', uploadChunk: 'member', uploadStatus: 'member',
   completeUpload: 'member', cancelUpload: 'member', updateMedia: 'member', deleteMedia: 'member', setMediaHidden: 'admin',
   getLegs: 'guest', saveLegs: 'member', listUsers: 'admin', setUser: 'admin', setRoster: 'admin', adminStats: 'admin',
+  getTrack: 'guest', checkIn: 'member', setShareLink: 'member', resetTrack: 'admin',
 };
 const RANK = { guest: 1, member: 2, admin: 3 };
 

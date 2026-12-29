@@ -105,6 +105,9 @@ function readSettings_() {
     // 車輛分配：A、B 兩台車的駕駛與乘客說明，登入並核准的人都看得到。
     cars: { A: cellText_(raw.carA), B: cellText_(raw.carB) },
     // 隊員名單：核准時可直接挑選的暱稱，一行一個。只有管理員讀得到。
+    // 進度打卡與位置分享連結的原始 JSON 文字，由 Track.gs 解析。
+    trackLog: cellText_(raw.trackLog),
+    shareLinks: cellText_(raw.shareLinks),
     roster: cellText_(raw.roster).split('\n').map(function (name) { return name.trim(); }).filter(Boolean),
     allowedOrigins: cellText_(raw.allowedOrigins).split(/[\s,]+/).filter(Boolean)
       .map(function (origin) { return origin.replace(/\/+$/, '').toLowerCase(); })

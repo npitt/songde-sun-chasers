@@ -3,6 +3,7 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import { api, errorText } from './api.js';
 import { isMock, canLeaveMock, getToken, setToken, mockRole, store } from './session.js';
 import { h, select, toast, renderChrome } from './ui.js';
+import { clearLegsCache } from './legs.js';
 
 const RANK = { guest: 1, member: 2, admin: 3 };
 export const hasRole = (me, role) => me?.status === 'approved' && RANK[me.role] >= RANK[role];
@@ -14,6 +15,7 @@ let onSignedIn = () => location.reload();
 let gisReady = null;
 
 export function logout() {
+  clearLegsCache();
   if (isMock) store.set('mockRole', 'none');
   else {
     store.remove('idToken');

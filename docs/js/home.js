@@ -1,6 +1,9 @@
-import { initPage, fetchMe, loginControls, statusPanel, logout, hasRole } from './auth.js';
-import { errorText } from './api.js';
-import { h } from './ui.js';
+import { initPage, fetchMe, loginControls, statusPanel, hasRole } from './auth.js';
+import { api, errorText } from './api.js';
+import { isMock } from './session.js';
+import { h, formatDateTime } from './ui.js';
+import { createTrack } from './track.js';
+import { estimate, toNumber, readLegsCache, writeLegsCache } from './legs.js';
 
 initPage();
 
@@ -61,6 +64,57 @@ if (hero && sun) {
 const ROLE_NAMES = { guest: '親友', member: '隊員', admin: '管理員' };
 const panel = document.getElementById('login');
 
+/**
+ * 登入後的首頁：最上面是即時進度（可直接打卡、導航），接著是我的棒次。
+ * 有上次的棒次表就先顯示，同時向後端更新；載入失敗不影響其他內容。
+ */
+async function renderToday(me) {
+  const holder = h('div');
+  const mine = h('div');
+  panel.replaceChildren(holder, h('section', { class: 'card today' },
+    h('h2', {}, `嗨，${me.nickname || me.name || ''}`),
+    mine,
+    h('div', { class: 'btn-row' },
+      h('a', { class: 'btn', href: './relay.html' }, '完整棒次表'),
+      h('a', { class: 'btn btn-ghost', href: './gallery.html' }, hasRole(me, 'member') ? '相簿與上傳' : '相簿'))));
+  let legs = isMock ? null : readLegsCache(me.email);
+  let log = [];
+  let track = null;
+
+  function paintMine() {
+    if (!hasRole(me, 'member')) { mine.replaceChildren(); return; } // 親友沒有自己的棒次
+    const times = estimate(legs.startTime, legs.legs, log);
+    const own = legs.legs.map((leg, i) => [leg, times[i]]).filter(([leg]) => me.nickname && leg.runner === me.nickname);
+    mine.replaceChildren(
+      h('h3', {}, '我的棒次'),
+      own.length
+        ? h('ul', { class: 'my-legs' }, own.map(([leg, time]) => {
+          const km = toNumber(leg.distanceKm);
+          const when = time.start === null ? '時間未定'
+            : `${log.length >= leg.leg ? '' : '預估 '}${formatDateTime(new Date(time.start).toISOString())} 起跑`;
+          return h('li', {}, `第 ${leg.leg} 棒・${km === null ? '距離未填' : `${km} km`}${leg.car ? `・${leg.car} 車` : ''}・${when}`);
+        }))
+        : h('p', { class: 'muted' }, '還沒有排到你的棒次。'));
+  }
+  function start() {
+    track = createTrack(me, { getLegs: () => legs.legs, onLog: (next) => { log = next; paintMine(); }, compact: true });
+    holder.replaceChildren(track.el);
+    paintMine();
+    track.load();
+  }
+
+  if (legs) start();
+  else mine.replaceChildren(h('p', { class: 'loading', role: 'status' }, '載入中…'));
+  try {
+    const latest = await api('getLegs', {}, { silent: true });
+    if (!isMock) writeLegsCache(me.email, latest);
+    legs = latest;
+    if (track) { track.refresh(); paintMine(); } else start();
+  } catch (error) {
+    if (!legs) mine.replaceChildren(h('p', { class: 'muted' }, `暫時無法載入棒次（${errorText(error)}）`));
+  }
+}
+
 async function renderLogin() {
   panel.replaceChildren(h('p', { class: 'loading', role: 'status' }, '確認登入狀態中…'));
   try {
@@ -73,10 +127,7 @@ async function renderLogin() {
     } else if (!hasRole(me, 'guest')) {
       panel.replaceChildren(statusPanel(me, 'guest'));
     } else {
-      panel.replaceChildren(h('section', { class: 'card' },
-        h('h2', {}, `嗨，${me.nickname || me.name || ''}`),
-        h('p', {}, `目前身分：${ROLE_NAMES[me.role] || me.role}`),
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: logout }, '登出')));
+      await renderToday(me);
     }
   } catch (error) {
     panel.replaceChildren(h('section', { class: 'card' },

@@ -71,6 +71,11 @@ async function checkGate(page, name, role) {
   if (name === 'relay') assert.equal(await page.getByRole('button', { name: '編輯棒次表' }).count(), canWrite ? 1 : 0);
   if (name === 'gallery') assert.equal(await page.locator('.uploader').count(), canWrite ? 1 : 0);
   if (name === 'index') {
+    // 登入並核准的人，首頁最上面就是即時進度；只有隊員以上有打卡按鈕與「我的棒次」
+    const approved = ['guest', 'member', 'admin'].includes(role);
+    assert.equal(await page.locator('#login .track').count(), approved ? 1 : 0, `index/${role} 進度卡片`);
+    assert.equal(await page.locator('#login .track-main').count(), canWrite ? 1 : 0, `index/${role} 打卡按鈕`);
+    assert.equal(await page.locator('#login .my-legs, #login .today .muted').count() > 0, canWrite, `index/${role} 我的棒次`);
     if (role === 'pending') assert.match(text, /等待隊長核准/);
     if (role === 'revoked') assert.match(text, /已被撤銷/);
     if (role === 'none') assert.match(text, /隊員與親友登入/);
@@ -157,6 +162,62 @@ describe('互動狀態（390px）', () => {
       } finally { await context.close(); }
     });
   }
+
+  test('即時進度：打卡、推估位置連結、復原、分享連結', async () => {
+    const { page, context, errors } = await visit('relay', 'member', VIEWPORTS.mobile);
+    try {
+      const card = page.locator('.track');
+      await card.getByText('尚未起跑').waitFor();
+      await card.getByRole('button', { name: '第 1 棒出發', exact: true }).click();
+      await card.getByRole('heading', { name: /^第 1 棒・/ }).waitFor();
+      const hrefs = await card.locator('.track-status a').evaluateAll((links) => links.map((a) => a.href));
+      assert.equal(hrefs.length, 2);
+      assert.match(hrefs[0], /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=2[2-4]\.\d{5},121\.\d{5}$/);
+      assert.match(hrefs[1], /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=2[2-4]\.\d{5},121\.\d{5}$/);
+      // 已打卡的棒次，棒次表顯示實際時間（今天），不是示範資料的 2027 出發時間
+      const today = await page.evaluate(() => new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit' }).format(new Date()));
+      assert.ok((await page.locator('table.legs tbody tr').first().innerText()).includes(today));
+      await card.getByRole('button', { name: '交棒：第 2 棒出發', exact: true }).click();
+      await card.getByRole('heading', { name: /^第 2 棒・/ }).waitFor();
+      await card.getByRole('button', { name: '復原上一次打卡' }).click();
+      await card.getByRole('heading', { name: /^第 1 棒・/ }).waitFor();
+      await noOverflow(page, 'relay 進度');
+      assert.deepEqual(await smallTargets(page), []);
+
+      // 分享連結：別人的連結做成按鈕；自己的連結只接受 Google 地圖網址
+      assert.equal(await card.locator('.track-links a').first().getAttribute('href'), 'https://maps.app.goo.gl/DemoLink12345');
+      await card.locator('.track-mine summary').click();
+      await card.locator('.track-mine input').fill('https://evil.example.com/x');
+      await card.getByRole('button', { name: '儲存連結' }).click();
+      await page.getByText('請貼上 Google 地圖 App 產生的連結').waitFor();
+      assert.equal(await card.locator('.track-links a').count(), 1);
+      await card.locator('.track-mine input').fill('https://maps.app.goo.gl/MyOwnLink999');
+      await card.getByRole('button', { name: '儲存連結' }).click();
+      await page.getByText('已儲存分享連結。').waitFor();
+      await card.locator('.track-links a[href="https://maps.app.goo.gl/MyOwnLink999"]').waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('即時進度：親友只能看進度，沒有打卡按鈕與分享連結', async () => {
+    const { page, context } = await visit('relay', 'guest', VIEWPORTS.mobile);
+    try {
+      const card = page.locator('.track');
+      await card.getByText('尚未起跑').waitFor();
+      assert.equal(await card.locator('button').count(), 0);
+      assert.equal(await card.locator('.track-share').innerText(), '');
+      assert.equal(await page.locator('a[href*="maps.app.goo.gl"]').count(), 0);
+    } finally { await context.close(); }
+  });
+
+  test('即時進度：被竄改的分享連結不會變成超連結', async () => {
+    const patch = "shareLinks['runner2@example.com'] = 'javascript:window.__xss=1'; shareLinks['runner3@example.com'] = 'https://evil.example.com/a';";
+    const { page, context } = await visit('relay', 'member', VIEWPORTS.mobile, { mockPatch: patch });
+    try {
+      await page.locator('.track').getByText('還沒有人貼上位置分享連結。').waitFor();
+      assert.equal(await page.locator('.track-links a').count(), 0);
+    } finally { await context.close(); }
+  });
 
   test('不合法 fileId：縮圖與燈箱不產生 URL', async () => {
     const patch = 'media[0].fileId = \'bad/../id"?x=1\'; media[0].type = "image";';

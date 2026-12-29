@@ -3,11 +3,12 @@ import { api, errorText } from './api.js';
 import { initPage, gate, hasRole } from './auth.js';
 import { isMock } from './session.js';
 import { h, select, toast, withBusy, formatDateTime } from './ui.js';
+import { createTrack } from './track.js';
+import { estimate, toNumber, readLegsCache, writeLegsCache } from './legs.js';
 
 initPage();
 
 const CAR_OPTIONS = [['', '未定'], ['A', 'A 車'], ['B', 'B 車']];
-const toNumber = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 
 function formatPace(pace) {
   if (pace === null || pace === undefined || pace === '') return '';
@@ -37,18 +38,6 @@ const toLocalInput = (iso) => {
 };
 const fromLocalInput = (value) => (value ? `${value}:00+08:00` : null);
 
-/** 依棒次順序累加；缺資料之後一律未知。 */
-function estimate(startTime, legs) {
-  let clock = Date.parse(startTime ?? '');
-  if (Number.isNaN(clock)) clock = null;
-  return legs.map((leg) => {
-    const start = clock;
-    const distance = toNumber(leg.distanceKm);
-    const pace = toNumber(leg.paceMinPerKm);
-    clock = start !== null && distance !== null && pace !== null ? start + distance * pace * 60000 : null;
-    return { start, end: clock };
-  });
-}
 const timeText = (ms) => (ms === null ? '—' : formatDateTime(new Date(ms).toISOString()));
 
 function normalize(data) {
@@ -61,22 +50,40 @@ function normalize(data) {
 }
 
 gate(document.getElementById('app'), 'guest', async (me, root) => {
-  let data = normalize(await api('getLegs'));
+  // 有上次的資料就先顯示，同時向後端要最新版；拿到最新版之前不開放編輯（版本號可能已過期）
+  const cached = isMock ? null : readLegsCache(me.email);
+  let fresh = !cached;
+  const fetchLegs = async () => {
+    const raw = await api('getLegs');
+    if (!isMock) writeLegsCache(me.email, raw);
+    fresh = true;
+    return normalize(raw);
+  };
+  let data = cached ? normalize(cached) : await fetchLegs();
   let filter = '';
   let dirty = false;
+  let editing = false;
+  let trackLog = [];
+  // 進度卡片自己載入與更新；打卡紀錄有變時重畫棒次表的時間
+  const track = createTrack(me, {
+    getLegs: () => data.legs,
+    onLog: (log) => { trackLog = log; if (!editing) renderView(); },
+  });
 
   window.addEventListener('beforeunload', (event) => {
     if (dirty) { event.preventDefault(); event.returnValue = ''; }
   });
 
   async function reload() {
-    data = normalize(await api('getLegs'));
+    data = await fetchLegs();
     dirty = false;
     renderView();
+    track.refresh();
   }
 
   function renderView() {
-    const times = estimate(data.startTime, data.legs);
+    editing = false;
+    const times = estimate(data.startTime, data.legs, trackLog);
     const names = [...new Set([...data.runners, ...data.legs.map((l) => l.runner)].filter(Boolean))];
     const picker = select({ id: 'runner-filter' }, [
       ['', '全部棒次'],
@@ -94,42 +101,50 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
       body.replaceChildren(...rows.map(([leg, time]) => {
         const cell = (label, value, cls) => h('td', { 'data-label': label, class: cls }, value);
         const distance = toNumber(leg.distanceKm);
-        return h('tr', { class: me.nickname && leg.runner === me.nickname ? 'mine' : null },
-          h('th', { scope: 'row' }, `第 ${leg.leg} 棒`),
-          cell('區段', leg.section || '—', 'wide'),
-          cell('距離', distance === null ? '—' : `${distance} km`),
-          cell('跑者', leg.runner || '—'),
-          cell('車別', leg.car ? `${leg.car} 車` : '—'),
-          cell('配速', leg.paceMinPerKm === null ? '—' : `${formatPace(leg.paceMinPerKm)} /km`),
-          cell('預估起跑', timeText(time.start)),
-          cell('預估交棒', timeText(time.end)),
-          cell('備註', leg.note || '—', leg.note ? 'wide' : 'wide empty'));
+        // 打卡紀錄的筆數就是目前的棒次；超過 30 表示已抵達終點
+        const state = trackLog.length > leg.leg ? 'done' : trackLog.length === leg.leg ? 'now' : '';
+        const classes = [me.nickname && leg.runner === me.nickname ? 'mine' : '', state].filter(Boolean).join(' ');
+        return h('tr', { class: classes || null },
+          h('th', { scope: 'row' }, `第 ${leg.leg} 棒`, state === 'now' ? h('span', { class: 'leg-badge' }, '進行中') : null),
+          cell('區段', leg.section || '—', 'wide c-section'),
+          cell('距離', distance === null ? '—' : `${distance} km`, 'c-dist'),
+          cell('跑者', leg.runner || '—', 'c-runner'),
+          cell('車別', leg.car ? `${leg.car} 車` : '—', 'c-car'),
+          cell('配速', leg.paceMinPerKm === null ? '—' : `${formatPace(leg.paceMinPerKm)} /km`, 'c-pace'),
+          cell('預估起跑', timeText(time.start), 'c-start'),
+          cell('預估交棒', timeText(time.end), 'c-end'),
+          cell('備註', leg.note || '—', leg.note ? 'wide c-note' : 'wide c-note empty'));
       }));
     };
     picker.addEventListener('change', () => { filter = picker.value; fill(); });
     fill();
-    root.replaceChildren(
-      h('div', { class: 'toolbar' },
-        h('label', { class: 'field' }, '篩選跑者', picker),
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => withBusy(e.currentTarget, () => reload().then(() => toast('已更新棒次表。')).catch((err) => toast(errorText(err), 'error'))) }, '重新整理'),
-        hasRole(me, 'member') && h('button', { type: 'button', class: 'btn', onclick: renderEdit }, '編輯棒次表')),
-      // replaceChildren 會把 false 印成文字，所以不成立時給空字串
+    const editButton = hasRole(me, 'member')
+      ? h('button', { type: 'button', class: 'btn', disabled: !fresh, onclick: renderEdit }, fresh ? '編輯棒次表' : '更新中…') : null;
+    root.replaceChildren(...[
       !me.nickname ? h('div', { class: 'notice notice-warn nickname-hint' },
         hasRole(me, 'admin')
           ? h('p', {}, '尚未設定暱稱，請到', h('a', { href: './admin.html' }, '管理頁'), '設定。')
-          : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')) : '',
+          : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')) : null,
+      track.el,
       data.cars.A || data.cars.B ? h('section', { class: 'card car-info', 'aria-labelledby': 'h-cars' },
         h('h2', { id: 'h-cars' }, '車輛分配'),
-        h('dl', {}, ['A', 'B'].flatMap((car) => [h('dt', {}, `${car} 車`), h('dd', {}, data.cars[car] || '尚未填寫')]))) : '',
-      h('p', {}, `出發時間：${data.startTime ? formatDateTime(data.startTime) : '尚未設定'}（台灣時間；時間為依距離與配速的推算）`),
+        h('dl', {}, ['A', 'B'].flatMap((car) => [h('dt', {}, `${car} 車`), h('dd', {}, data.cars[car] || '尚未填寫')]))) : null,
+      h('h2', { id: 'h-legs' }, '30 棒分配'),
+      h('div', { class: 'toolbar' },
+        h('label', { class: 'field' }, '篩選跑者', picker),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => withBusy(e.currentTarget, () => reload().then(() => toast('已更新棒次表。')).catch((err) => toast(errorText(err), 'error'))) }, '重新整理'),
+        editButton),
+      h('p', { class: 'muted' }, `出發時間：${data.startTime ? formatDateTime(data.startTime) : '尚未設定'}（台灣時間）。時間依距離與配速推算，已打卡的棒次顯示實際時間。`),
       summary,
       h('div', { class: 'table-wrap' }, h('table', { class: 'legs' },
         h('thead', {}, h('tr', {}, ['棒次', '區段', '距離', '跑者', '車別', '配速', '預估起跑', '預估交棒', '備註']
           .map((t) => h('th', { scope: 'col' }, t)))),
-        body)));
+        body)),
+    ].filter(Boolean)); // replaceChildren 會把 null、false 印成文字，先濾掉
   }
 
   function renderEdit() {
+    editing = true;
     const startInput = h('input', { type: 'datetime-local', value: toLocalInput(data.startTime) });
     const carInputs = {
       A: h('input', { type: 'text', maxlength: LIMITS.carInfo, value: data.cars.A, placeholder: '例如：駕駛 阿明；乘客 小華、阿德…' }),
@@ -268,4 +283,11 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
   }
 
   renderView();
+  track.load();
+  if (cached) {
+    reload().catch((error) => {
+      // 更新失敗時留著上次的資料，並讓使用者知道畫面可能不是最新
+      toast(`${errorText(error)}目前顯示的是上次載入的棒次表。`, 'error');
+    });
+  }
 });

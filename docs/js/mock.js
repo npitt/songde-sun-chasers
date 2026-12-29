@@ -50,6 +50,10 @@ let legs = Array.from({ length: 30 }, (_, i) => ({
   paceMinPerKm: i < 24 ? 6 + (i % 3) * 0.5 : null, note: i === 0 ? '示範備註：起跑棒' : '',
 }));
 
+let trackLog = [];
+const shareLinks = { 'runner2@example.com': 'https://maps.app.goo.gl/DemoLink12345' };
+const SHARE_LINK = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
+
 const sessions = new Map();
 const localUrls = new Map();
 let uploadCount = 0;
@@ -173,6 +177,44 @@ const actions = {
     if (params.cars) cars = { ...cars, ...params.cars };
     version += 1;
     return { version };
+  },
+  getTrack(me) {
+    requireRole(me, 'guest');
+    const out = { log: trackLog, now: new Date().toISOString() };
+    if (RANK[me.role] >= RANK.member) {
+      out.myLink = shareLinks[me.email] || '';
+      out.links = users.filter((u) => u.status === 'approved' && u.role !== 'guest' && u.nickname && shareLinks[u.email])
+        .map((u) => ({ nickname: u.nickname, url: shareLinks[u.email] }));
+    }
+    return out;
+  },
+  checkIn(me, { count, undo, at }) {
+    requireRole(me, 'member');
+    if (count !== trackLog.length) fail('CONFLICT', '其他人剛剛已經更新打卡紀錄，畫面已不是最新，請重新整理');
+    if (undo) {
+      if (!trackLog.length) fail('BAD_REQUEST', '目前沒有可以復原的打卡');
+      trackLog = trackLog.slice(0, -1);
+    } else {
+      if (trackLog.length >= 31) fail('BAD_REQUEST', '已經抵達終點，沒有下一棒可以打卡');
+      const time = at ? Date.parse(at) : Date.now();
+      if (Number.isNaN(time) || time > Date.now() + 60000) fail('BAD_REQUEST', '打卡時間不可以是未來的時間');
+      if (trackLog.length && time < Date.parse(trackLog.at(-1))) fail('BAD_REQUEST', '打卡時間不可以早於上一棒的出發時間');
+      trackLog = [...trackLog, new Date(time).toISOString()];
+    }
+    return { log: trackLog };
+  },
+  resetTrack(me) {
+    requireRole(me, 'admin');
+    trackLog = [];
+    return { log: trackLog };
+  },
+  setShareLink(me, { url }) {
+    requireRole(me, 'member');
+    const link = String(url ?? '').trim();
+    if (link && !SHARE_LINK.test(link)) fail('BAD_REQUEST', '請貼上 Google 地圖 App「分享位置」產生的連結（開頭是 https://maps.app.goo.gl/）');
+    if (link) shareLinks[me.email] = link;
+    else delete shareLinks[me.email];
+    return { myLink: link };
   },
   listUsers(me) {
     requireRole(me, 'admin');

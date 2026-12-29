@@ -119,19 +119,33 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .legs { width: 100%; border-collapse: collapse; }
 .legs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .legs, .legs tbody { display: block; }
-.legs tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem 0.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0.75rem; margin-block: 0.6rem; }
+.legs tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem 0.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0.75rem; margin-block: 0.6rem; }
 .legs tr.mine { border: 2px solid var(--primary); background: var(--accent-bg); }
-.legs th { grid-column: 1 / -1; text-align: left; font-size: 1.1rem; }
+.legs th { grid-area: 1 / 1; text-align: left; font-size: 1.1rem; white-space: nowrap; }
+/* 手機：棒次與跑者同一行，接著距離／配速／車別、起跑／交棒，區段與備註在最下面 */
+.legs td.c-runner { grid-area: 1 / 2 / auto / -1; align-self: center; font-size: 1.1rem; font-weight: 700; overflow-wrap: anywhere; }
+.legs td.c-runner::before, .legs td.c-section::before { content: none; }
+.legs td.c-dist { grid-area: 2 / 1; }
+.legs td.c-pace { grid-area: 2 / 2; }
+.legs td.c-car { grid-area: 2 / 3; }
+.legs td.c-start { grid-area: 3 / 1; }
+.legs td.c-end { grid-area: 3 / 2 / auto / -1; }
+.legs td.c-section { grid-area: 4 / 1 / auto / -1; color: var(--muted); font-size: 0.9rem; }
+.legs td.c-note { grid-area: 5 / 1 / auto / -1; }
+.legs tr.done { opacity: 0.6; }
+.legs tr.now { border: 2px solid var(--primary); }
+.leg-badge { display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 0.75rem; font-weight: 700; vertical-align: middle; }
 .legs td { display: block; min-width: 0; }
 .legs td::before { content: attr(data-label); display: block; font-size: 0.8rem; color: var(--muted); }
-.legs td.wide { grid-column: 1 / -1; }
 .legs td.empty { display: none; }
 @media (min-width: 900px) {
   .legs { display: table; font-size: 0.93rem; background: var(--surface); }
   .legs thead { position: static; display: table-header-group; width: auto; height: auto; clip-path: none; }
   .legs tbody { display: table-row-group; }
   .legs tr, .legs tr.mine { display: table-row; border: 0; }
-  .legs th, .legs td, .legs td.empty { display: table-cell; font-size: inherit; text-align: left; vertical-align: top; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--line); }
+  .legs th, .legs td, .legs td.empty, .legs td.c-runner, .legs td.c-section { display: table-cell; font-size: inherit; font-weight: inherit; color: inherit; text-align: left; vertical-align: top; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--line); }
+  .legs th { font-weight: 700; }
+  .legs tr.now, .legs tr.now.mine { border: 0; background: var(--accent-bg); }
   .legs th[scope="row"] { white-space: nowrap; }
   .legs td::before { content: none; }
 }
@@ -244,3 +258,31 @@ dialog::backdrop { background: #000c; }
 .src-official { color: var(--danger); }
 .src-advice { color: var(--link); }
 .src-friend { color: var(--ok); }
+
+/* 棒次頁的即時進度：交棒打卡、推估位置、Google 地圖分享連結 */
+.track h3 { margin: 0.25rem 0; font-size: 1.15rem; }
+.track p { margin-block: 0.4rem; overflow-wrap: anywhere; }
+.track progress { display: block; margin-block: 0.5rem; }
+.track .btn-row .btn { flex: 1 1 12rem; text-align: center; }
+.track-controls { display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.track-main { min-height: 56px; font-size: 1.1rem; }
+.track-controls .btn-small { align-self: flex-start; min-height: 44px; }
+.track summary { min-height: 48px; padding-block: 0.6rem; cursor: pointer; font-weight: 600; }
+.track-share { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.track-share:empty { display: none; }
+.card ul.track-links { list-style: none; padding: 0; margin: 0.5rem 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.track-links li { flex: 1 1 12rem; min-width: 0; }
+.track-links .btn { display: block; text-align: center; overflow-wrap: anywhere; }
+.track-mine ol { margin-block: 0.5rem; }
+.track-mine li { margin-block: 0.3rem; }
+
+/* 首頁：登入後的個人卡片與手機上的精簡入口 */
+.today h2 { margin-top: 0; }
+.today .btn-row .btn { flex: 1 1 9rem; text-align: center; }
+.card ul.my-legs { list-style: none; padding: 0; margin: 0.4rem 0; }
+.my-legs li { padding-block: 0.35rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+@media (max-width: 699px) {
+  .entries { grid-template-columns: 1fr 1fr; }
+  .entries a { padding: 0.6rem 0.75rem; }
+  .entries span { font-size: 0.85rem; }
+}
