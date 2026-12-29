@@ -5,6 +5,7 @@ import { h, formatDateTime } from './ui.js';
 import { createTrack } from './track.js';
 import { weatherFor } from './weather.js';
 import { ROUTE } from './route-data.js';
+import { moonPhase, moonPath, lunarDay } from './moon.js';
 import { estimate, toNumber, readLegsCache, writeLegsCache } from './legs.js';
 
 initPage();
@@ -32,7 +33,8 @@ function tick() {
 tick();
 timer = setInterval(tick, 1000);
 
-// 首頁天空：依台灣時間移動太陽（06–18 時）或月亮（18–06 時），清晨與黃昏是晚霞色。
+// 首頁天空：依台灣時間移動太陽（06–18 時）或月亮（18–06 時）。
+// 天色分六段：破曉（偏紅）、日出（偏黃）、白天、日落（橘紅）、黃昏（紫紅）、夜晚。
 const hero = document.querySelector('.hero');
 const sun = document.getElementById('sun');
 function skyAt(date) {
@@ -43,30 +45,85 @@ function skyAt(date) {
   const isDay = hour >= 6 && hour < 18;
   const progress = ((hour - (isDay ? 6 : 18) + 24) % 24) / 12; // 0 = 東方升起，1 = 西方落下
   const height = Math.sin(Math.PI * progress); // 0 = 地平線，1 = 最高點
-  const twilight = (hour >= 4.5 && hour < 7.5) || (hour >= 16.5 && hour < 19.5);
+  const SKY = [[4.5, 'night'], [6, 'dawn'], [7.5, 'sunrise'], [16.5, 'day'], [18, 'sunset'], [19.5, 'dusk']];
+  const sky = (SKY.find(([until]) => hour < until) || [0, 'night'])[1];
   return {
-    sky: twilight ? 'twilight' : isDay ? 'day' : 'night',
+    body: isDay ? 'sun' : 'moon',
+    sky,
     x: 10 + 80 * progress,
     y: 0.4 + 3.8 * height,
     size: (isDay ? 7 : 4.2) - (isDay ? 2.6 : 1) * height,
   };
 }
-function paintSky() {
-  const s = skyAt(new Date());
-  hero.dataset.sky = s.sky;
-  sun.style.setProperty('--sun-x', `${s.x.toFixed(1)}%`);
-  sun.style.setProperty('--sun-y', `${s.y.toFixed(2)}rem`);
-  sun.style.setProperty('--sun-size', `${s.size.toFixed(2)}rem`);
-}
-if (hero && sun) {
-  paintSky();
-  setInterval(paintSky, 60000);
+// 月亮：淡黃色，依今天的月相畫出圓缺；示範模式可用 ?moon=0.25 指定月相
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const forcedMoon = isMock ? Number.parseFloat(new URLSearchParams(location.search).get('moon')) : NaN;
+// 大橫幅和頁首的小橫幅共用同一組狀態（天色、月相、雲量、下雨）
+const scenes = [];
+function setScene(key, value) {
+  for (const scene of scenes) scene.dataset[key] = value;
 }
 
-// 賽道起點（台東）正在下雨時，橫幅飄雨、跑者撐傘
-if (hero) {
+function paintSky() {
+  const now = new Date();
+  const s = skyAt(now);
+  setScene('sky', s.sky);
+  setScene('body', s.body);
+  const phase = forcedMoon >= 0 && forcedMoon < 1 ? forcedMoon : moonPhase(now);
+  setScene('lunarDay', String(lunarDay(phase)));
+  for (const scene of scenes) {
+    scene.querySelector('.moon-lit').setAttribute('d', moonPath(phase));
+    // 位置設在橫幅上，太陽與遮住它的那朵雲共用
+    scene.style.setProperty('--sun-x', `${s.x.toFixed(1)}%`);
+    scene.style.setProperty('--sun-y', `${s.y.toFixed(2)}rem`);
+    scene.style.setProperty('--sun-size', `${s.size.toFixed(2)}rem`);
+  }
+}
+
+/** 捲過大橫幅後，頁首中間的空白處接著演同一幕：天色、日月、雲、星星、雨和跑者都一樣，只是縮小。 */
+function buildMini() {
+  const top = document.querySelector('.header-top');
+  const brand = top?.querySelector('.brand');
+  const runnerArt = document.querySelector('#runner svg');
+  if (!brand || !runnerArt) return null;
+  const mini = h('div', { class: 'hero mini-hero', 'aria-hidden': 'true' },
+    sun.cloneNode(true), hero.querySelector('.hero-clouds').cloneNode(true),
+    h('span', { class: 'hero-runner' }, runnerArt.cloneNode(true)));
+  for (const node of mini.querySelectorAll('[id]')) node.removeAttribute('id');
+  brand.after(mini);
+  top.closest('.site-header').classList.add('with-mini');
+  // 大橫幅幾乎捲出畫面（只剩頁首高度以內）時才顯示
+  const sync = () => mini.classList.toggle('shown', hero.getBoundingClientRect().bottom < 72);
+  window.addEventListener('scroll', sync, { passive: true });
+  window.addEventListener('resize', sync);
+  sync();
+  return mini;
+}
+
+if (hero && sun) {
+  const moon = document.createElementNS(SVG_NS, 'svg');
+  moon.setAttribute('viewBox', '0 0 100 100');
+  moon.setAttribute('class', 'moon');
+  const moonDark = document.createElementNS(SVG_NS, 'circle');
+  for (const [key, value] of [['cx', 50], ['cy', 50], ['r', 50], ['class', 'moon-dark']]) moonDark.setAttribute(key, value);
+  const moonLit = document.createElementNS(SVG_NS, 'path');
+  moonLit.setAttribute('class', 'moon-lit');
+  moon.append(moonDark, moonLit);
+  sun.append(moon);
+  sun.after(h('div', { class: 'hero-clouds', 'aria-hidden': 'true' },
+    h('span', { class: 'cloud cloud-cover' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' })));
+  scenes.push(hero);
+  const mini = buildMini();
+  if (mini) scenes.push(mini);
+  paintSky();
+  setInterval(paintSky, 60000);
+
+  // 賽道起點（台東）的天氣：正在下雨時飄雨、跑者撐傘；
+  // 雲量少時晚上有星星，雲多時飄雲並遮住一部分的太陽或月亮
   weatherFor([{ point: ROUTE.line[0], time: Date.now() }]).then((result) => {
-    if (result?.[0]?.rainingNow) hero.dataset.rain = '1';
+    const now = result?.[0];
+    if (now?.rainingNow) setScene('rain', '1');
+    if (typeof now?.cloudCover === 'number') setScene('cloud', now.cloudCover < 30 ? 'clear' : now.cloudCover < 70 ? 'partly' : 'cloudy');
   });
 }
 

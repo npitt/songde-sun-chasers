@@ -207,19 +207,139 @@ describe('互動狀態（390px）', () => {
   test('首頁跑者：點一下會加油；下雨時撐傘、沒下雨時不撐', async () => {
     const { page, context, errors, external } = await visit('index', 'none', VIEWPORTS.mobile);
     try {
-      assert.equal(await page.locator('.hero').getAttribute('data-rain'), null);
-      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), false);
+      assert.equal(await page.locator('main .hero').getAttribute('data-rain'), null);
+      assert.equal(await page.locator('#runner .umbrella').isVisible(), false);
       await page.locator('#runner').dispatchEvent('click'); // 跑者一直在移動，剛載入時還在畫面外，所以直接送出點擊事件
       assert.match(await page.locator('#cheer').textContent(), /！$/);
       await page.goto(`${site.origin}/docs/index.html?mock=1&rain=1`);
-      await page.locator('.hero[data-rain]').waitFor();
-      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), true);
+      await page.locator('main .hero[data-rain]').waitFor();
+      assert.equal(await page.locator('#runner .umbrella').isVisible(), true);
       await noOverflow(page, 'index 下雨');
       assert.deepEqual(errors, []);
       assert.deepEqual(external.filter((u) => !u.startsWith('data:')), []);
     } finally { await context.close(); }
   });
 
+  test('首頁月亮：月相與已知的朔望日相符；晚上顯示淡黃色月亮並依月相畫圓缺，白天不顯示', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=none`);
+      await page.locator('#sun .moon-lit').waitFor();
+      const facts = await page.evaluate(async () => {
+        const { moonPhase, moonPath, lunarDay } = await import('./js/moon.js');
+        const at = (iso) => moonPhase(new Date(iso));
+        return {
+          newMoon: at('2024-04-08T18:21:00Z'), fullMoon: at('2025-09-07T18:09:00Z'), today: lunarDay(at('2026-12-29T13:30:00Z')),
+          paths: [0.1, 0.4, 0.6, 0.9].map(moonPath),
+        };
+      });
+      assert.ok(facts.newMoon > 0.98 || facts.newMoon < 0.02, `朔 ${facts.newMoon}`);
+      assert.ok(Math.abs(facts.fullMoon - 0.5) < 0.02, `望 ${facts.fullMoon}`);
+      assert.equal(facts.today, 21);
+      // 上半月亮在右邊（外緣順時針），下半月亮在左邊；眉月與凸月的交界線方向相反
+      assert.deepEqual(facts.paths.map((d) => d.match(/ (\d) 50 100 A[\d.]+ 50 0 0 (\d) /).slice(1).join('')), ['10', '11', '00', '01']);
+      const night = await page.evaluate(() => ({
+        body: document.querySelector('main .hero').dataset.body, day: document.querySelector('main .hero').dataset.lunarDay,
+        lit: getComputedStyle(document.querySelector('#sun .moon-lit')).fill, shown: document.querySelector('#sun .moon').checkVisibility(),
+        d: document.querySelector('#sun .moon-lit').getAttribute('d'),
+      }));
+      assert.deepEqual([night.body, night.day, night.lit, night.shown], ['moon', '21', 'rgb(255, 238, 176)', true]);
+      assert.match(night.d, /^M50 0 A50 50 0 0 0 50 100 /); // 農曆廿一：亮在左邊
+      await page.clock.setFixedTime(new Date('2026-12-30T12:00:00+08:00'));
+      await page.reload();
+      await page.locator('#sun .moon-lit').waitFor({ state: 'attached' });
+      assert.equal(await page.evaluate(() => document.querySelector('main .hero').dataset.body), 'sun');
+      assert.equal(await page.locator('#sun .moon').isVisible(), false);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('首頁天色：一天分六段；晴朗的夜晚有星星，多雲飄雲，陰天有雲遮住日月且看不到星星', async () => {
+    const open = async (time, query) => {
+      const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+      await routeContext(context, { external: [] });
+      const page = await context.newPage();
+      await page.clock.install({ time: new Date(time) });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=none${query || ''}`);
+      await page.locator('main .hero[data-cloud]').waitFor();
+      const state = await page.evaluate(() => {
+        const hero = document.querySelector('main .hero');
+        return {
+          sky: hero.dataset.sky, body: hero.dataset.body, cloud: hero.dataset.cloud,
+          stars: Number(getComputedStyle(hero, '::before').opacity > 0 ? 1 : 0),
+          clouds: [...hero.querySelectorAll('.cloud')].filter((c) => getComputedStyle(c).display !== 'none').length,
+          cover: getComputedStyle(hero.querySelector('.cloud-cover')).display !== 'none',
+          bg: getComputedStyle(hero).backgroundImage,
+        };
+      });
+      await context.close();
+      return state;
+    };
+    const stages = [['03:00', 'night', 'moon'], ['05:00', 'dawn', 'moon'], ['06:30', 'sunrise', 'sun'], ['12:00', 'day', 'sun'], ['17:00', 'sunset', 'sun'], ['18:30', 'dusk', 'moon'], ['22:00', 'night', 'moon']];
+    const seen = new Set();
+    for (const [clock, sky, body] of stages) {
+      const s = await open(`2027-04-10T${clock}:00+08:00`);
+      assert.deepEqual([s.sky, s.body], [sky, body], clock);
+      seen.add(s.bg);
+    }
+    assert.equal(seen.size, 6, '六段天色的背景各不相同');
+    const night = '2027-04-10T22:00:00+08:00';
+    const clear = await open(night, '&cloud=5');
+    assert.deepEqual([clear.cloud, clear.stars, clear.clouds, clear.cover], ['clear', 1, 0, false]);
+    const partly = await open(night, '&cloud=50');
+    assert.deepEqual([partly.cloud, partly.stars, partly.clouds, partly.cover], ['partly', 1, 2, false]);
+    const cloudy = await open(night, '&cloud=90');
+    assert.deepEqual([cloudy.cloud, cloudy.stars, cloudy.clouds, cloudy.cover], ['cloudy', 0, 5, true]);
+    const noon = await open('2027-04-10T12:00:00+08:00', '&cloud=5');
+    assert.equal(noon.stars, 0, '白天沒有星星');
+  });
+  test('首頁頁首小橫幅：捲過大橫幅後出現，天色、月相、雲、雨、跑者裝備都和大橫幅一致；捲回去就收起', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&rain=1`);
+      await page.locator('.mini-hero[data-rain]').waitFor({ state: 'attached' });
+      const mini = page.locator('.mini-hero');
+      assert.equal(await mini.isVisible(), false);
+      assert.equal(await mini.getAttribute('aria-hidden'), 'true');
+      await page.locator('#login .my-legs, #login .today .muted').first().waitFor(); // 內容載入後頁面才夠長，捲得過大橫幅
+      await page.evaluate(() => window.scrollTo(0, document.querySelector('main .hero').offsetHeight + 400));
+      await page.locator('.mini-hero.shown').waitFor();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-hero')).opacity === '1');
+      const same = await page.evaluate(() => {
+        const big = document.querySelector('main .hero'); const small = document.querySelector('.mini-hero');
+        const gear = (root, sel) => getComputedStyle(root.querySelector(sel)).display;
+        const box = small.getBoundingClientRect(); const head = document.querySelector('.site-header').getBoundingClientRect();
+        return {
+          data: JSON.stringify({ ...small.dataset }) === JSON.stringify({ ...big.dataset }),
+          sky: small.dataset.sky, cloud: small.dataset.cloud, rain: small.dataset.rain,
+          moon: small.querySelector('.moon-lit').getAttribute('d') === big.querySelector('.moon-lit').getAttribute('d'),
+          moonShown: small.querySelector('.moon').checkVisibility(),
+          night: gear(small, '.hero-runner .night-gear'), umbrella: gear(small, '.hero-runner .umbrella'),
+          running: getComputedStyle(small.querySelector('.hero-runner')).animationName,
+          ids: small.querySelectorAll('[id]').length, buttons: small.querySelectorAll('button').length,
+          inHeader: box.top >= head.top && box.bottom <= head.bottom && head.top === 0, width: box.width,
+        };
+      });
+      assert.deepEqual(same, {
+        data: true, sky: 'night', cloud: 'cloudy', rain: '1', moon: true, moonShown: true, night: 'inline', umbrella: 'inline',
+        running: 'runner-cross', ids: 0, buttons: 0, inHeader: true, width: same.width,
+      });
+      assert.ok(same.width > 60, `小橫幅太窄：${same.width}`);
+      await noOverflow(page, '頁首小橫幅');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForFunction(() => !document.querySelector('.mini-hero').classList.contains('shown'));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
   test('路線與地點：找附近、新增／修改／刪除地點、導航連結、XSS 字串只顯示為文字', async () => {
     const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
     try {
@@ -267,8 +387,14 @@ describe('互動狀態（390px）', () => {
       await page.locator('#chat-open').click();
       const chat = page.locator('#chat');
       await chat.getByRole('button', { name: '哪一棒最長？' }).click();
+      // 等回答時有跳動的點點，回答出來後消失
+      const dots = chat.locator('.chat-wait .chat-dots i');
+      await dots.first().waitFor();
+      assert.equal(await dots.count(), 3);
+      assert.match(await dots.first().evaluate((el) => getComputedStyle(el).animationName), /^chat-dot/);
       await chat.locator('.chat-assistant', { hasText: '示範回答' }).waitFor();
       assert.equal(await chat.locator('.chat-user').textContent(), '哪一棒最長？');
+      assert.equal(await chat.locator('.chat-wait').count(), 0);
 
       const xss = '<img src=x onerror="window.__xss=1">';
       await chat.locator('textarea').fill(`幫我加 ${xss}`);

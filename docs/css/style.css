@@ -84,10 +84,50 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .hero-art { position: absolute; left: 0; bottom: 0; width: 100%; height: 6.5rem; }
 /* 太陽／月亮：位置與大小由 home.js 依台灣時間設定；沒有 JS 時停在地平線中央。只在下方留白區移動，不會壓到文字。 */
 .hero-sun { position: absolute; left: var(--sun-x, 50%); bottom: var(--sun-y, 0.4rem); width: var(--sun-size, 7rem); height: var(--sun-size, 7rem); border-radius: 50%; background: #ffd27a; box-shadow: 0 0 2.5rem #ffd27a66; transform: translate(-50%, 50%); transition: left 1s, bottom 1s, width 1s, height 1s, background-color 1s; }
+/* 天色六段：破曉偏紅、日出偏黃、白天、日落橘紅、黃昏紫紅、夜晚。太陽靠近地平線時偏紅，升高後變淡黃 */
+.hero[data-sky="dawn"] { background: linear-gradient(#0b1028 0%, #2d2a66 40%, #a9486d 72%, #f08a5a 100%); }
+.hero[data-sky="sunrise"] { background: linear-gradient(#2f5596 0%, #7fa0cf 45%, #f6c58a 78%, #ffe29a 100%); }
+.hero[data-sky="sunrise"] .hero-sun { background: #ffc65c; box-shadow: 0 0 2.5rem #ffd98a99; }
 .hero[data-sky="day"] { background: linear-gradient(#1b4a8a, #3b74b8); }
-.hero[data-sky="day"] .hero-sun { background: #ffe9a8; }
+.hero[data-sky="day"] .hero-sun { background: #fff3c4; box-shadow: 0 0 2.5rem #fff3c488; }
+.hero[data-sky="sunset"] { background: linear-gradient(#27376f 0%, #7a4a86 40%, #e0633f 75%, #ff9a3c 100%); }
+.hero[data-sky="sunset"] .hero-sun { background: #ff6f3c; box-shadow: 0 0 3rem #ff7a3c99; }
+.hero[data-sky="dusk"] { background: linear-gradient(#0d1233 0%, #352a66 45%, #8a3a6a 78%, #d2553f 100%); }
 .hero[data-sky="night"] { background: linear-gradient(#060819, #141b3c); }
-.hero[data-sky="night"] .hero-sun { background: #e8ecff; box-shadow: 0 0 1.5rem #e8ecff55; }
+/* 星星：天黑才看得到；雲多時變少，陰天看不到 */
+.hero::before { content: ""; position: absolute; inset: 0 0 5rem; opacity: 0; transition: opacity 1s; pointer-events: none; animation: star-twinkle 4s ease-in-out infinite;
+  background-image: radial-gradient(1.5px 1.5px at 8% 18%, #fff, transparent), radial-gradient(1px 1px at 17% 52%, #fff, transparent), radial-gradient(1.5px 1.5px at 26% 30%, #fff, transparent), radial-gradient(1px 1px at 34% 68%, #dfe6ff, transparent), radial-gradient(2px 2px at 43% 12%, #fff, transparent), radial-gradient(1px 1px at 52% 44%, #fff, transparent), radial-gradient(1.5px 1.5px at 61% 24%, #ffe9c4, transparent), radial-gradient(1px 1px at 69% 60%, #fff, transparent), radial-gradient(2px 2px at 78% 16%, #fff, transparent), radial-gradient(1px 1px at 86% 40%, #dfe6ff, transparent), radial-gradient(1.5px 1.5px at 93% 70%, #fff, transparent), radial-gradient(1px 1px at 3% 76%, #fff, transparent), radial-gradient(1px 1px at 48% 80%, #fff, transparent), radial-gradient(1px 1px at 73% 84%, #fff, transparent); }
+.hero[data-sky="night"]::before { opacity: 1; }
+.hero[data-sky="dusk"]::before, .hero[data-sky="dawn"]::before { opacity: 0.35; }
+.hero[data-sky="night"][data-cloud="partly"]::before { opacity: 0.55; }
+.hero[data-cloud="cloudy"]::before { opacity: 0; }
+@keyframes star-twinkle { 50% { filter: brightness(0.6); } }
+/* 雲：雲量中等時飄兩朵；陰天飄四朵，另有一朵跟著太陽或月亮、遮住下半邊，天色也變灰一些 */
+.hero-clouds { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.cloud { --cloud: #ffffff8c; display: none; position: absolute; left: 0; width: 5.5rem; height: 1.5rem; border-radius: 999px; background: var(--cloud); animation: cloud-drift 70s linear infinite; }
+.cloud::before, .cloud::after { content: ""; position: absolute; border-radius: 50%; background: var(--cloud); }
+.cloud::before { left: 0.9rem; bottom: 0.5rem; width: 2.1rem; height: 2.1rem; }
+.cloud::after { right: 0.9rem; bottom: 0.4rem; width: 1.6rem; height: 1.6rem; }
+.cloud:nth-child(2) { top: 14%; animation-delay: -12s; }
+.cloud:nth-child(3) { top: 40%; scale: 0.7; animation-duration: 95s; animation-delay: -55s; }
+.cloud:nth-child(4) { top: 26%; scale: 1.25; animation-duration: 82s; animation-delay: -38s; }
+.cloud:nth-child(5) { top: 52%; scale: 0.85; animation-duration: 110s; animation-delay: -80s; }
+.cloud-cover { left: var(--sun-x, 50%); bottom: calc(var(--sun-y, 0.4rem) - 1.3rem); width: 6.5rem; translate: -45% 0; animation: none; }
+.hero[data-cloud="partly"] .cloud:nth-child(2), .hero[data-cloud="partly"] .cloud:nth-child(3), .hero[data-cloud="cloudy"] .cloud { display: block; }
+.hero[data-sky="night"] .cloud { --cloud: #39426fe6; }
+.hero[data-sky="dusk"] .cloud, .hero[data-sky="dawn"] .cloud { --cloud: #6d5a8ae6; }
+.hero[data-sky="sunset"] .cloud { --cloud: #ffc2a0e0; }
+.hero[data-sky="sunrise"] .cloud { --cloud: #fff0d699; }
+.hero[data-cloud="cloudy"] { filter: saturate(0.7); }
+.hero[data-cloud="cloudy"] .hero-sun { opacity: 0.75; }
+@keyframes cloud-drift { from { translate: -7rem 0; } to { translate: calc(100vw + 7rem) 0; } }
+@media (prefers-reduced-motion: reduce) { .hero::before { animation: none; } .cloud { animation-duration: 240s; } }
+/* 月亮：亮面淡黃、暗面隱約可見，圓缺由 home.js 依月相畫 */
+.moon { display: none; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 0.6rem #ffe9a866); }
+.moon-dark { fill: #27305a; }
+.moon-lit { fill: #ffeeb0; }
+.hero[data-body="moon"] .hero-sun { background: none; box-shadow: none; }
+.hero[data-body="moon"] .moon { display: block; }
 @media (prefers-reduced-motion: reduce) { .hero-sun { transition: none; } }
 /* 首頁橫幅上的跑者：由左跑到右，跑向太陽。白天中途停下來喝水；晚上有頭燈、尾燈、反光條 */
 .hero-runner { position: absolute; z-index: 1; left: 0; bottom: 0.55rem; width: 3.1rem; height: 2.75rem; padding: 0; border: 0; background: none; color: #ffc98a; cursor: pointer; animation: runner-cross 22s linear infinite; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -360,6 +400,14 @@ dialog::backdrop { background: #000c; }
 .chat-user { align-self: flex-end; background: var(--primary); color: var(--on-primary); border-bottom-right-radius: 4px; }
 .chat-assistant { align-self: flex-start; background: var(--bg); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .chat-wait { color: var(--muted); }
+.chat-dots { display: inline-flex; gap: 0.25rem; margin-left: 0.4rem; vertical-align: middle; }
+.chat-dots i { width: 0.4rem; height: 0.4rem; border-radius: 50%; background: currentColor; animation: chat-dot 1.2s ease-in-out infinite; }
+.chat-dots i:nth-child(2) { animation-delay: 0.15s; }
+.chat-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes chat-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.35; } 30% { transform: translateY(-0.3rem); opacity: 1; } }
+/* 減少動態效果時不跳動，只留明暗變化，仍看得出正在等 */
+@media (prefers-reduced-motion: reduce) { .chat-dots i { animation-name: chat-dot-fade; } }
+@keyframes chat-dot-fade { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
 .chat-error { align-self: stretch; max-width: none; background: var(--error-bg); border: 1px solid var(--danger); }
 .chat-card { align-self: stretch; border: 2px solid var(--primary); background: var(--accent-bg); border-radius: 12px; padding: 0.6rem 0.8rem; }
 .chat-card p { margin: 0 0 0.4rem; overflow-wrap: anywhere; }
@@ -372,3 +420,22 @@ dialog::backdrop { background: #000c; }
   .chat { width: 100vw; max-width: 100vw; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
 }
 @media print { .chat-open { display: none; } }
+
+/* 頁首的小橫幅：捲過首頁大橫幅後出現，沿用 .hero 的天色、日月、雲、星星、雨與跑者，只是縮小 */
+.site-header.with-mini { position: sticky; top: 0; z-index: 20; }
+.mini-hero { flex: 1; min-width: 0; height: 2.25rem; padding: 0; border-radius: 999px; text-align: left; opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0.4s; }
+.mini-hero.shown { opacity: 1; visibility: visible; }
+.mini-hero::before { inset: 0; }
+.mini-hero .hero-sun { bottom: calc(var(--sun-y, 0.4rem) * 0.28 + 0.35rem); width: calc(var(--sun-size, 7rem) * 0.28); height: calc(var(--sun-size, 7rem) * 0.28); }
+.mini-hero .moon { filter: drop-shadow(0 0 0.25rem #ffe9a866); }
+.mini-hero .cloud { width: 2.2rem; height: 0.6rem; }
+.mini-hero .cloud::before { left: 0.35rem; bottom: 0.2rem; width: 0.85rem; height: 0.85rem; }
+.mini-hero .cloud::after { right: 0.35rem; bottom: 0.15rem; width: 0.65rem; height: 0.65rem; }
+.mini-hero .cloud:nth-child(2) { top: 8%; }
+.mini-hero .cloud:nth-child(3) { top: 30%; }
+.mini-hero .cloud:nth-child(4) { top: 16%; }
+.mini-hero .cloud:nth-child(5) { top: 40%; }
+.mini-hero .cloud-cover { bottom: calc(var(--sun-y, 0.4rem) * 0.28 + 0.1rem); width: 2.6rem; }
+.mini-hero .hero-runner { bottom: 0.1rem; width: 1.55rem; height: 1.4rem; cursor: default; pointer-events: none; }
+.mini-hero .hero-runner svg { height: 1.47rem; }
+@media print { .mini-hero { display: none; } }

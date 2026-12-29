@@ -101,7 +101,9 @@ export function mountChat() {
     send.disabled = true;
     log.push({ role: 'user', text });
     list.append(bubble('user', text));
-    const waiting = h('div', { class: 'chat-msg chat-assistant chat-wait', role: 'status' }, '想一下…');
+    // 等回答時三個點輪流跳動；朗讀軟體只念「想一下」
+    const waiting = h('div', { class: 'chat-msg chat-assistant chat-wait', role: 'status' }, '想一下',
+      h('span', { class: 'chat-dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')));
     list.append(waiting);
     scrollDown();
     try {
