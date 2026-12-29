@@ -64,3 +64,31 @@ test('隨機事件序列（3000 組）：前後端歸納與 outcome 一致', () 
     assert.deepEqual(f.reduce(events, 'r1'), b.reduce(events, 'r1'), JSON.stringify(events));
   }
 });
+
+test('由後端狀態還原再疊上待送事件（3000 組）：已採用、衝突與延誤和後端一致', () => {
+  let seed = 99;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const BASE = Date.parse('2027-04-10T00:00:00Z');
+  const make = (values) => ({ run: 'r1', by: '甲', car: 'A', delayMin: null, reason: '', refId: '', field: '', value: false, manual: false, ...values });
+  const pick = (x) => plain([x.handoffs.map((h) => [h.count, h.eventId, h.at, h.delayMin]), x.missing, x.current, x.conflicts.map((c) => [c.count, c.reason, c.reports.map((r) => r.eventId).sort()]), x.log]);
+  for (let round = 0; round < 3000; round += 1) {
+    const events = [];
+    for (let i = 0, len = 1 + rnd(8); i < len; i += 1) {
+      const kind = ['handoff', 'handoff', 'handoff', 'undo', 'delay', 'fix'][rnd(6)];
+      const count = rnd(4);
+      const e = make({ id: `e${i}`, kind, count, at: new Date(BASE + count * 600000 + [-700000, -61000, 0, 30000, 61000, 700000][rnd(6)]).toISOString() });
+      if (kind === 'undo') {
+        const targets = events.filter((x) => x.kind === 'handoff');
+        if (!targets.length) continue;
+        const t = targets[rnd(targets.length)];
+        Object.assign(e, { refId: t.id, count: t.count });
+      }
+      if (kind === 'delay') e.delayMin = rnd(20);
+      if (kind === 'fix' && !rnd(3)) e.at = null;
+      events.push(e);
+    }
+    const state = plain(gs.reduceTrack_(events, 'r1'));
+    const merged = core.overlay({ run: 'r1', ...state }, [make({ id: 'p', kind: 'ready', count: 1, at: new Date(BASE).toISOString(), field: 'ready', value: true })]);
+    assert.deepEqual(pick(merged), pick(state), JSON.stringify(events));
+  }
+});

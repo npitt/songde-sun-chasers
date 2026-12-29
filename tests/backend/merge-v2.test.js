@@ -27,8 +27,9 @@ describe('.gs 檔案', () => {
   test('Apps Script 所有檔案共用同一個全域範圍：最上層的函式與變數不可重名', () => {
     const seen = {};
     for (const file of files) {
-      for (const [, name] of source(file).matchAll(/^(?:function|var)\s+([A-Za-z_$][\w$]*)/gm)) (seen[name] ||= []).push(file);
+      for (const [, name] of source(file).matchAll(/^(?:async\s+function|function|var|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)) (seen[name] ||= []).push(file);
     }
+    assert.equal(files.length, 16, files.join()); // 新增 .gs 檔時要一併確認版本常數與此清單
     assert.deepEqual(Object.entries(seen).filter(([, where]) => where.length > 1), []);
   });
   test('每個檔案都有相同的版本常數；少貼任何一個，預檢都會指名並停下', () => {

@@ -131,7 +131,7 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
       const v = await visit('prep.html?mock=1', viewport);
       try {
         for (const car of ['a', 'b']) {
-          for (const item of ['cross', 'late', 'sub', 'offline', 'undo']) assert.equal(await v.page.locator(`input[data-key="r-${car}-${item}"]`).count(), 1, `${car} ${item}`);
+          for (const item of ['clock', 'cross', 'late', 'sub', 'offline', 'undo']) assert.equal(await v.page.locator(`input[data-key="r-${car}-${item}"]`).count(), 1, `${car} ${item}`);
         }
         await v.page.locator('input[data-key="r-a-cross"]').check();
         await v.page.reload();

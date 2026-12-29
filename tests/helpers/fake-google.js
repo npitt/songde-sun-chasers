@@ -288,7 +288,7 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
   const capture = (...args) => state.logs.push(args.map(String).join(' '));
 
   /** 同一份試算表與指令碼屬性，換一套程式（模擬重新部署、退版、漏貼檔案）。 */
-  function load(dir, skip = []) {
+  function load(dir, skip = [], replace = {}) {
   const context = vm.createContext({
     Date: FakeDate,
     console: { log: capture, error: capture, warn: capture, info: capture },
@@ -343,7 +343,7 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
     },
   });
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.gs') && !skip.includes(f)).sort()) {
-    vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context, { filename: path.join(dir, file) });
+    vm.runInContext(replace[file] ?? fs.readFileSync(path.join(dir, file), 'utf8'), context, { filename: path.join(dir, file) });
   }
   return context;
   }
@@ -351,7 +351,7 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
   const backend = {
     state,
     context: load(gsDir, omit),
-    deploy(version, { omit: skip = [] } = {}) { backend.context = load(version === 'v1' ? V1_DIR : GS_DIR, skip); },
+    deploy(version, { omit: skip = [], replace = {} } = {}) { backend.context = load(version === 'v1' ? V1_DIR : GS_DIR, skip, replace); },
     sessionPut,
     /** 把假時鐘往後撥；舊 token 可能過期，admin() 會重新發。 */
     advance(ms) { state.offset += ms; backend.adminToken = null; },

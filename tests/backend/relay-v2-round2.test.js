@@ -130,18 +130,33 @@ describe('審查 2／缺陷 3：版本切換空檔，舊後端（main 版 .gs）
     assert.equal(r.log.length, 9);
     assert.equal(r.handoffs[2].delayMin, 4);
   });
-  test('無法判定（中間被手改、後面相同）：NOT_READY，事件與 trackLog 都不覆寫', () => {
+  test('無法判定（中間被手改、後面相同）：打卡回 NOT_READY 且說明怎麼解除；只有帶確認字串的清除可以繞過', () => {
     const w = world();
     for (let n = 0; n < 4; n += 1) { ok(w.ev('capA', 'handoff', n).res); w.advance(40 * MIN); }
     const log = JSON.parse(setting(w, 'trackLog'));
     log[1] = new Date(Date.parse(log[1]) + 5 * MIN).toISOString();
-    w.b.setSetting('trackLog', JSON.stringify(log));
+    const tampered = JSON.stringify(log);
+    w.b.setSetting('trackLog', tampered);
     for (const act of [
       () => w.ev('capA', 'handoff', 4).res, () => w.ev('a', 'ready', 1, { field: 'ready', value: true }).res,
-      () => w.old('a', { count: 4 }), () => w.call('a', 'resetTrack', { confirm: '清除' }),
-    ]) untouched(w, act, 'NOT_READY');
+      () => w.ev('a', 'fix', 1, { at: null }).res, () => w.old('a', { count: 4 }),
+    ]) {
+      untouched(w, act, 'NOT_READY');
+      assert.match(act().error.message, /trackSynced.*清除全部紀錄/s, '訊息要說明解除方法');
+    }
+    untouched(w, () => w.call('a', 'resetTrack'), 'BAD_REQUEST');
+    untouched(w, () => w.call('a', 'resetTrack', { confirm: '清' }), 'BAD_REQUEST');
+    untouched(w, () => w.call('capA', 'resetTrack', { confirm: '清除' }), 'FORBIDDEN');
     assert.throws(() => w.b.context.upgradeRelayV2(), /第 2 筆/);
-    assert.equal(code(w.call('a', 'getTrack')), 'OK');
+    const oldRun = w.track().run;
+    ok(w.call('a', 'resetTrack', { confirm: '清除' }));
+    assert.notEqual(w.track().run, oldRun);
+    assert.deepEqual(w.track().log, []);
+    const entry = ok(w.call('a', 'listRelayLog')).entries.find((e) => e.field === 'trackLog');
+    assert.equal(entry.oldValue, tampered, '原 trackLog 留在修改紀錄');
+    ok(w.ev('capA', 'handoff', 0).res);
+    assert.equal(w.track().log.length, 1);
+    w.b.context.upgradeRelayV2();
   });
 });
 
@@ -350,15 +365,37 @@ describe('隊員配速', () => {
     return w;
   }
   const paces = (w) => [1, 11, 21].map((n) => w.legs().legs[n - 1].paceMinPerKm);
-  test('setPace（非 admin）不影響已換人或 admin 個別指定的棒次，帶 overwrite 也一樣', () => {
+  // 裁定：已換人且配速原本空白的棒次跟著棒位走（儲存格維持空白）；隊長個別指定的不變。
+  const cell = (w, leg) => String(w.b.sheet('Legs').rows[leg][5] ?? '');
+  test('setPace（非 admin）：換人且空白的棒次維持空白、跟著棒位；changed 不含它；admin 指定的不變', () => {
     const w = swapped();
-    ok(w.call('m1', 'setPace', { slot: 'A', paceMinPerKm: 7, expected: 6, overwrite: true }));
-    assert.deepEqual(paces(w), [7, 6, 8]);
+    assert.equal(cell(w, 11), '');
+    const r = ok(w.call('m1', 'setPace', { slot: 'A', paceMinPerKm: 7, expected: 6, overwrite: true }));
+    assert.deepEqual(r.changed, [1]);
+    assert.equal(cell(w, 11), '', '不可寫入舊值');
+    assert.deepEqual(paces(w), [7, 7, 8]);
+    ok(w.save('a', { slots: [{ slot: 'A', paceMinPerKm: 9 }] }));
+    assert.deepEqual(paces(w), [9, 9, 8], '之後隊長改棒位仍跟著');
+    ok(w.save('a', { legs: [{ leg: 11, runner: '' }] }));
+    assert.deepEqual(paces(w), [9, 9, 8], '撤銷換人後也沒有殘留舊值');
   });
   test('saveLegs 棒位配速帶 overwrite（非 admin）同樣忽略', () => {
     const w = swapped();
     ok(w.save('m1', { slots: [{ slot: 'A', paceMinPerKm: 7, overwrite: true }] }));
-    assert.deepEqual(paces(w), [7, 6, 8]);
+    assert.equal(cell(w, 11), '');
+    assert.deepEqual(paces(w), [7, 7, 8]);
+  });
+  test('換人且有個別配速的棒次不受隊員改棒位影響', () => {
+    const w = swapped();
+    ok(w.save('a', { legs: [{ leg: 11, paceMinPerKm: 5.5 }] }));
+    ok(w.call('m1', 'setPace', { slot: 'A', paceMinPerKm: 7, expected: 6 }));
+    assert.deepEqual(paces(w), [7, 5.5, 8]);
+  });
+  test('已開始的空白棒次仍固定住舊值（不因棒位改變）', () => {
+    const w = swapped();
+    ok(w.ev('capA', 'handoff', 0).res);
+    ok(w.call('m1', 'setPace', { slot: 'A', paceMinPerKm: 7, expected: 6 }));
+    assert.deepEqual(paces(w), [6, 7, 8]);
   });
   test('admin 的 overwrite 仍可覆蓋', () => {
     const w = swapped();

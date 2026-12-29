@@ -122,8 +122,25 @@ test('在一個分頁登出：其他分頁也跟著登出，不會把憑證寫�
   release();
   await reloading;
   await sleep(1000);
+  assert.ok(shim.requests.filter((r) => r.request.action === 'me').at(-1).response.data.session, '後端確實回了換發的憑證');
   assert.equal(await second.evaluate(() => localStorage.getItem('session')), null);
   assert.equal(await first.evaluate(() => localStorage.getItem('session')), null);
+});
+
+test('別的分頁換了帳號：舊分頁不可再以另一人的身分寫入（不只交棒）', async () => {
+  const admin = backend.admin();
+  assert.ok(backend.call('saveLegs', admin, { version: backend.call('getLegs', admin).data.version, slots: [{ slot: 'A', runner: '隊員甲', paceMinPerKm: 6 }] }).ok);
+  const first = await newTab('relay.html#plan');
+  await signIn(first, A);
+  const slot = first.locator('.slot-card[data-slot="A"]');
+  await slot.locator('.pace-edit summary').click();
+  const fresh = backend.call('signIn', backend.token(B)).data;
+  await first.evaluate((s) => localStorage.setItem('session', JSON.stringify({ token: s.sessionToken, expiresAt: s.expiresAt })), fresh);
+  const from = shim.requests.length;
+  await slot.getByRole('textbox').fill('7:00');
+  await slot.getByRole('button', { name: '更新配速' }).click();
+  await first.getByText('已改用另一個帳號登入', { exact: false }).first().waitFor();
+  assert.deepEqual(shim.requests.slice(from).map((r) => r.request.action), []);
 });
 
 test('開站時憑證換發後，佇列仍認得是本人並送出', async () => {

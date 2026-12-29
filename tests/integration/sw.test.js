@@ -119,6 +119,24 @@ test('API POST 與跨來源請求不經 Service Worker；本站檔案由快取�
   assert.ok(all.every((u) => u.startsWith(`${origin}${BASE}`)));
 });
 
+test('天氣與地點清單的請求不被攔截、不進快取；兩個新模組在預快取清單內', async () => {
+  assert.ok(['js/places.js', 'js/weather.js'].every((f) => FILES.includes(f)));
+  const seen = [];
+  const listener = (r) => seen.push({ url: r.url(), method: r.request().method(), body: r.request().postData() || '', fromSw: r.fromServiceWorker() });
+  page.on('response', listener);
+  await page.goto(`${origin}${BASE}index.html`); // 首頁橫幅一定會查起點天氣
+  await until(() => seen.some((r) => r.url.startsWith('https://api.open-meteo.com/')), '天氣查詢');
+  await page.goto(`${origin}${BASE}route.html`);
+  await until(() => seen.some((r) => r.body.includes('"listPlaces"')), '地點清單');
+  page.off('response', listener);
+  const outside = seen.filter((r) => !r.url.startsWith(origin));
+  assert.ok(outside.length >= 2 && outside.every((r) => !r.fromSw), JSON.stringify(outside.filter((r) => r.fromSw)));
+  const cached = Object.values(await cacheState()).flat();
+  assert.deepEqual(cached.filter((u) => !u.startsWith(`${origin}${BASE}`)), []);
+  await page.goto(`${origin}${BASE}relay.html`);
+  await page.locator('table.legs tbody tr').nth(29).waitFor();
+});
+
 test('離線重新開頁：仍看得到棒次表、標示離線、可下載離線棒次表、按交棒進佇列，恢復後送出', async () => {
   await context.setOffline(true);
   await page.reload();
