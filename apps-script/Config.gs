@@ -15,7 +15,12 @@ var PROP_MEDIA_FOLDER_ID = 'MEDIA_FOLDER_ID';
 var SHEET_HEADERS = {
   Users: ['email', 'name', 'nickname', 'picture', 'role', 'status', 'requestedAt', 'approvedAt', 'approvedBy'],
   Media: ['id', 'fileId', 'type', 'mimeType', 'name', 'caption', 'leg', 'uploaderEmail', 'createdAt', 'size', 'hidden', 'deleted'],
-  Legs: ['leg', 'section', 'distanceKm', 'runner', 'car', 'paceMinPerKm', 'note'],
+  Legs: ['leg', 'section', 'distanceKm', 'runner', 'car', 'paceMinPerKm', 'note',
+    'ascentM', 'descentM', 'start', 'end', 'mapUrl'],
+  Slots: ['slot', 'runner', 'car', 'paceMinPerKm'],
+  TrackEvents: ['id', 'run', 'kind', 'count', 'at', 'deviceAt', 'receivedAt', 'byEmail', 'byCar',
+    'delayMin', 'reason', 'refId', 'field', 'value'],
+  RelayLog: ['at', 'byEmail', 'action', 'target', 'field', 'oldValue', 'newValue'],
   Settings: ['key', 'value'],
   Uploads: ['uploadId', 'email', 'size', 'mimeType', 'name', 'createdAt', 'expiresAt', 'status', 'lastActivityAt', 'progressBytes']
 };
@@ -35,6 +40,44 @@ var STATUSES = ['approved', 'pending', 'revoked'];
 var CARS = ['A', 'B', ''];
 var LEG_COUNT = 30;
 
+/** 棒次表 v2。棒位由棒次推導：第 1、11、21 棒是 A，依此類推。 */
+var RELAY_SCHEMA = 2;
+var LEGS_V1_COLUMNS = 7; // v2 之前 Legs 表的欄數
+var SLOT_KEYS = 'ABCDEFGHIJ'.split('');
+var DEFAULT_PACE = 6;
+var DEFAULT_RUN = 'r0';
+var ROUTE_FIELDS = ['distanceKm', 'ascentM', 'descentM', 'start', 'end', 'mapUrl'];
+var ROUTE_UNLOCK_MS = 15 * 60 * 1000;
+var MAX_CAPTAINS_PER_CAR = 2;
+
+/** 預估用的係數；Settings 的 relayConfig 缺少或寫壞的欄位逐一用這裡的值。 */
+var DEFAULT_RELAY_CONFIG = {
+  round2: 1.03,
+  round3: 1.06,
+  night: 1.03,
+  descent: 1.03,
+  descentMinM: 150,
+  cap: 1.15,
+  bufferMin: 1,
+  standbyMin: 20,
+  mainScenario: 'sheet',
+  finishLimitHours: 28,
+  finishCutoffAt: '2027-04-11T13:00:00+08:00',
+  cutoffs: {}
+};
+var RELAY_CONFIG_RANGES = {
+  round2: [1, 2, '第二輪係數'],
+  round3: [1, 2, '第三輪係數'],
+  night: [1, 2, '夜間係數'],
+  descent: [1, 2, '長下坡係數'],
+  descentMinM: [0, 5000, '長下坡門檻'],
+  cap: [1, 2, '係數上限'],
+  bufferMin: [0, 30, '交棒緩衝分鐘'],
+  standbyMin: [0, 120, '待命提前分鐘'],
+  finishLimitHours: [1, 72, '終點關門時數']
+};
+var SCENARIOS = ['sheet', 'conservative'];
+
 var LIMITS = {
   caption: 500,
   note: 200,
@@ -48,7 +91,12 @@ var LIMITS = {
   body: 8 * MB_,
   pendingUsers: 500,
   rosterSize: 50,
-  carInfo: 200
+  carInfo: 200,
+  coordinate: 60,
+  climbM: 5000,
+  reason: 100,
+  delayMin: 600,
+  relayLog: 200
 };
 
 var CHUNK_UNIT = 256 * KB_;

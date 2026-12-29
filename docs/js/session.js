@@ -16,7 +16,8 @@ export const store = {
   },
 };
 
-export const MOCK_ROLES = ['admin', 'member', 'guest', 'pending', 'revoked'];
+// teammate：不是車長的一般隊員；captainb：B 車車長（member 是 A 車車長）
+export const MOCK_ROLES = ['admin', 'member', 'captainb', 'teammate', 'guest', 'pending', 'revoked'];
 
 const params = new URLSearchParams(location.search);
 if (params.get('mock') === '1') store.set('mock', '1');

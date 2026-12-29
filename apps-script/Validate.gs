@@ -49,6 +49,27 @@ function checkOneOf_(value, allowed, label) {
   return value;
 }
 
+function checkIntegerOrNull_(value, min, max, label) {
+  if (value !== null && !isInteger_(value, min, max)) {
+    throw badRequest_(label + '必須是 ' + min + ' 到 ' + max + ' 的整數');
+  }
+  return value;
+}
+
+/** Google 地圖連結白名單；前端也用同一條規則。 */
+var MAP_URL_PATTERN = /^https:\/\/(maps\.app\.goo\.gl\/[A-Za-z0-9_-]+|www\.google\.com\/maps|maps\.google\.com)([\/?][A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
+
+function isMapUrl_(value) {
+  return typeof value === 'string' && value.length <= LIMITS.url && MAP_URL_PATTERN.test(value);
+}
+
+/** 空字串代表清除。 */
+function checkMapUrl_(value, label) {
+  if (typeof value === 'string' && value.trim() === '') return '';
+  if (!isMapUrl_(value)) throw badRequest_(label + '必須是 Google 地圖的連結');
+  return value;
+}
+
 /** Media 的 id 與 uploadId 都是後端產生的 UUID。 */
 function checkId_(value, label) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value)) {
@@ -65,12 +86,16 @@ function checkEmail_(value) {
   return value.trim().toLowerCase();
 }
 
+function isIsoTime_(value) {
+  return typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    !isNaN(Date.parse(value));
+}
+
 /** 帶時區的 ISO 8601 字串，或 null。 */
 function checkStartTime_(value) {
   if (value === null) return null;
-  if (typeof value !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value) ||
-      isNaN(Date.parse(value))) {
+  if (!isIsoTime_(value)) {
     throw badRequest_('出發時間格式錯誤，請重新選擇日期與時間');
   }
   return value;

@@ -24,6 +24,8 @@ const MESSAGES = {
   CONFLICT: '資料已被其他人更新。',
   INTERNAL: '伺服器發生錯誤，請稍後再試。',
   NETWORK: '網路連線失敗，請檢查網路後再試。',
+  NOT_READY: '後端尚未完成升級，請聯絡隊長。',
+  LOCKED: '這項資料已鎖定，需由隊長解鎖後才能修改。',
 };
 
 /** 優先顯示後端訊息（保證為可直接顯示的繁體中文），沒有時才用對照表。 */
@@ -38,20 +40,26 @@ function loadMock() {
   return mockModule;
 }
 
-async function callReal(action, params) {
+async function callReal(action, params, timeout) {
   const idToken = getToken();
   if (!idToken) throw new ApiError('UNAUTHENTICATED');
   let body;
+  // 逾時和斷線一樣視為「不知道有沒有成功」，由呼叫端決定要不要重送
+  const abort = timeout ? new AbortController() : null;
+  const timer = abort ? setTimeout(() => abort.abort(), timeout) : 0;
   try {
     const response = await fetch(APPS_SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ ...params, action, idToken }),
       redirect: 'follow',
+      signal: abort?.signal,
     });
     body = await response.json();
   } catch {
     throw new ApiError('NETWORK');
+  } finally {
+    clearTimeout(timer);
   }
   if (!body || body.ok !== true) {
     throw new ApiError(body?.error?.code || 'INTERNAL', body?.error?.message);
@@ -59,11 +67,11 @@ async function callReal(action, params) {
   return body.data;
 }
 
-/** silent: 不廣播登入過期事件（頁面初次載入時自行顯示登入區塊）。 */
-export async function api(action, params = {}, { silent = false } = {}) {
+/** silent: 不廣播登入過期事件（頁面初次載入時自行顯示登入區塊）。timeout: 毫秒，逾時回 NETWORK。 */
+export async function api(action, params = {}, { silent = false, timeout = 0 } = {}) {
   try {
     if (isMock) return await (await loadMock()).mockCall(action, params);
-    return await callReal(action, params);
+    return await callReal(action, params, timeout);
   } catch (error) {
     if (error.code === 'UNAUTHENTICATED') {
       clearToken();
@@ -71,6 +79,11 @@ export async function api(action, params = {}, { silent = false } = {}) {
     }
     throw error;
   }
+}
+
+/** 示範模式專用：以另一個假帳號呼叫，用來模擬另一車的回報。 */
+export async function mockAs(role, action, params) {
+  return (await loadMock()).mockCall(action, params, role);
 }
 
 /** 離開頁面時盡力取消未完成的上傳；失敗不處理。 */

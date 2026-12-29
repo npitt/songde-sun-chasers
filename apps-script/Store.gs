@@ -65,6 +65,27 @@ function appendRecords_(sheetName, records) {
   writeRecords_(sheetName, getSheet_(sheetName).getLastRow() + 1, records);
 }
 
+/** 只寫入某一列的指定欄位，其他欄位不動。呼叫端必須持有鎖。 */
+function writeCells_(sheetName, row, values) {
+  var sheet = getSheet_(sheetName);
+  Object.keys(values).forEach(function (field) {
+    var column = SHEET_HEADERS[sheetName].indexOf(field) + 1;
+    var value = values[field];
+    sheet.getRange(row, column, 1, 1).setNumberFormat('@')
+      .setValues([[value === null || value === undefined ? '' : escapeCell_(value)]]);
+  });
+}
+
+/** 解析存在儲存格裡的 JSON 物件；空白或被手改壞時回傳 null。 */
+function parseJsonObject_(text) {
+  try {
+    var value = JSON.parse(text);
+    return isPlainObject_(value) ? value : null;
+  } catch (err) {
+    return null;
+  }
+}
+
 /**
  * 在腳本鎖內執行 fn。取得鎖後丟棄先前開啟的試算表，讓 fn 讀到前一個持鎖者寫入的資料；
  * 釋放前（包含發生例外時）把變更寫出。fn 內不可使用取得鎖之前讀到的列號或內容，
@@ -104,10 +125,17 @@ function readSettings_() {
     maxActiveUploads: limit('maxActiveUploads'),
     // 車輛分配：A、B 兩台車的駕駛與乘客說明，登入並核准的人都看得到。
     cars: { A: cellText_(raw.carA), B: cellText_(raw.carB) },
-    // 隊員名單：核准時可直接挑選的暱稱，一行一個。只有管理員讀得到。
     // 進度打卡與位置分享連結的原始 JSON 文字，由 Track.gs 解析。
     trackLog: cellText_(raw.trackLog),
     shareLinks: cellText_(raw.shareLinks),
+    // 棒次表 v2。relaySchema 由升級函式最後寫入；沒有它就視為尚未升級。
+    relayReady: cellNumber_(raw.relaySchema) === RELAY_SCHEMA,
+    relayConfig: parseRelayConfig_(cellText_(raw.relayConfig)),
+    captains: parseCaptains_(cellText_(raw.captains)),
+    trackRun: /^[A-Za-z0-9-]{1,64}$/.test(cellText_(raw.trackRun)) ? cellText_(raw.trackRun) : DEFAULT_RUN,
+    racePlan: parseRacePlan_(cellText_(raw.racePlan)),
+    routeUnlockUntil: isIsoTime_(cellText_(raw.routeUnlockUntil)) ? cellText_(raw.routeUnlockUntil) : null,
+    // 隊員名單：核准時可直接挑選的暱稱，一行一個。只有管理員讀得到。
     roster: cellText_(raw.roster).split('\n').map(function (name) { return name.trim(); }).filter(Boolean),
     allowedOrigins: cellText_(raw.allowedOrigins).split(/[\s,]+/).filter(Boolean)
       .map(function (origin) { return origin.replace(/\/+$/, '').toLowerCase(); })

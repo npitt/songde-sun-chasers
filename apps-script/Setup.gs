@@ -8,9 +8,13 @@ function setup() {
     var props = PropertiesService.getScriptProperties();
     var spreadsheet = ensureSpreadsheet_(props);
     openedSpreadsheet_ = spreadsheet;
-    Object.keys(SHEET_HEADERS).forEach(function (name) { ensureSheet_(spreadsheet, name); });
-    ensureLegRows_();
+    // 既有的資料庫必須先由升級流程備份與檢查，才能替 Legs 加欄位；全新的則先建好標題。
+    var isNew = !spreadsheet.getSheetByName('Legs') || headerColumns_(getSheet_('Legs'), 'Legs') === 0;
+    Object.keys(SHEET_HEADERS).forEach(function (name) {
+      if (isNew || (name !== 'Legs' && RELAY_SHEETS.indexOf(name) === -1)) ensureSheet_(spreadsheet, name);
+    });
     ensureSettings_();
+    migrateRelayV2_(spreadsheet, isNew).forEach(function (line) { Logger.log(line); });
     Logger.log('試算表：' + spreadsheet.getUrl());
     Logger.log('媒體資料夾：https://drive.google.com/drive/folders/' + ensureMediaFolder_(props));
   });
@@ -59,13 +63,18 @@ function ensureMediaFolder_(props) {
 function ensureSheet_(spreadsheet, name) {
   var headers = SHEET_HEADERS[name];
   var sheet = spreadsheet.getSheetByName(name) || spreadsheet.insertSheet(name);
+  // 使用者可能刪掉了右側的空白欄；先補足，否則取範圍會失敗。
+  var lacking = sheet.getMaxColumns ? headers.length - sheet.getMaxColumns() : 0;
+  if (lacking > 0) sheet.insertColumnsAfter(sheet.getMaxColumns(), lacking);
   var headerRange = sheet.getRange(1, 1, 1, headers.length);
   var current = headerRange.getValues()[0].map(cellText_);
   var kept = current.join('\n').replace(/\n+$/, '').split('\n');
   var isOlderVersion = kept.length < headers.length && kept.join('\n') === headers.slice(0, kept.length).join('\n');
   if (current.join('') === '' || isOlderVersion) { // 新表，或舊版缺少後來新增在最右側的欄位
-    sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).setNumberFormat('@');
-    headerRange.setValues([headers]);
+    var existing = current.join('') === '' ? 0 : kept.length; // 既有欄位的格式與內容都不動
+    var added = headers.length - existing;
+    sheet.getRange(1, existing + 1, sheet.getMaxRows(), added).setNumberFormat('@');
+    sheet.getRange(1, existing + 1, 1, added).setValues([headers.slice(existing)]);
     sheet.setFrozenRows(1);
   } else if (current.join('\n') !== headers.join('\n')) {
     throw new Error('工作表「' + name + '」的標題列被改過，請還原為：' + headers.join(', '));

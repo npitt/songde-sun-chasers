@@ -1,12 +1,16 @@
-// 比賽當天的進度卡片：交棒打卡、依配速推估位置、各人的 Google 地圖位置分享連結。
+// 比賽模式的狀態卡：目前進度、一鍵交棒與復原、延誤、衝突裁決、各人的位置分享連結。
 // 網站不讀取任何人的 GPS；真實位置由隊員自己用 Google 地圖 App 分享。
 import { api, errorText } from './api.js';
-import { hasRole } from './auth.js';
-import { h, toast, withBusy, formatDateTime } from './ui.js';
+import { hasRole, showRelogin } from './auth.js';
+import { h, select, toast, withBusy } from './ui.js';
 import { ROUTE } from './route-data.js';
+import {
+  LEGS, clock, dateClock, clockRange, dateRange, span, isNight, parseCoord, standbyAt, deviation, totalDelayMin,
+  cutoffReport, finishCutoff, calibrations, toLocalInput, fromLocalInput, toMs,
+} from './relay-calc.js';
 
-const LEGS = 30;
-const REFRESH_MS = 30000;
+const UNDO_MS = 30000;
+const DELAY_REASONS = ['等待下一棒', '塞車', '找不到停車位', '走錯路', '受傷或不舒服', '其他'];
 // 與後端相同；不符合的連結一律不做成超連結
 const SHARE_LINK = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
 
@@ -54,237 +58,462 @@ export function positionOnLeg(leg, fraction) {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
-/** 第 n 接力區的座標；0 是起點，30 是終點。 */
-function relayPoint(n) {
+/** 第 n 接力區的座標；0 是起點，30 是終點。棒次表的座標讀不出來時，用路線資料。 */
+export function relayPoint(n, legs = []) {
+  const point = parseCoord(n <= 0 ? legs[0]?.start : legs[n - 1]?.end);
+  if (point) return point;
   if (n <= 0) return ROUTE.line[0];
   return n >= LEGS ? ROUTE.line[ROUTE.line.length - 1] : ROUTE.points[n - 1];
 }
 const coords = ([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`;
 const showOnMap = (point) => `https://www.google.com/maps/search/?api=1&query=${coords(point)}`;
-const navigateTo = (point) => `https://www.google.com/maps/dir/?api=1&destination=${coords(point)}`;
-const outLink = (href, label, cls = 'btn btn-ghost') => h('a', { class: cls, href, target: '_blank', rel: 'noopener noreferrer' }, label);
+export const navigateTo = (point) => `https://www.google.com/maps/dir/?api=1&destination=${coords(point)}`;
+export const outLink = (href, label, cls = 'btn btn-ghost') => h('a', { class: cls, href, target: '_blank', rel: 'noopener noreferrer' }, label);
 
-const number = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
-function duration(ms) {
-  const minutes = Math.max(0, Math.round(ms / 60000));
-  return minutes >= 60 ? `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分` : `${minutes} 分`;
+export const relayName = (n) => (n <= 0 ? '起點' : n >= LEGS ? '終點' : `第 ${n} 接力區`);
+export const runnerText = (leg) => `${leg.runner || '跑者未定'}${leg.car ? `（${leg.car} 車）` : ''}`;
+export const handoffName = (n) => (n <= 0 ? '第 1 棒出發' : n >= LEGS ? '抵達終點' : `第 ${n} 棒交接`);
+export const clean = (list) => list.flat(Infinity).filter(Boolean);
+/** 有正負的緩衝：「還有 2 小時 5 分」或「不足 12 分」。 */
+export const bufferText = (ms) => (ms === null ? '—' : ms < 0 ? `不足 ${span(ms)}` : `還有 ${span(ms)}`);
+
+/** 某人還沒開始的下一棒與最晚待命時間；沒有則為 null。 */
+export function nextTurn(view, legs, nickname, startTime) {
+  const leg = nickname ? legs.find((l) => l.leg > view.main.current && l.runner === nickname) : null;
+  if (!leg) return null;
+  return { leg, standby: standbyAt(leg.leg - 1, { sheet: view.sheet, startTime, config: view.config }) };
 }
-const relayName = (n) => (n >= LEGS ? '終點' : `第 ${n} 接力區`);
-const runnerText = (leg) => `${leg.runner || '跑者未定'}${leg.car ? `（${leg.car} 車）` : ''}`;
-// datetime-local 一律視為台灣時間
-const toLocalInput = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(0, 16);
 
 /**
- * getLegs()：目前的 30 棒資料。onLog(log)：打卡紀錄有變時通知棒次表更新時間。
- * compact：首頁用的精簡版，不顯示「貼上我的分享連結」。
- * 回傳 { el, load, refresh }；load() 失敗時在卡片內顯示錯誤，不影響棒次表。
+ * store：race-store 的實例。compact：首頁用的精簡版，不顯示「貼上我的分享連結」。
+ * onCalibration：按下「看校準建議」時呼叫。
+ * 回傳 { el, load, refresh }；載入失敗時在卡片內顯示錯誤，不影響棒次表。
  */
-export function createTrack(me, { getLegs, onLog, compact = false }) {
-  const canWrite = hasRole(me, 'member');
-  const status = h('div', { class: 'track-status', 'aria-live': 'polite' });
+export function createTrack(me, { store, compact = false, onCalibration = null }) {
+  const isMember = hasRole(me, 'member');
+  const isAdmin = hasRole(me, 'admin');
+  // 標題常駐，只在文字改變時更新，朗讀軟體才不會每 30 秒重唸一次
+  const heading = h('h3', { class: 'track-now', 'aria-live': 'polite' }, '進度載入中');
+  const sync = h('div', { class: 'track-sync', role: 'status' });
+  const queueBox = h('div');
+  const body = h('div');
+  const alerts = h('div');
+  const controls = h('div');
+  const extra = h('div');
+  const status = h('div', { class: 'track-status' }, heading, body, alerts, controls, extra);
   const share = h('div', { class: 'track-share' });
   const el = h('section', { class: 'card track', 'aria-labelledby': 'h-track' },
-    h('h2', { id: 'h-track' }, '即時進度'), status, share);
-  let state = { log: [], links: [], myLink: '' };
-  let loaded = false;
+    h('h2', { id: 'h-track' }, '即時進度'), sync, queueBox, status, share);
+  let recent = null; // 剛按下的交棒：{ eventId, count, at, until }
+  let recentTimer = 0;
+  let busy = false; // 舊後端打卡送出中
   let shareKey = null;
-  let busy = false;
-  let pending = false; // 打卡已顯示在畫面上，但後端還沒回應
-  let clockOffset = 0; // 後端時鐘減去這台裝置的時鐘，避免裝置時間不準時打卡被拒
+  const keys = new Map();
 
-  function apply(data) {
-    if (data.now) {
-      // 量到的差距含網路延遲（幾秒），所以只在裝置時鐘明顯不準（差超過 30 秒）時才校正
-      const offset = Date.parse(data.now) - Date.now();
-      clockOffset = Math.abs(offset) > 30000 ? offset : 0;
-    }
-    const changed = JSON.stringify(data.log) !== JSON.stringify(state.log);
-    state = { ...state, ...data };
-    loaded = true;
-    if (changed) onLog(state.log);
-    renderStatus();
-    renderShare();
+  /** 內容沒有改變就不重畫，正在填的欄位才不會被清掉。 */
+  function paint(node, key, build) {
+    const next = JSON.stringify(key);
+    if (keys.get(node) === next) return;
+    keys.set(node, next);
+    node.replaceChildren(...clean([build()]));
   }
+  const setHeading = (text) => { if (heading.textContent !== text) heading.textContent = text; };
 
-  async function load({ quiet = false } = {}) {
-    try {
-      apply(await api('getTrack', {}, { silent: quiet }));
-    } catch (error) {
-      if (quiet && loaded) return; // 背景更新失敗就沿用現有畫面
-      status.replaceChildren(
-        h('p', { role: 'alert' }, `進度載入失敗：${errorText(error)}`),
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => withBusy(e.currentTarget, () => load()) }, '重試'));
-    }
-  }
-
-  /**
-   * 打卡後畫面立刻更新，再送到後端；後端回應要好幾秒，等它回來才換畫面會像沒按到。
-   * 一般打卡把「按下去的時間」一起送出，紀錄的是按的那一刻而不是後端收到的時間。
-   */
-  async function checkIn(params, done) {
-    if (busy) return;
-    busy = true;
-    const before = state.log;
-    const request = { count: before.length, ...params };
-    if (!params.undo && !params.at) request.at = new Date(Date.now() + clockOffset).toISOString();
-    const optimistic = params.undo ? before.slice(0, -1) : [...before, request.at];
-    pending = true;
-    status.querySelectorAll('details[open]').forEach((d) => { d.open = false; });
-    state = { ...state, log: optimistic };
-    onLog(state.log);
-    draw();
-    let result = null;
-    let failure = null;
-    try {
-      result = await api('checkIn', request);
-    } catch (error) {
-      failure = error;
-    }
-    busy = false;
-    pending = false;
-    if (result) {
-      apply(result);
-      toast(done, 'success');
-      return;
-    }
-    // 沒存成功：退回原本的畫面，並明確告訴使用者
-    state = { ...state, log: before };
-    onLog(state.log);
-    draw();
-    toast(`沒有存成功：${errorText(failure)}`, 'error');
-    if (failure.code === 'CONFLICT') await load({ quiet: true });
-  }
-
-  function controls(count) {
-    if (!canWrite) return [];
-    const label = count === 0 ? '第 1 棒出發' : count < LEGS ? `交棒：第 ${count + 1} 棒出發` : '抵達終點';
-    const lateInput = h('input', { type: 'datetime-local', value: toLocalInput(Date.now()), 'aria-label': '實際時間（台灣時間）' });
-    const parts = [];
-    if (count <= LEGS) {
-      parts.push(
-        h('button', {
-          type: 'button', class: 'btn track-main', disabled: pending, onclick: () => checkIn({}, '已打卡。'),
-        }, label),
-        h('details', { class: 'track-late' },
-          h('summary', {}, '忘了按？補登實際時間'),
-          h('label', { class: 'field' }, '實際時間（台灣時間）', lateInput),
+  // ---- 同步狀態 ----
+  function drawSync() {
+    const s = store.sync;
+    const waiting = s.pending ? `・尚未同步 ${s.pending} 筆` : '';
+    const last = s.lastSync ? (Date.now() - s.lastSync < 12 * 3600e3 ? clock(s.lastSync) : dateClock(s.lastSync)) : '';
+    let level = 'ok';
+    let text = last ? `已同步 ${last}` : '連線中…';
+    if (store.practice) { level = 'warn'; text = '預演中，不會寫入正式紀錄'; }
+    else if (s.problem === 'expired') { level = 'warn'; text = `登入已過期${s.pending ? `・${s.pending} 筆未送出` : ''}${last ? `・最後更新 ${last}` : ''}`; }
+    else if (s.problem === 'offline') { level = 'warn'; text = `離線${waiting}${last ? `・最後更新 ${last}` : ''}`; }
+    else if (s.problem) { level = 'warn'; text = `${s.problemText}${waiting}${last ? `・最後更新 ${last}` : ''}`; }
+    else if (s.pending) text = `傳送中${waiting}`;
+    const legacy = !store.practice && !!store.data && !store.v2;
+    paint(sync, [level, text, legacy, s.memoryOnly], () => [
+      h('span', { class: `sync-dot sync-${level}`, 'aria-hidden': 'true' }), h('span', {}, text),
+      s.problem === 'expired' && !store.practice
+        ? h('button', { type: 'button', class: 'btn btn-small', onclick: showRelogin }, '重新登入') : null,
+      s.memoryOnly ? h('p', { class: 'sync-note' }, '這台裝置無法儲存資料，紀錄送出前請勿關閉頁面。') : null,
+      legacy ? h('p', { class: 'sync-note' }, '後端尚未更新，新功能暫時無法使用。') : null,
+    ]);
+    paint(queueBox, s.blocked.map((i) => [i.event.eventId, i.error]), () => s.blocked.length && h('div', { class: 'notice notice-error' },
+      h('p', {}, `有 ${s.blocked.length} 筆紀錄沒有被接受，需要處理：`),
+      s.blocked.map((item) => h('div', { class: 'queue-item' },
+        h('p', {}, `${handoffName(item.event.count)}・${clock(toMs(item.event.at) ?? toMs(item.event.deviceAt), { seconds: true })}・${item.error}`),
+        h('div', { class: 'btn-row' },
+          h('button', { type: 'button', class: 'btn btn-small', onclick: () => store.retry(item.event.eventId) }, '重試'),
           h('button', {
-            type: 'button', class: 'btn btn-ghost', disabled: pending, onclick: () => {
-              if (!lateInput.value) { toast('請先選擇時間。', 'error'); return; }
-              checkIn({ at: `${lateInput.value}:00+08:00` }, '已用補登的時間打卡。');
-            },
-          }, `用這個時間：${label}`)));
+            type: 'button', class: 'btn btn-danger btn-small',
+            onclick: () => { if (confirm('刪除這筆沒有送出的紀錄？')) store.drop(item.event.eventId); },
+          }, '刪除'))))));
+  }
+
+  // ---- 交棒 ----
+  function startUndo(eventId, count, at, ms = UNDO_MS) {
+    recent = { eventId, count, at, until: Date.now() + ms };
+    clearInterval(recentTimer);
+    recentTimer = setInterval(() => {
+      if (!recent) return;
+      const left = Math.ceil((recent.until - Date.now()) / 1000);
+      const label = controls.querySelector('.undo-left');
+      if (left > 0) { if (label) label.textContent = `（${left}）`; return; }
+      endUndo();
+      draw();
+    }, 500);
+  }
+  function endUndo() { clearInterval(recentTimer); recent = null; }
+
+  function handoff(count) {
+    const view = store.view();
+    const { now } = view;
+    if (view.track.current !== count) { draw(); return; } // 畫面剛好被別人的回報更新
+    if (count === 0) {
+      const planned = toMs(store.data.startTime);
+      if (!store.practice && planned !== null && planned - now > 30 * 60000
+        && !confirm(`距離預定起跑還有 ${span(planned - now)}。確定現在就出發？\n（賽前練習請用棒次頁的「預演模式」）`)) return;
+    } else {
+      const { start, run } = view.sheet.rows[count - 1];
+      if (start !== null && run !== null && now - start < run / 2
+        && !confirm(`第 ${count} 棒才跑了 ${span(now - start)}，預估要 ${span(run)}。確定要交棒？`)) return;
     }
-    if (count > 0) {
-      parts.push(h('button', {
-        type: 'button', class: 'btn btn-ghost btn-small', disabled: pending, onclick: () => {
-          if (confirm('復原上一次打卡？（按錯時使用）')) checkIn({ undo: true }, '已復原上一次打卡。');
+    // 先記下復原倒數再送出，畫面才不會閃過下一顆交棒按鈕
+    startUndo('', count, now);
+    const eventId = store.send('handoff', count);
+    if (recent) recent.eventId = eventId;
+    navigator.vibrate?.(60);
+    draw();
+  }
+
+  function delayForm(count, current) {
+    const reason = select({}, [['', '不填原因'], ...DELAY_REASONS.map((r) => [r, r])], DELAY_REASONS.includes(current?.reason) ? current.reason : '');
+    const custom = h('input', { type: 'number', inputmode: 'numeric', min: 0, max: 600, step: 1, placeholder: '分鐘' });
+    const record = (delayMin) => {
+      if (!Number.isInteger(delayMin) || delayMin < 0 || delayMin > 600) { toast('延誤請填 0–600 的整數分鐘。', 'error'); return; }
+      store.send('delay', count, { delayMin, reason: delayMin ? reason.value : '' });
+      toast(delayMin ? `已記錄延誤 ${delayMin} 分。` : '已清除延誤。', 'success');
+    };
+    return h('div', { class: 'delay-form' },
+      h('p', { class: 'muted' }, current?.delayMin
+        ? `目前記錄：延誤 ${current.delayMin} 分${current.reason ? `（${current.reason}）` : ''}。重新選擇會取代。`
+        : '等待、塞車、找停車等不是跑步的時間，記下來才不會誤算配速。'),
+      h('label', { class: 'field' }, '原因（可不填）', reason),
+      h('div', { class: 'btn-row chips' }, [5, 10, 15, 20].map((n) => h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => record(n) }, `${n} 分`))),
+      h('div', { class: 'inline-form' },
+        h('label', { class: 'field' }, '其他分鐘數', custom),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => record(custom.value === '' ? NaN : Number(custom.value)) }, '記錄延誤')),
+      current?.delayMin ? h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: () => record(0) }, '清除延誤') : null);
+  }
+  /** 展開時才建立內容，時間欄位才會是當下的時間。 */
+  function lazyDetails(label, build) {
+    const box = h('div');
+    const node = h('details', { class: 'track-late' }, h('summary', {}, label), box);
+    node.addEventListener('toggle', () => box.replaceChildren(...(node.open ? clean([build()]) : [])));
+    return node;
+  }
+  function lateForm(counts) {
+    const which = select({}, counts.map((n) => [String(n), handoffName(n)]), String(counts[0]));
+    const input = h('input', { type: 'datetime-local', value: toLocalInput(store.now()) });
+    return [
+      counts.length > 1 ? h('label', { class: 'field' }, '哪一次交接', which) : null,
+      h('label', { class: 'field' }, '實際時間（台灣時間）', input),
+      h('button', {
+        type: 'button', class: 'btn btn-ghost', onclick: () => {
+          if (!input.value) { toast('請先選擇時間。', 'error'); return; }
+          const at = fromLocalInput(input.value);
+          if (Date.parse(at) > store.now() + 60000) { toast('補登的時間不可以是未來的時間。', 'error'); return; }
+          store.send('handoff', Number(which.value), { at: new Date(at).toISOString() });
+          toast('已補登交接時間。', 'success');
         },
-      }, '復原上一次打卡'));
-    }
-    if (count > 0 && hasRole(me, 'admin')) {
-      parts.push(h('button', {
-        type: 'button', class: 'btn btn-ghost btn-small', disabled: pending, onclick: (e) => {
+      }, '用這個時間補登'),
+    ];
+  }
+
+  function drawControls(state) {
+    if (!state.canHandoff || (state.v === 1 && busy)) { paint(controls, ['none', busy], () => busy && h('p', { class: 'muted' }, '儲存中…')); return; }
+    if (state.v === 1) { drawLegacyControls(state); return; }
+    const { current } = state;
+    const legs = store.data.legs;
+    const last = state.handoffs.at(-1) || null;
+    // 按下的那筆已不在紀錄裡（被拒絕或被清除）就不再提供復原
+    const known = recent && (!recent.eventId || state.handoffs.some((x) => x.eventId === recent.eventId)
+      || state.conflicts.some((c) => c.reports.some((x) => x.eventId === recent.eventId))
+      || state.handoffs.some((x) => x.count === recent.count));
+    if (recent && !known) endUndo();
+    const delay = recent ? state.handoffs.find((x) => x.count === recent.count) : last;
+    const key = [current, recent?.eventId, state.missing, last?.eventId, delay?.delayMin, delay?.reason, legs[current]?.runner];
+    paint(controls, key, () => {
+      const parts = [];
+      if (recent) {
+        const { eventId, count, at } = recent;
+        const done = count === 0 ? '已出發' : count === LEGS ? '已抵達' : '已交棒';
+        parts.push(h('div', { class: 'undo-row', role: 'status' },
+          h('strong', {}, `${done} ${clock(at, { seconds: true })}`),
+          h('button', {
+            type: 'button', class: 'btn track-undo', onclick: () => {
+              store.send('undo', count, { refId: eventId });
+              endUndo();
+              toast('已復原，回到上一個狀態。', 'success');
+              draw();
+            },
+          }, '復原', h('span', { class: 'undo-left', 'aria-hidden': 'true' }, `（${Math.ceil((recent.until - Date.now()) / 1000)}）`))));
+        if (count > 0) parts.push(lazyDetails('補記延誤（可略過）', () => delayForm(count, delay)));
+      } else if (current <= LEGS) {
+        const next = legs[current]?.runner || `第 ${current + 1} 棒`;
+        const label = current === 0 ? '第 1 棒出發' : current === LEGS ? '抵達終點' : `確認交棒（第 ${current} 棒 → ${next}）`;
+        parts.push(h('button', { type: 'button', class: 'btn track-main', onclick: () => handoff(current) }, label));
+      }
+      const open = [...(current <= LEGS && !recent ? [current] : []), ...state.missing];
+      if (open.length) parts.push(lazyDetails('忘了按？補登實際時間', () => lateForm(open)));
+      if (!recent && last && last.count > 0) parts.push(lazyDetails(`補記延誤（第 ${last.count} 棒${last.delayMin ? `，已記 ${last.delayMin} 分` : ''}）`, () => delayForm(last.count, last)));
+      if (!recent && last && isAdmin) {
+        parts.push(h('button', {
+          type: 'button', class: 'btn btn-ghost btn-small', onclick: () => {
+            if (!confirm(`復原「${handoffName(last.count)}」（${clock(toMs(last.at), { seconds: true })}）？原紀錄會保留在試算表。`)) return;
+            if (last.fixed) store.send('fix', last.count, { at: null });
+            else store.send('undo', last.count, { refId: last.eventId });
+          },
+        }, '復原上一次交接'));
+      }
+      return h('div', { class: 'track-controls' }, parts);
+    });
+  }
+
+  /** 後端還沒更新時沿用原本的打卡方式。 */
+  function drawLegacyControls({ current: count }) {
+    const send = async (params, done) => {
+      if (busy) return;
+      busy = true;
+      draw();
+      try {
+        await store.legacyCheckIn(params);
+        toast(done, 'success');
+      } catch (error) {
+        toast(`沒有存成功：${errorText(error)}`, 'error');
+      }
+      busy = false;
+      draw();
+    };
+    const label = count === 0 ? '第 1 棒出發' : count < LEGS ? `交棒：第 ${count + 1} 棒出發` : '抵達終點';
+    paint(controls, ['legacy', count], () => h('div', { class: 'track-controls' },
+      count <= LEGS ? h('button', { type: 'button', class: 'btn track-main', onclick: () => send({}, '已打卡。') }, label) : null,
+      count <= LEGS ? lazyDetails('忘了按？補登實際時間', () => {
+        const input = h('input', { type: 'datetime-local', value: toLocalInput(store.now()) });
+        return [h('label', { class: 'field' }, '實際時間（台灣時間）', input), h('button', {
+          type: 'button', class: 'btn btn-ghost', onclick: () => {
+            if (!input.value) { toast('請先選擇時間。', 'error'); return; }
+            send({ at: fromLocalInput(input.value) }, '已用補登的時間打卡。');
+          },
+        }, `用這個時間：${label}`)];
+      }) : null,
+      count > 0 ? h('button', {
+        type: 'button', class: 'btn btn-ghost btn-small',
+        onclick: () => { if (confirm('復原上一次打卡？（按錯時使用）')) send({ undo: true }, '已復原上一次打卡。'); },
+      }, '復原上一次打卡') : null,
+      count > 0 && isAdmin ? h('button', {
+        type: 'button', class: 'btn btn-ghost btn-small', onclick: (e) => {
           if (!confirm('清除全部打卡紀錄？這個動作無法復原，只在賽前演練後使用。')) return;
           withBusy(e.currentTarget, async () => {
-            try { apply(await api('resetTrack')); toast('已清除打卡紀錄。', 'success'); } catch (error) { toast(errorText(error), 'error'); }
+            try { store.applyTrack(await api('resetTrack')); toast('已清除打卡紀錄。', 'success'); } catch (error) { toast(errorText(error), 'error'); }
           });
         },
-      }, '清除全部紀錄'));
-    }
-    if (pending) parts.unshift(h('p', { class: 'muted', role: 'status' }, '儲存中…'));
-    return [h('div', { class: 'track-controls' }, parts)];
+      }, '清除全部紀錄') : null));
   }
 
-  /** 定時重畫用：正在補登時間或送出打卡時不重畫，避免打到一半的內容被清掉。 */
-  function renderStatus() {
-    if (!loaded || busy || status.querySelector('details[open]')) return;
-    draw();
+  // ---- 衝突、漏報、校準 ----
+  function drawAlerts(state, view) {
+    const suggestions = onCalibration && store.v2 && !store.practice && (store.data.perms.admin || store.data.perms.captain)
+      ? calibrations({ legs: store.data.legs, handoffs: state.handoffs, conflicts: state.conflicts }).length : 0;
+    const started = state.current > 0;
+    paint(alerts, [state.conflicts, started && state.missing, suggestions, view.main.current], () => [
+      state.conflicts.map((c) => conflictBox(c)),
+      started && state.missing.length ? h('div', { class: 'notice notice-warn' },
+        h('p', {}, `${state.missing.map(handoffName).join('、')}沒有紀錄${state.canHandoff ? '，可用下面的「補登實際時間」補上' : ''}。`)) : null,
+      suggestions ? h('div', { class: 'notice notice-info' },
+        h('p', {}, `有 ${suggestions} 筆配速校準建議，確認後才會套用。`),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: onCalibration }, '看校準建議')) : null,
+    ]);
+  }
+  function conflictBox({ count, reason, reports }) {
+    const fix = (at, text) => {
+      store.send('fix', count, { at });
+      toast(text, 'success');
+    };
+    const who = (r) => `${r.by || '未知'}${r.car ? `・${r.car} 車` : ''}`;
+    return h('div', { class: 'notice notice-error conflict' },
+      h('p', {}, h('strong', {}, `${handoffName(count)}：兩車回報不同，待隊長確認`)),
+      reason === 'order' ? h('p', {}, '這次回報的時間早於前一次交接，暫時沒有採用。') : null,
+      h('ul', {}, reports.map((r) => h('li', {}, `${dateClock(toMs(r.at), { seconds: true })}（${who(r)}${r.delayMin ? `，延誤 ${r.delayMin} 分` : ''}）`))),
+      isAdmin ? h('div', { class: 'conflict-actions' },
+        h('div', { class: 'btn-row' }, reports.map((r) => h('button', {
+          type: 'button', class: 'btn', onclick: () => fix(r.at, '已採用這個時間。'),
+        }, `採用 ${clock(toMs(r.at), { seconds: true })}（${who(r)}）`))),
+        lazyDetails('自己填時間，或作廢這次交接', () => {
+          const input = h('input', { type: 'datetime-local', step: 1, value: toLocalInput(reports[0].at, true) });
+          return [
+            h('label', { class: 'field' }, '正確的交接時間（台灣時間）', input),
+            h('div', { class: 'btn-row' },
+              h('button', {
+                type: 'button', class: 'btn btn-ghost', onclick: () => {
+                  const at = fromLocalInput(input.value);
+                  if (!at) { toast('請先選擇時間。', 'error'); return; }
+                  fix(new Date(at).toISOString(), '已改用你填的時間。');
+                },
+              }, '採用這個時間'),
+              h('button', {
+                type: 'button', class: 'btn btn-danger',
+                onclick: () => { if (confirm(`作廢「${handoffName(count)}」目前的全部回報？`)) fix(null, '已作廢這次交接的回報。'); },
+              }, '作廢全部回報')),
+          ];
+        })) : null);
+  }
+
+  // ---- 狀態內容 ----
+  function facts(view, state) {
+    const { data } = store;
+    const { current } = view.main;
+    const rows = [];
+    const add = (label, value, cls) => rows.push(h('div', { class: cls ? `fact ${cls}` : 'fact' }, h('dt', {}, label), h('dd', {}, value)));
+    if (current >= 1 && current <= LEGS) {
+      add('下一棒', current < LEGS ? `第 ${current + 1} 棒・${runnerText(data.legs[current])}` : '沒有了，直接跑到終點');
+      add(`預計到${relayName(current)}`, clockRange(view.sheet.rows[current - 1].end, view.conservative.rows[current - 1].end), 'strong');
+    } else if (current === 0) {
+      add('預定起跑', data.startTime ? dateClock(toMs(data.startTime)) : '尚未設定');
+      add('第 1 棒', runnerText(data.legs[0]));
+      add('預計抵達終點', dateRange(view.sheet.finish, view.conservative.finish));
+    }
+    const diff = current > 0 ? deviation(view.main.at, view.plan) : null;
+    if (diff) {
+      const delay = totalDelayMin(state.handoffs);
+      // 相差超過一天代表不是照原定日期跑（例如賽前測試），顯示時數沒有意義
+      const text = Math.abs(diff.ms) > 24 * 3600e3 ? '起跑日期和原計畫不同' : Math.abs(diff.ms) < 60000 ? '和原計畫一樣' : `${diff.ms > 0 ? '慢' : '快'} ${span(diff.ms)}`;
+      add('比原計畫', `${text}${delay ? `（含非跑步延誤 ${delay} 分）` : ''}`, diff.ms >= 60000 ? 'late' : '');
+    }
+    if (current <= LEGS) {
+      const sheet = cutoffReport(view.sheet, data.startTime, view.config);
+      const safe = cutoffReport(view.conservative, data.startTime, view.config);
+      const buffer = (n) => {
+        const pick = (r) => r.points.find((p) => p.count === n);
+        const [a, b] = [pick(sheet), pick(safe)];
+        if (!a) return null;
+        if (a.buffer === null) return [`${dateClock(a.cutoff)} 關門`, ''];
+        return [`${bufferText(a.buffer)}；保守估計${bufferText(b.buffer)}`, b.buffer !== null && b.buffer < 0 ? 'danger' : ''];
+      };
+      const finish = buffer(LEGS);
+      if (finish) add(`終點關門 ${dateClock(finishCutoff(data.startTime, view.config).at)}`, ...finish);
+      const middle = sheet.points.find((p) => p.count < LEGS);
+      if (middle) add(`${relayName(middle.count)}關門 ${dateClock(middle.cutoff)}`, ...buffer(middle.count));
+    }
+    const mine = isMember ? nextTurn(view, data.legs, me.nickname, data.startTime) : null;
+    if (mine && current > 0) {
+      const left = mine.standby === null ? null : mine.standby - view.now;
+      add('你的下一棒', `第 ${mine.leg.leg} 棒・最晚 ${clock(mine.standby)} 到${relayName(mine.leg.leg - 1)}${left === null ? '' : left > 0 ? `，還可休息 ${span(left)}` : '，現在就該到場'}`);
+    }
+    return h('dl', { class: 'track-facts' }, rows);
   }
 
   function draw() {
-    const legs = getLegs();
-    const { log } = state;
-    const count = log.length;
-    const now = Date.now();
-    const parts = [];
-
-    if (count === 0) {
-      parts.push(
-        h('h3', {}, '尚未起跑'),
-        h('p', { class: 'muted' }, canWrite
-          ? '第 1 棒出發時按下面的按鈕，之後每次交棒按一次，全隊就能看到現在輪到誰、大概跑到哪裡。'
-          : '起跑後這裡會顯示現在輪到誰、大概跑到哪裡。'),
-        h('div', { class: 'btn-row' }, outLink(navigateTo(relayPoint(0)), '導航到起點')));
-    } else if (count > LEGS) {
-      parts.push(
-        h('h3', {}, '已抵達終點'),
-        h('p', {}, `抵達時間 ${formatDateTime(log[LEGS])}，全程 ${duration(Date.parse(log[LEGS]) - Date.parse(log[0]))}。`),
-        h('progress', { max: LEGS, value: LEGS, 'aria-label': '全隊進度' }));
-    } else {
-      const leg = legs[count - 1];
-      const started = Date.parse(log[count - 1]);
-      const elapsed = now - started;
-      const distance = number(leg.distanceKm);
-      const pace = number(leg.paceMinPerKm);
-      const expected = distance !== null && pace !== null && distance > 0 ? distance * pace * 60000 : null;
-      parts.push(
-        h('h3', {}, `第 ${count} 棒・${runnerText(leg)}`),
-        h('p', {}, `${formatDateTime(log[count - 1])} 出發，已跑 ${duration(elapsed)}`),
-        leg.section ? h('p', { class: 'muted' }, leg.section) : null,
-        leg.note ? h('p', { class: 'muted' }, leg.note) : null);
-      const links = [];
-      if (expected !== null) {
-        const fraction = Math.min(1, elapsed / expected);
-        const late = elapsed - expected;
-        parts.push(
-          h('progress', { max: 1, value: fraction, 'aria-label': `第 ${count} 棒推估進度` }),
-          h('p', {}, late > 60000
-            ? `依配速應該已經到${relayName(count)}，目前超過預估 ${duration(late)}。`
-            : `推估約跑了 ${(distance * fraction).toFixed(1)} / ${distance} km，預計 ${formatDateTime(new Date(started + expected).toISOString())} 到${relayName(count)}。`));
-        links.push(outLink(showOnMap(positionOnLeg(count, fraction)), '在 Google 地圖看推估位置'));
-      } else {
-        parts.push(h('p', { class: 'muted' }, '這一棒還沒填距離或配速，無法推估位置與到達時間。'));
-      }
-      links.push(outLink(navigateTo(relayPoint(count)), `導航到${relayName(count)}`));
-      if (count < LEGS) parts.push(h('p', {}, `下一棒：第 ${count + 1} 棒・${runnerText(legs[count])}，請到${relayName(count)}準備。`));
-      parts.push(
-        h('div', { class: 'btn-row' }, links),
-        h('p', { class: 'muted' }, `全隊進度：已完成 ${count - 1} / ${LEGS} 棒。位置是依配速推算，不是 GPS。`),
-        h('progress', { max: LEGS, value: count - 1, 'aria-label': '全隊進度' }));
+    drawSync();
+    const state = store.track();
+    if (!store.data) return;
+    if (!state) {
+      if (!store.trackError) return;
+      setHeading('進度載入失敗');
+      paint(body, ['error', errorText(store.trackError)], () => [
+        h('p', { role: 'alert' }, errorText(store.trackError)),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => withBusy(e.currentTarget, () => store.loadTrack({ silent: false })) }, '重試')]);
+      return;
     }
-    status.replaceChildren(...[...parts, ...controls(count)].filter(Boolean));
+    const view = store.view();
+    const { legs, startTime } = store.data;
+    const { current } = view.main;
+    const main = [];
+    const links = [];
+    const notes = []; // 次要說明放在按鈕下面，大按鈕才不會被推到畫面外
+    keys.delete(body);
+    keys.delete(extra);
+    if (current === 0) {
+      setHeading('尚未起跑');
+      main.push(facts(view, state), h('p', { class: 'muted' }, state.canHandoff
+        ? '第 1 棒出發時按下面的按鈕，之後每次交棒按一次，全隊就能看到現在輪到誰、大概跑到哪裡。'
+        : '起跑後這裡會顯示現在輪到誰、大概跑到哪裡。'));
+      links.push(outLink(navigateTo(relayPoint(0, legs)), '導航到起點'));
+    } else if (current > LEGS) {
+      setHeading('已抵達終點');
+      const total = view.main.total;
+      main.push(h('p', {}, `抵達時間 ${dateClock(view.main.finish)}${total === null ? '' : `，全程 ${span(total)}`}。`), facts(view, state));
+    } else {
+      const leg = legs[current - 1];
+      const row = view.sheet.rows[current - 1];
+      const { start, run } = row;
+      const elapsed = start === null ? null : view.now - start;
+      setHeading(`第 ${current} 棒・${runnerText(leg)}`);
+      main.push(h('p', { class: 'track-started' }, start === null ? '出發時間沒有紀錄' : `${clock(start)} 出發，已跑 ${span(Math.max(0, elapsed))}`));
+      if (isNight(view.now)) main.push(h('p', { class: 'night-tip' }, '夜間時段：頭燈、尾燈、反光背心都要穿戴好。'));
+      if (run && elapsed !== null) {
+        const fraction = Math.min(1, Math.max(0, elapsed / run));
+        const late = elapsed - run;
+        main.push(h('progress', { max: 1, value: fraction, 'aria-label': `第 ${current} 棒推估進度` }),
+          h('p', { class: late > 60000 ? 'late-text' : 'muted' }, late > 60000
+            ? `已超過預估 ${span(late)}，依配速應該已經到${relayName(current)}。`
+            : `推估約跑了 ${(Number(leg.distanceKm) * fraction).toFixed(1)} / ${leg.distanceKm} km（依配速推算，不是 GPS）。`));
+        links.push(outLink(showOnMap(positionOnLeg(current, fraction)), '在 Google 地圖看推估位置'));
+      } else {
+        main.push(h('p', { class: 'muted' }, '這一棒還沒填距離或配速，無法推估位置與到達時間。'));
+      }
+      main.push(facts(view, state));
+      links.push(outLink(navigateTo(relayPoint(current, legs)), `導航到${relayName(current)}`));
+      if (leg.section || leg.note) notes.push(h('p', { class: 'muted' }, clean([leg.section, leg.note]).join('・')));
+    }
+    if (current <= LEGS) {
+      const cutoff = finishCutoff(startTime, view.config);
+      if (cutoff.limitEarlier) notes.push(h('p', { class: 'muted' }, `依 ${view.config.finishLimitHours} 小時限時計算為 ${dateClock(cutoff.byLimit)}，請留意。`));
+    }
+    body.replaceChildren(...clean(main));
+    drawAlerts(state, view);
+    drawControls(state);
+    extra.replaceChildren(...clean([
+      links.length ? h('div', { class: 'btn-row' }, links) : null,
+      notes,
+      current > 0 ? h('p', { class: 'muted' }, `全隊進度：已完成 ${Math.min(LEGS, current - 1)} / ${LEGS} 棒`) : null,
+      current > 0 ? h('progress', { max: LEGS, value: Math.min(LEGS, current - 1), 'aria-label': '全隊進度' }) : null,
+    ]));
+    drawShare(state, legs);
   }
 
-  function renderShare() {
-    if (!canWrite) { share.replaceChildren(); return; }
-    const key = JSON.stringify([state.links, state.myLink, state.log.length]);
+  // ---- 真實位置分享 ----
+  function drawShare(state, legs) {
+    if (!isMember || store.practice) { share.replaceChildren(); return; }
+    const { links: all, myLink } = store.links;
+    const current = legs[state.current - 1]?.runner || '';
+    const key = JSON.stringify([all, myLink, current]);
     if (key === shareKey || share.contains(document.activeElement)) return;
     shareKey = key;
-    const current = state.log.length >= 1 && state.log.length <= LEGS ? getLegs()[state.log.length - 1].runner : '';
-    const links = (state.links || []).filter((item) => SHARE_LINK.test(item.url))
+    const links = all.filter((item) => SHARE_LINK.test(item.url))
       .sort((a, b) => (b.nickname === current) - (a.nickname === current));
-    const input = h('input', { type: 'url', inputmode: 'url', value: state.myLink || '', placeholder: 'https://maps.app.goo.gl/…', maxlength: 300 });
+    const input = h('input', { type: 'url', inputmode: 'url', value: myLink, placeholder: 'https://maps.app.goo.gl/…', maxlength: 300 });
     const save = (button, url, done) => withBusy(button, async () => {
       try {
         const result = await api('setShareLink', { url });
-        state.myLink = result.myLink;
+        store.setMyLink(result.myLink);
         toast(done, 'success');
         document.activeElement?.blur();
         shareKey = null;
-        await load({ quiet: true });
+        await store.loadTrack();
       } catch (error) {
         toast(errorText(error), 'error');
       }
     });
-    share.replaceChildren(...[
+    share.replaceChildren(...clean([
       h('h3', {}, '真實位置（Google 地圖分享）'),
       links.length
         ? h('ul', { class: 'track-links' }, links.map((item) => h('li', {},
           outLink(item.url, `${item.nickname}${item.nickname === current ? '（目前跑者）' : ''}的位置`, item.nickname === current ? 'btn' : 'btn btn-ghost'))))
         : h('p', { class: 'muted' }, '還沒有人貼上位置分享連結。'),
       compact ? null : h('details', { class: 'track-mine' },
-        h('summary', {}, state.myLink ? '我的分享連結（已設定）' : '貼上我的分享連結'),
+        h('summary', {}, myLink ? '我的分享連結（已設定）' : '貼上我的分享連結'),
         h('ol', {},
           h('li', {}, '打開 Google 地圖 App，點右上角的頭像，選「位置資訊分享」。'),
           h('li', {}, '選擇分享時間，再選「複製連結」或用連結分享。'),
@@ -297,19 +526,19 @@ export function createTrack(me, { getLegs, onLog, compact = false }) {
             if (!SHARE_LINK.test(url)) { toast('請貼上 Google 地圖 App 產生的連結（開頭是 https://maps.app.goo.gl/）。', 'error'); return; }
             save(e.currentTarget, url, '已儲存分享連結。');
           } }, '儲存連結'),
-          state.myLink ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => save(e.currentTarget, '', '已清除分享連結。') }, '清除我的連結') : null)),
-    ].filter(Boolean));
+          myLink ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => save(e.currentTarget, '', '已清除分享連結。') }, '清除我的連結') : null)),
+    ]));
   }
 
-  // 每 30 秒重算推估位置；頁面在前景時順便向後端要最新的打卡紀錄
-  setInterval(() => {
-    if (!loaded) return;
-    renderStatus();
-    if (document.visibilityState === 'visible' && !busy) load({ quiet: true });
-  }, REFRESH_MS);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && loaded && !busy) load({ quiet: true });
-  });
-
-  return { el, load, refresh: renderStatus };
+  store.subscribe(draw);
+  /** pending：已經送出的進度查詢。重新開頁時若剛交棒不到 30 秒，仍可復原。 */
+  async function load(pending = store.loadTrack()) {
+    await pending;
+    const last = store.track()?.handoffs.at(-1);
+    if (!recent && last && store.canHandoff && last.eventId && last.by === me.nickname && !last.manual && !last.fixed) {
+      const left = UNDO_MS - (store.now() - Date.parse(last.at));
+      if (left > 1000) { startUndo(last.eventId, last.count, Date.parse(last.at), left); draw(); }
+    }
+  }
+  return { el, load, refresh: draw, undoing: () => !!recent, cancelUndo: endUndo };
 }

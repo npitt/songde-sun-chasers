@@ -3,7 +3,9 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import { api, errorText } from './api.js';
 import { isMock, canLeaveMock, getToken, setToken, mockRole, store } from './session.js';
 import { h, select, toast, renderChrome } from './ui.js';
-import { clearLegsCache } from './legs.js';
+import { clearLegsCache, readLegsCache, readMeCache, writeMeCache } from './legs.js';
+import { queued, discard } from './relay-queue.js';
+import { registerSw } from './sw-register.js';
 
 const RANK = { guest: 1, member: 2, admin: 3 };
 export const hasRole = (me, role) => me?.status === 'approved' && RANK[me.role] >= RANK[role];
@@ -15,6 +17,9 @@ let onSignedIn = () => location.reload();
 let gisReady = null;
 
 export function logout() {
+  const unsent = lastMe && !isMock ? queued(lastMe.email) : [];
+  if (unsent.length && !confirm(`這台裝置還有 ${unsent.length} 筆交棒紀錄沒有送出，登出後會遺失。確定要登出？`)) return;
+  unsent.forEach((item) => discard(item.event.eventId));
   clearLegsCache();
   if (isMock) store.set('mockRole', 'none');
   else {
@@ -30,9 +35,10 @@ function setMe(me) {
   if (!chrome) return;
   chrome.account.replaceChildren();
   if (me) {
+    // 登入已過期、只是在看快取時不顯示登出，避免看起來像還在登入中
     chrome.account.append(
       h('span', { class: 'account-name' }, me.nickname || me.name || me.email || '已登入'),
-      h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: logout }, '登出'));
+      me.cached && !getToken() ? '' : h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: logout }, '登出'));
   } else if (!getToken()) {
     chrome.account.append(h('a', { class: 'btn btn-ghost btn-small', href: './index.html#login' }, '登入'));
   }
@@ -41,7 +47,8 @@ function setMe(me) {
 
 function mockBanner() {
   const picker = select({ 'aria-label': '示範身分' }, [
-    ['none', '未登入'], ['pending', '待核准'], ['guest', '親友'], ['member', '隊員'], ['admin', '管理員'], ['revoked', '已撤銷'],
+    ['none', '未登入'], ['pending', '待核准'], ['guest', '親友'], ['teammate', '隊員（非車長）'], ['member', '隊員（A 車車長）'],
+    ['captainb', '隊員（B 車車長）'], ['admin', '管理員'], ['revoked', '已撤銷'],
   ], mockRole() || 'none');
   picker.addEventListener('change', () => {
     store.set('mockRole', picker.value);
@@ -64,23 +71,58 @@ function mockBanner() {
 export function initPage() {
   chrome = renderChrome();
   if (isMock) document.querySelector('.site-header').after(mockBanner());
+  else registerSw();
   window.addEventListener('auth:expired', showRelogin);
 }
 
-export async function fetchMe() {
+export async function fetchMe({ timeout = 0 } = {}) {
   if (!getToken()) {
     setMe(null);
     return null;
   }
   try {
-    const me = await api('me', {}, { silent: true });
+    const me = await api('me', {}, { silent: true, timeout });
     setMe(me);
+    if (!isMock) {
+      if (me.status === 'approved') writeMeCache(me);
+      else clearLegsCache();
+    }
     return me;
   } catch (error) {
     setMe(null);
     if (error.code === 'UNAUTHENTICATED') return null;
     throw error;
   }
+}
+
+/**
+ * 比賽用頁面：沒有網路或登入過期時，改用 48 小時內的快取身分（me.cached 為 true）。
+ * 這只決定畫面要不要顯示快取；所有讀寫仍由後端驗證。
+ */
+export async function fetchMeOrCached() {
+  // 只看過其他頁、還沒載入過棒次表的裝置沒有內容可顯示，照一般流程登入
+  const saved = isMock ? null : readMeCache();
+  const cached = saved && readLegsCache(saved.email) ? saved : null;
+  let me = null;
+  try {
+    // 山區訊號弱時不要一直停在載入畫面
+    me = await fetchMe({ timeout: cached ? 8000 : 0 });
+  } catch (error) {
+    if (!cached || !['NETWORK', 'INTERNAL'].includes(error.code)) throw error;
+  }
+  if (me || !cached) return me;
+  setMe(cached);
+  return cached;
+}
+
+/** 顯示快取時的登入提示；仍有登入憑證（只是沒網路）時回傳 null。onDone：登入成功後要做的事。 */
+export function expiredNotice(me, onDone) {
+  if (!me.cached || getToken()) return null;
+  onSignedIn = onDone;
+  return h('section', { class: 'notice notice-warn expired-notice' },
+    h('p', {}, '登入已過期，目前顯示的是這台裝置上次載入的資料。重新登入後會自動更新。'),
+    loginControls(),
+    h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: logout }, '清除這台裝置的資料'));
 }
 
 function loadGis() {
@@ -121,7 +163,7 @@ function inAppNotice() {
 
 export function loginControls() {
   if (isMock) {
-    const roles = [['admin', '管理員'], ['member', '隊員'], ['guest', '親友'], ['pending', '新申請者']];
+    const roles = [['admin', '管理員'], ['member', '車長'], ['teammate', '隊員'], ['guest', '親友'], ['pending', '新申請者']];
     return h('div', { class: 'login' },
       h('p', { class: 'muted' }, '示範模式不需 Google 登入，請選一個身分：'),
       h('div', { class: 'btn-row' }, roles.map(([role, label]) => h('button', {
@@ -149,7 +191,7 @@ export function loginControls() {
 }
 
 /** 使用中登入過期：以對話框重新登入，保留頁面上尚未儲存的內容。 */
-function showRelogin() {
+export function showRelogin() {
   if (document.getElementById('relogin')) return;
   const previous = lastMe;
   const dialog = h('dialog', { id: 'relogin', class: 'sheet', 'aria-labelledby': 'relogin-title' });
@@ -168,6 +210,7 @@ function showRelogin() {
         return;
       }
       if (dialog.open) dialog.close();
+      window.dispatchEvent(new CustomEvent('auth:renewed'));
       toast('已重新登入，請再試一次。', 'success');
     } catch (error) {
       toast(errorText(error), 'error');
@@ -203,12 +246,12 @@ export function statusPanel(me, minRole) {
     h('p', {}, minRole === 'admin' ? '這一頁只有管理員可以使用。' : '你的身分無法使用這一頁。'));
 }
 
-/** 需權限的頁面：通過後呼叫 onReady(me, root)。 */
-export async function gate(root, minRole, onReady) {
+/** 需權限的頁面：通過後呼叫 onReady(me, root)。allowOffline：沒網路或登入過期時可用快取顯示。 */
+export async function gate(root, minRole, onReady, { allowOffline = false } = {}) {
   const run = async () => {
     root.replaceChildren(h('p', { class: 'loading', role: 'status' }, '載入中…'));
     try {
-      const me = await fetchMe();
+      const me = allowOffline ? await fetchMeOrCached() : await fetchMe();
       if (!me) {
         onSignedIn = () => location.reload();
         root.replaceChildren(h('section', { class: 'card gate' },
@@ -219,6 +262,13 @@ export async function gate(root, minRole, onReady) {
       }
       if (!hasRole(me, minRole)) {
         root.replaceChildren(statusPanel(me, minRole));
+        return;
+      }
+      const expired = expiredNotice(me, () => location.reload());
+      if (expired) {
+        const content = h('div');
+        root.replaceChildren(expired, content);
+        await onReady(me, content);
         return;
       }
       root.replaceChildren();
