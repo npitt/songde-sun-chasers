@@ -337,3 +337,14 @@ dialog::backdrop { background: #000c; }
   .entries a { padding: 0.6rem 0.75rem; }
   .entries span { font-size: 0.85rem; }
 }
+
+/* 路線頁：找附近與地點清單 */
+.nearby .btn { flex: 1 1 7rem; text-align: center; }
+.card ul.place-list { list-style: none; padding: 0; margin: 0; }
+.place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding-block: 0.6rem; border-top: 1px solid var(--line); }
+.place:first-child { border-top: 0; }
+.place-text { display: flex; flex-direction: column; flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.place .btn-row { margin: 0; }
+.place-form { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 0 1rem; margin-block: 1rem; }
+.place-form[open] { padding-bottom: 1rem; }
+.place-form summary { min-height: 48px; padding-block: 0.75rem; cursor: pointer; font-weight: 700; }

@@ -54,6 +54,15 @@ let trackLog = [];
 const shareLinks = { 'runner2@example.com': 'https://maps.app.goo.gl/DemoLink12345' };
 const SHARE_LINK = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
 
+const places = [
+  { id: 'p1', category: 'food', name: '示範早餐店', mapUrl: 'https://maps.app.goo.gl/DemoFood12345', note: '示範：第 9 棒附近', ownerEmail: 'runner1@example.com', deleted: false },
+  { id: 'p2', category: 'food', name: '示範麵店', mapUrl: '', note: '', ownerEmail: 'runner2@example.com', deleted: false },
+];
+const placeDto = (p, me) => ({
+  id: p.id, category: p.category, name: p.name, mapUrl: p.mapUrl, note: p.note,
+  addedBy: users.find((u) => u.email === p.ownerEmail)?.nickname || '未設定暱稱', mine: p.ownerEmail === me.email,
+});
+
 const sessions = new Map();
 const localUrls = new Map();
 let uploadCount = 0;
@@ -215,6 +224,27 @@ const actions = {
     if (link) shareLinks[me.email] = link;
     else delete shareLinks[me.email];
     return { myLink: link };
+  },
+  listPlaces(me) {
+    requireRole(me, 'guest');
+    const visible = places.filter((p) => !p.deleted && (me.role !== 'guest' || !['stay', 'trip'].includes(p.category)));
+    return { places: visible.map((p) => placeDto(p, me)) };
+  },
+  savePlace(me, { id, category, name, mapUrl = '', note = '' }) {
+    requireRole(me, 'member');
+    if (!['food', 'stay', 'trip', 'other'].includes(category) || !String(name || '').trim()) fail('BAD_REQUEST', '請填寫名稱');
+    let place = id ? places.find((p) => p.id === id && !p.deleted) || fail('NOT_FOUND') : null;
+    if (place && me.role !== 'admin' && place.ownerEmail !== me.email) fail('FORBIDDEN', '只能修改自己新增的地點');
+    if (!place) { place = { id: `p${places.length + 1}`, ownerEmail: me.email, deleted: false }; places.push(place); }
+    Object.assign(place, { category, name: String(name).trim(), mapUrl, note });
+    return placeDto(place, me);
+  },
+  deletePlace(me, { id }) {
+    requireRole(me, 'member');
+    const place = places.find((p) => p.id === id);
+    if (place && me.role !== 'admin' && place.ownerEmail !== me.email) fail('FORBIDDEN', '只能刪除自己新增的地點');
+    if (place) place.deleted = true;
+    return {};
   },
   listUsers(me) {
     requireRole(me, 'admin');

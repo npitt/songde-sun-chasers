@@ -17,6 +17,7 @@ var SHEET_HEADERS = {
   Media: ['id', 'fileId', 'type', 'mimeType', 'name', 'caption', 'leg', 'uploaderEmail', 'createdAt', 'size', 'hidden', 'deleted'],
   Legs: ['leg', 'section', 'distanceKm', 'runner', 'car', 'paceMinPerKm', 'note'],
   Settings: ['key', 'value'],
+  Places: ['id', 'category', 'name', 'mapUrl', 'note', 'addedBy', 'createdAt', 'deleted'],
   Uploads: ['uploadId', 'email', 'size', 'mimeType', 'name', 'createdAt', 'expiresAt', 'status', 'lastActivityAt', 'progressBytes']
 };
 
@@ -48,7 +49,10 @@ var LIMITS = {
   body: 8 * MB_,
   pendingUsers: 500,
   rosterSize: 50,
-  carInfo: 200
+  carInfo: 200,
+  placeName: 60,
+  placeNote: 200,
+  places: 200
 };
 
 var CHUNK_UNIT = 256 * KB_;
