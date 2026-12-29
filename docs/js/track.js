@@ -12,6 +12,7 @@ import { weatherFor } from './weather.js';
 
 const UNDO_MS = 30000;
 const CLOCK_WARN_MS = 30000;
+const SAME_REPORT_MS = 60000; // 與 track-core.js 相同：相差在一分鐘內視為同一次交接
 const DELAY_REASONS = ['等待下一棒', '塞車', '找不到停車位', '走錯路', '受傷或不舒服', '其他'];
 // 與後端相同；不符合的連結一律不做成超連結
 const SHARE_LINK = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
@@ -396,8 +397,9 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
     const suggestions = onCalibration && store.v2 && !store.practice && (store.data.perms.admin || store.data.perms.captain)
       ? calibrations({ legs: store.data.legs, handoffs: state.handoffs, conflicts: state.conflicts }).length : 0;
     const started = state.current > 0;
-    paint(alerts, [state.conflicts, started && state.missing, suggestions, view.main.current], () => [
-      state.conflicts.map((c) => conflictBox(c)),
+    const orderNotes = state.conflicts.map((c) => (c.reason === 'order' ? orderNote(c) : ''));
+    paint(alerts, [state.conflicts, orderNotes, started && state.missing, suggestions, view.main.current], () => [
+      state.conflicts.map((c, i) => conflictBox(c, orderNotes[i])),
       started && state.missing.length ? h('div', { class: 'notice notice-warn' },
         h('p', {}, `${state.missing.map(handoffName).join('、')}沒有紀錄${state.canHandoff ? '，可用下面的「補登實際時間」補上' : ''}。`)) : null,
       suggestions ? h('div', { class: 'notice notice-info' },
@@ -405,16 +407,25 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
         h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: onCalibration }, '看校準建議')) : null,
     ]);
   }
-  function conflictBox({ count, reason, reports }) {
+  /** 順序衝突的說明：和前後已採用的交接比較，看是太早還是太晚。 */
+  function orderNote({ count, reports }) {
+    const { low, high } = neighbors(store, count);
+    const at = toMs(reports[0].at);
+    const why = low !== null && at < low ? '這次回報的時間早於前一次交接'
+      : high !== null && at > high ? '這次回報的時間晚於後一次交接' : '時間順序和前後交接不合';
+    return `${why}，暫時沒有採用。`;
+  }
+  function conflictBox({ count, reports }, note) {
     const fix = (at, text) => {
       if (!confirmFix(store, count, at)) return;
       store.send('fix', count, { at });
       toast(text, 'success');
     };
     const who = (r) => `${r.by || '未知'}${r.car ? `・${r.car} 車` : ''}`;
+    const differs = reports.some((r) => Math.abs(toMs(r.at) - toMs(reports[0].at)) > SAME_REPORT_MS);
     return h('div', { class: 'notice notice-error conflict' },
-      h('p', {}, h('strong', {}, `${handoffName(count)}：兩車回報不同，待隊長確認`)),
-      reason === 'order' ? h('p', {}, '這次回報的時間早於前一次交接，暫時沒有採用。') : null,
+      h('p', {}, h('strong', {}, `${handoffName(count)}：${note && !differs ? '時間順序不合' : '兩車回報不同'}，待隊長確認`)),
+      note ? h('p', {}, note) : null,
       h('ul', {}, reports.map((r) => h('li', {}, `${dateClock(toMs(r.at), { seconds: true })}（${who(r)}${r.delayMin ? `，延誤 ${r.delayMin} 分` : ''}）`))),
       isAdmin ? h('div', { class: 'conflict-actions' },
         h('div', { class: 'btn-row' }, reports.map((r) => h('button', {

@@ -198,8 +198,9 @@ function applyReady_(ready, event) {
 
 /** 把 event 接在 events 之後會得到的 outcome。 */
 function trackOutcome_(events, run, event) {
-  if (events.some(function (other) { return other.id === event.id; })) return 'replayed';
+  // 先看場次：清除紀錄前就存下的事件，重送時也要回 stale，才不會被當成已計入目前進度。
   if (event.run !== run) return 'stale';
+  if (events.some(function (other) { return other.id === event.id; })) return 'replayed';
   if (event.kind !== 'handoff' && event.kind !== 'fix') return 'accepted';
 
   var orderCounts = function (state) {
@@ -266,6 +267,7 @@ function sameLog_(a, b) {
  * problem 是無法判定的原因（空字串 = 沒有），寫明隊長怎麼解除：
  *   - 中間不同、後面卻相同：多半是手動改過，不猜哪邊正確。
  *   - 有漏報時舊版又新增打卡：舊版看不到缺口之後的交接，會記到錯的棒次。
+ *   - 舊版的紀錄變成空的，但還有舊版看不到的交接：可能只是復原一次，不能當成清除全部。
  */
 function planTrackImport_(settings, events) {
   var out = { events: [], notes: [], newRun: '', problem: '' };
@@ -293,8 +295,16 @@ function planTrackImport_(settings, events) {
   var parsed = null;
   try { parsed = JSON.parse(text); } catch (err) { /* 視為改壞 */ }
   var isIntact = Array.isArray(parsed) && parsed.length === log.length && (settings.trackLog !== '' || !settings.relayReady);
-  // 舊網站清除過全部紀錄：缺口之後的交接也要一起作廢，所以整個換場次。ID 由內容決定，每次算出來都相同。
-  if (isIntact && settings.relayReady && !log.length && parseTrackLog_(settings.trackSynced).length) {
+  // 舊網站的紀錄變成空的：它看得到的就是全部時，視為清除全部而換場次。ID 由內容決定，每次算出來都相同。
+  var syncedCount = parseTrackLog_(settings.trackSynced).length;
+  if (isIntact && settings.relayReady && !log.length && syncedCount) {
+    var hidden = reduceTrack_(events, run).handoffs.filter(function (handoff) { return handoff.count >= syncedCount; });
+    if (hidden.length) {
+      out.problem = '舊網站上的打卡已被清空，但還有 ' + hidden.length + ' 次舊網站看不到的交接（第一筆是' + handoffLabel_(hidden[0].count) +
+        '），無法判斷是復原一次還是清除全部。要保留目前進度，請隊長把試算表 Settings 的 trackLog 改成與 trackSynced 相同，' +
+        '再到網站補登漏報的交接；若要放棄目前進度，可在網站清除全部紀錄';
+      return out;
+    }
     out.newRun = 'r-' + sha256Hex_(run + settings.trackSynced).slice(0, 32);
     out.notes.push('舊網站已清除全部打卡，換新場次');
     return out;
@@ -649,7 +659,7 @@ function newEvents_(context, input) {
   var existing = context.events.filter(function (other) { return other.id === event.id; })[0];
   if (existing) {
     if (!isSameEvent_(existing, event, input)) throw badTrack_();
-    return { events: [], outcome: 'replayed' };
+    return { events: [], outcome: trackOutcome_(context.events, context.run, event) }; // replayed，或舊場次的 stale
   }
 
   // 「已抵達」的車是被回報的那台，任一車長都可代為勾選；其他事件的車是回報人的車，車長一律用自己的。
@@ -792,4 +802,4 @@ function actionSetShareLink_(user, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_TRACK = 'relay-v2-20270101';
+var FILE_VERSION_TRACK = 'relay-v2-20270102';

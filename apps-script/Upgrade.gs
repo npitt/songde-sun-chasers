@@ -28,11 +28,13 @@ function checkFilesComplete_() {
     ['Users.gs', function () { return FILE_VERSION_USERS; }],
     ['Validate.gs', function () { return FILE_VERSION_VALIDATE; }]
   ];
+  // 本檔自己也可能沒貼完整：這時沒有可比對的版本，只列出缺少版本字串的檔案（一定包含本檔）。
+  var expected = typeof FILE_VERSION_UPGRADE === 'undefined' ? null : FILE_VERSION_UPGRADE;
   var problems = [];
   files.forEach(function (file) {
     var version = null;
     try { version = file[1](); } catch (err) { /* 檔案不存在或是舊版，沒有這個常數 */ }
-    if (version !== FILE_VERSION_UPGRADE) problems.push(file[0]);
+    if (version === null || (expected !== null && version !== expected)) problems.push(file[0]);
   });
   if (!problems.length) {
     try {
@@ -263,4 +265,4 @@ function legsSnapshot_() {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_UPGRADE = 'relay-v2-20270101';
+var FILE_VERSION_UPGRADE = 'relay-v2-20270102';

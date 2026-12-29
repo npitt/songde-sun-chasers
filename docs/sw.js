@@ -7,7 +7,7 @@
 // 緊急停用：把整個檔案換成下面這段再發布，使用者下次開頁就會清掉快取並改回從網路載入。
 //   self.addEventListener('install', () => self.skipWaiting());
 //   self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.map((n) => caches.delete(n)))).then(() => self.registration.unregister())));
-const VERSION = 'fde6a70c82a7';
+const VERSION = '6efb32736f4a';
 const FILES = [
   'index.html', 'info.html', 'route.html', 'prep.html', 'relay.html', 'gallery.html', 'admin.html', 'privacy.html',
   'css/style.css',

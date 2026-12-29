@@ -104,8 +104,9 @@ export function reduceTrack(events, run) {
 
 /** 新事件送出時的結果：accepted、replayed、duplicate、conflict、stale。events 不含這一筆。 */
 export function outcomeOf(events, event, run) {
-  if (events.some((e) => e.id === event.id)) return 'replayed';
+  // 先看場次：清除紀錄前就存下的事件，重送時也是 stale
   if (event.run !== run) return 'stale';
+  if (events.some((e) => e.id === event.id)) return 'replayed';
   if (event.kind !== 'handoff' && event.kind !== 'fix') return 'accepted';
   const orders = (state) => state.conflicts.filter((c) => c.reason === 'order').map((c) => c.count);
   const before = orders(reduceTrack(events, run));

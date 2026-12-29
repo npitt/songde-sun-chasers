@@ -88,11 +88,12 @@ describe('N4：有漏報時退回舊版（main 的 .gs）', () => {
     w.b.deploy('v1');
     return w;
   }
-  test('舊網站清除全部（trackLog 空、trackSynced 不空）→ 換新場次，缺口後的交接不殘留', () => {
+  test('舊網站清除全部但有它看不到的交接 → NOT_READY 不寫入；隊長帶「清除」後換新場次，缺口後的交接不殘留', () => {
     const w = rolledBack();
     ok(w.call('a', 'resetTrack'));
     w.b.deploy('v2');
-    const read = w.track();
+    untouched(w, () => w.ev('capA', 'handoff', 7).res, 'NOT_READY');
+    const read = ok(w.call('a', 'resetTrack', { confirm: '清除' }));
     assert.deepEqual([read.log, read.handoffs, read.missing], [[], [], []]);
     const r = ok(w.ev('capA', 'handoff', 0, { run: read.run }).res);
     assert.equal(r.outcome, 'accepted');
@@ -199,8 +200,7 @@ describe('N2：任一檔案是舊版或沒貼完整', () => {
       b.state.onWrite = () => { writes += 1; };
       // Setup.gs 是舊版時，setup() 本身就是舊函式，無從檢查；由 preview／upgrade 擋下
       const entries = ['previewRelayV2', 'upgradeRelayV2', ...(file === 'Setup.gs' && how === '換成 main 版' ? [] : ['setup'])];
-      // Upgrade.gs 自己少了版本常數時，錯誤只提到常數名稱而不是檔名（已回報的低嚴重度缺陷）
-      const named = file === 'Upgrade.gs' ? /Upgrade\.gs|FILE_VERSION_UPGRADE/ : new RegExp(file.replace('.', '\\.'));
+      const named = new RegExp(`不是最新版：.*${file.replace('.', '\\.')}`);
       for (const fn of entries) assert.throws(() => b.context[fn](), (e) => named.test(e.message), `${fn}：${file}`);
       assert.equal(writes, 0);
       assert.equal(dump(w), before);

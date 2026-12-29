@@ -432,6 +432,9 @@ const MAP_URL_FORBIDDEN = /\.\.|%(2e|2f|5c)/i; // 「..」與編碼過的 . / \ 
 const MAP_URL_REDIRECT = /\/url(\/|$)/i; // Google 的轉址頁
 export const isMapUrl = (url) => typeof url === 'string' && url.length <= 500 && MAP_URL.test(url)
   && !MAP_URL_FORBIDDEN.test(url) && !MAP_URL_REDIRECT.test(url.split('?')[0]);
+/** 地點清單的連結：同一套規則，另外接受舊式短網址；與後端 Places.gs 的 isPlaceUrl_ 相同。 */
+export const isPlaceUrl = (url) => isMapUrl(url)
+  || (typeof url === 'string' && url.length <= 500 && /^https:\/\/goo\.gl\/maps\/[A-Za-z0-9_-]+$/.test(url));
 
 /** 解析「22°45'49.2"N 121°02'22.1"E」或「22.76, 121.03」；失敗回傳 null。 */
 export function parseCoord(text) {

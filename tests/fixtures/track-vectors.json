@@ -8,7 +8,7 @@
  "採用規則：每個 count 的候選是第一筆未復原的回報（有 fix 則為 fix）。依候選事件的列序逐一決定：早於前面（count 較小）任一已採用時間 → 不採用；晚於後面（count 較大）任一已採用時間 → 一般回報不採用，fix 則採用並把那些後面的交接改為不採用。全部處理完，再依同樣順序看一次沒採用的，和目前已採用的前後都相合就採用。沒採用的 count 標 order 衝突。",
  "conflicts[].reports 依列序列出該交接目前所有未復原的回報（含有效的那一筆；有 fix 時 fix 排第一，fix 之前的回報不列）。reports[].delayMin 是該筆自己附帶的值，沒有則為 0。",
  "handoffs[].delayMin／reason：有 delay 事件取最後一筆，否則取有效回報自己附帶的值，都沒有則為 0 與空字串。有效的交棒被 undo 復原、或整個交接被 at 為 null 的 fix 作廢時，該 count 在那之前的 delay 事件一併失效；fix 採用時間或復原未被採用的回報則不影響。",
- "outcome 判斷：id 已存在 → replayed；run 不是目前場次 → stale；handoff 或 fix 使自己的 count 有 order 衝突，或新造成其他 count 的 order 衝突 → conflict；handoff 不是有效值且與有效值相差 ≤60 秒 → duplicate、>60 秒 → conflict；其餘 accepted。"
+ "outcome 判斷：run 不是目前場次 → stale（id 已存在也一樣，例如清除紀錄後才重送）；id 已存在 → replayed；handoff 或 fix 使自己的 count 有 order 衝突，或新造成其他 count 的 order 衝突 → conflict；handoff 不是有效值且與有效值相差 ≤60 秒 → duplicate、>60 秒 → conflict；其餘 accepted。"
 ],
 "vectors": [
 { "name": "01 沒有任何事件：尚未出發", "run": "r1",
@@ -143,6 +143,13 @@
   ],
   "outcomes": ["stale","accepted","stale","stale"],
   "expected": {"log":["2027-04-10T00:00:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[],"conflicts":[],"ready":{},"current":1} },
+{ "name": "16b stale：舊場次的事件重送仍是 stale，不是 replayed", "run": "r1",
+  "events": [
+    {"id":"o0","run":"r0","kind":"handoff","count":0,"at":"2027-04-09T14:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"o0","run":"r0","kind":"handoff","count":0,"at":"2027-04-09T14:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false}
+  ],
+  "outcomes": ["stale","stale"],
+  "expected": {"log":[],"handoffs":[],"missing":[],"conflicts":[],"ready":{},"current":0} },
 { "name": "17 missing：中間漏報的交接列出，目前棒次以最大者為準，log 只到缺口前", "run": "r1",
   "events": [
     {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},

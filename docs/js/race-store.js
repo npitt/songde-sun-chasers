@@ -227,7 +227,7 @@ export function createRaceStore(me, { practice = false } = {}) {
       demoItems = [...demoItems, { event }];
       emit('track');
       api('checkIn', { ...event, sentAt: iso(Date.now()) })
-        .then((result) => { mutations += 1; done(); outcomes.set(event.eventId, result.outcome); applyTrack(result); announce(result.outcome, event, result.warning); })
+        .then((result) => { mutations += 1; done(); const outcome = settled(result, event); outcomes.set(event.eventId, outcome); applyTrack(result); announce(outcome, event, result.warning); })
         .catch((error) => { done(); toast(errorText(error), 'error'); emit('track'); });
       return event.eventId;
     }
@@ -245,6 +245,9 @@ export function createRaceStore(me, { practice = false } = {}) {
     else if (outcome === 'conflict') toast(`「${name}」的時間和其他紀錄不一致，已標示衝突，等隊長確認。`, 'error');
     else if (outcome === 'stale') toast(`「${name}」屬於已清除的預演場次，沒有計入目前進度。`, 'error');
   }
+
+  /** 事件所屬場次和後端目前場次不同時，不論後端怎麼說都沒有計入目前進度。 */
+  const settled = (result, event) => (result.run === event.run ? result.outcome : 'stale');
 
   /** 送出前的檢查：後端確定是新版，而且目前登入的就是記錄這些事件的人。 */
   async function readyToSend() {
@@ -294,16 +297,19 @@ export function createRaceStore(me, { practice = false } = {}) {
           continue;
         }
         mutations += 1;
-        const stale = result.outcome === 'stale';
+        const outcome = settled(result, event);
+        const stale = outcome === 'stale';
+        // 另一個分頁可能同時補送了同一筆，以它現在的狀態為準
+        const latest = mine().find((i) => i.event.eventId === event.eventId);
         if (stale && event.kind === 'handoff') {
-          // 清除紀錄後才送到的正式交棒：後端有存檔但不計入，留著讓本人決定
-          save({ ...item, state: 'blocked', stale: true, error: '這筆是在清除紀錄之前的場次記下的' });
-        } else discard(event.eventId);
+          // 清除紀錄後才送到的正式交棒：後端有存檔但不計入，留著讓本人決定；別的分頁已經處理掉的不再放回來
+          if (latest) save({ ...latest, state: 'blocked', stale: true, error: '這筆是在清除紀錄之前的場次記下的' });
+        } else if (!latest?.stale) discard(event.eventId);
         // 那次交棒本來就按了復原，不必再問
         if (stale && event.kind === 'undo') mine().filter((i) => i.stale && i.event.eventId === event.refId).forEach((i) => discard(i.event.eventId));
-        outcomes.set(event.eventId, result.outcome);
+        outcomes.set(event.eventId, outcome);
         applyTrack(result, { sent, received: Date.now() });
-        announce(result.outcome, event, result.warning);
+        announce(outcome, event, result.warning);
       }
     } finally {
       sendingId = '';

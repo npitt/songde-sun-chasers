@@ -53,4 +53,4 @@ function nicknamesByEmail_(users) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_RELAY_LOG = 'relay-v2-20270101';
+var FILE_VERSION_RELAY_LOG = 'relay-v2-20270102';

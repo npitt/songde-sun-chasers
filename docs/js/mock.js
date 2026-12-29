@@ -495,7 +495,7 @@ const actions = {
       if (kind === 'undo') checkUndo(me, event);
     }
     const { handoffs } = trackNow();
-    if (outcome !== 'replayed') addEvent(event);
+    if (!existing) addEvent(event);
     return { ...trackState(me), outcome, ...(kind === 'fix' && outcome === 'conflict' ? { warning: fixWarning(handoffs, event) } : {}) };
   },
   resetTrack(me, { confirm: word }) {
