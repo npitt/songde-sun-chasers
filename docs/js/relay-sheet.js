@@ -35,6 +35,7 @@ export function buildSheet(store) {
   add(doc.body, 'p', `產生時間 ${dateClock(view.now)}（台灣時間）・起跑 ${data.startTime ? dateClock(Date.parse(data.startTime)) : '未定'}・預計抵達終點 ${dateRange(view.sheet.finish, view.conservative.finish)}`);
   for (const car of ['A', 'B']) if (data.cars[car]) add(doc.body, 'p', `${car} 車：${data.cars[car]}`);
   add(doc.body, 'p', '交接區間：前面是試算表算法，後面是保守情境。灰底為夜間棒次，需穿戴頭燈、尾燈、反光背心。已交接的棒次為實際時間。');
+  if (data.legs[0].start) add(doc.body, 'p', `起點座標（第 1 棒出發）：${data.legs[0].start}`);
   const table = add(add(doc.body, 'div', null, 'wrap'), 'table');
   const head = add(add(table, 'thead'), 'tr');
   for (const label of ['棒次', '跑者', '車', '配速', '距離', '上坡/下坡', '等效', '待命', '起跑', '交接區間', '交接點座標', '備註']) add(head, 'th', label).scope = 'col';

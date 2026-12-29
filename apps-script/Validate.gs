@@ -56,11 +56,19 @@ function checkIntegerOrNull_(value, min, max, label) {
   return value;
 }
 
-/** Google 地圖連結白名單；前端也用同一條規則。 */
-var MAP_URL_PATTERN = /^https:\/\/(maps\.app\.goo\.gl\/[A-Za-z0-9_-]+|www\.google\.com\/maps|maps\.google\.com)([\/?][A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
+/**
+ * Google 地圖連結白名單；前端必須用完全相同的三條規則：
+ *   1. 整串符合 MAP_URL_PATTERN（www 與 maps.google.com 的路徑須以 /maps 開頭；maps.google.com 另可只有根路徑）。
+ *   2. 不含 MAP_URL_FORBIDDEN：「..」、百分比編碼的 . / \。
+ *   3. 問號之前的路徑沒有名為 url 的區段（Google 的轉址頁）。
+ */
+var MAP_URL_PATTERN = /^https:\/\/(maps\.app\.goo\.gl\/[A-Za-z0-9_-]+\/?|(www|maps)\.google\.com\/maps(\/[A-Za-z0-9\-._~:\/@!$&()*+,;=%]*)?|maps\.google\.com\/?)(\?[A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
+var MAP_URL_FORBIDDEN = /\.\.|%(2e|2f|5c)/i;
+var MAP_URL_REDIRECT = /\/url(\/|$)/i;
 
 function isMapUrl_(value) {
-  return typeof value === 'string' && value.length <= LIMITS.url && MAP_URL_PATTERN.test(value);
+  return typeof value === 'string' && value.length <= LIMITS.url && MAP_URL_PATTERN.test(value) &&
+    !MAP_URL_FORBIDDEN.test(value) && !MAP_URL_REDIRECT.test(value.split('?')[0]);
 }
 
 /** 空字串代表清除。 */

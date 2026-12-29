@@ -377,7 +377,7 @@ function openRelay_(caller, action) {
     settings: settings,
     legs: legs,
     slots: slots,
-    currentLeg: reduceTrack_(loadTrackEvents_(), settings.trackRun).current, // 0 = 尚未出發
+    currentLeg: reduceTrack_(readTrackEvents_(settings).events, settings.trackRun).current, // 0 = 尚未出發
     log: newRelayLog_(user, action),
     savedLegs: JSON.stringify(legs),
     savedSlots: JSON.stringify(slots)
@@ -397,24 +397,28 @@ function commitRelay_(relay, settingChanges, force) {
   // 先更新版本再寫內容：若中途失敗，持有舊版本的人會收到 CONFLICT 而不是覆蓋半套資料。
   writeSettings_(Object.assign({ legsVersion: version + 1 }, settingChanges));
   relay.log.write();
-  if (slotsChanged) writeRecords_('Slots', 2, relay.slots);
+  // 先寫三棒再寫棒位：中途失敗時棒位還是舊值，重試會再做一次，不會誤判成已完成。
   if (legsChanged) writeRecords_('Legs', 2, relay.legs);
+  if (slotsChanged) writeRecords_('Slots', 2, relay.slots);
   return version + 1;
 }
 
 /**
  * 修改棒位的原定值並帶到三棒：只寫「未開始」且「空白或等於舊棒位值」的棒次，
  * 不同的值視為單棒指定而保留，除非 overwrite。回傳生效值有變的棒次。
+ * 隊員只能動到自己跑的棒次：不可 overwrite，已換人的棒次維持原樣。
  */
 function assignSlot_(relay, slot, field, value, overwrite) {
   var old = slot[field];
+  if (!relay.isAdmin) overwrite = false;
   if (sameValue_(field, old, value) && !overwrite) return [];
   var changed = [];
   relay.legs.forEach(function (leg) {
     if (slotKeyOf_(leg.leg) !== slot.slot) return;
     var blank = isBlank_(leg[field]);
-    if (isStarted_(relay, leg.leg)) {
-      if (blank) leg[field] = old; // 固定住舊值，已開始的棒次才不會跟著棒位改變
+    var isSubstituted = !isBlank_(leg.runner) && !sameValue_('runner', leg.runner, slot.runner);
+    if (isStarted_(relay, leg.leg) || (!relay.isAdmin && isSubstituted)) {
+      if (blank) leg[field] = old; // 固定住舊值，這一棒才不會跟著棒位改變
       return;
     }
     if (!blank && !overwrite && !sameValue_(field, leg[field], old)) return;
@@ -457,8 +461,11 @@ function applyLegChange_(relay, change, options) {
       }
     } else if (SLOT_FIELDS.indexOf(field) !== -1) {
       if (!relay.isAdmin && field !== 'paceMinPerKm') throw forbidden_(label + '的跑者與車別只有隊長可以修改');
-      if (!relay.isAdmin && !ownsSlot_(relay.user, relay.slots[(leg.leg - 1) % SLOT_KEYS.length])) {
-        throw forbidden_('只能修改自己棒位的配速（' + label + '由隊長修改）');
+      // 以這一棒實際由誰跑為準，而不是棒位的原定跑者。
+      if (!relay.isAdmin && !(relay.user.nickname && sameValue_('runner', shown.runner, relay.user.nickname))) {
+        throw forbidden_(ownsSlot_(relay.user, relay.slots[(leg.leg - 1) % SLOT_KEYS.length])
+          ? label + '已改由「' + shown.runner + '」跑，不能修改這一棒的配速'
+          : '只能修改自己要跑的棒次的配速（' + label + '由隊長修改）');
       }
       if (isStarted_(relay, leg.leg) && !(relay.isAdmin && options.fixStarted)) {
         throw locked_(label + '已經開始，只有隊長可以更正');
@@ -492,7 +499,7 @@ function resolveCaptains_(relay, input) {
 }
 
 /** 起跑時間、係數、車長、車輛說明、解鎖：回傳要寫入 Settings 的變更。 */
-function collectSettingChanges_(relay, input) {
+function collectSettingChanges_(relay, input, fixStarted) {
   var settings = relay.settings;
   var changes = {};
   function adminOnly(message) {
@@ -504,6 +511,7 @@ function collectSettingChanges_(relay, input) {
     var minute = function (value) { return value ? Math.floor(Date.parse(value) / 60000) : null; };
     if (relay.isAdmin || minute(input.startTime) !== minute(settings.startTime)) {
       adminOnly('出發時間只有隊長可以修改');
+      if (relay.currentLeg > 0 && !fixStarted) throw locked_('比賽已開始，出發時間已鎖定，請確認要更正後再儲存');
       relay.log.add('設定', 'startTime', settings.startTime, input.startTime);
       changes.startTime = input.startTime;
     }
@@ -569,7 +577,7 @@ function actionSaveLegs_(caller, params) {
     if (params.version !== relay.settings.legsVersion) {
       throw new ApiError('CONFLICT', '棒次表已被其他人更新，請重新載入後再編輯');
     }
-    var settingChanges = collectSettingChanges_(relay, input);
+    var settingChanges = collectSettingChanges_(relay, input, fixStarted);
     var options = {
       fixStarted: fixStarted,
       routeUnlocked: input.unlockRoute === undefined ? isRouteUnlocked_(relay.settings) : input.unlockRoute

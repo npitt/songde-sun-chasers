@@ -3,7 +3,6 @@ import { errorText } from './api.js';
 import { h } from './ui.js';
 import { createRaceStore } from './race-store.js';
 import { createTrack, nextTurn, relayName } from './track.js';
-import { guardReload } from './sw-register.js';
 import { num, dateClock, span, finishCutoff } from './relay-calc.js';
 
 initPage();
@@ -111,7 +110,6 @@ async function renderToday(me) {
   let track = null;
   function start() {
     track = createTrack(me, { store, compact: true });
-    guardReload(track.undoing);
     holder.replaceChildren(track.el);
     store.subscribe((what) => { if (what === 'legs') useRaceTime(store.data); if (what !== 'sync') paintMine(); });
     useRaceTime(store.data);

@@ -4,13 +4,15 @@
  *
  * 打卡是只增不改的事件流（TrackEvents）；目前狀態一律由 reduceTrack_ 歸納出來。
  * Settings 的 trackLog、racePlan 只是投影，寫入失敗時由下一次打卡或重送補正。
+ * trackLog 同時是舊版後端的紀錄；它和 trackSynced 不同時表示舊版又打過卡，覆寫前必須先匯入。
  * 交接編號 count：0 = 第 1 棒出發，n = 第 n 棒交給第 n+1 棒，30 = 抵達終點。
  *
  * 網站本身不讀取任何人的 GPS。真實位置由隊員自己在 Google 地圖 App 開啟分享，
  * 這裡只保存對方貼上的分享連結，而且只回給已核准的隊員。
  */
 
-var TRACK_SLOTS = LEG_COUNT + 1; // 30 棒的出發時間，加上抵達終點的時間
+// 30 棒的出發時間，加上抵達終點的時間。寫成常數：載入時引用其他檔案，漏貼 Config.gs 時會連檢查都跑不了。
+var TRACK_SLOTS = 31;
 var SHARE_LINK_PATTERN = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
 
 /** 第 i 項是第 i+1 棒的出發時間；第 31 項是抵達終點的時間。格式不對的資料視為沒有紀錄。 */
@@ -60,7 +62,7 @@ var EVENT_KINDS = ['handoff', 'undo', 'delay', 'ready', 'fix'];
 var READY_FIELDS = ['arrived', 'ready'];
 var SAME_REPORT_MS = 60 * 1000; // 兩筆回報相差在這之內視為同一次交接
 var UNDO_WINDOW_MS = 35 * 1000; // 畫面是 30 秒，多留 5 秒
-var CLOCK_SKEW_MS = 30 * 1000; // 裝置時鐘差超過這個值才校正
+var CLOCK_SKEW_MS = 120 * 1000; // 超過這個值才認定是裝置時鐘不準；以內可能只是網路延遲
 var RESET_GUARD_BEFORE_MS = 2 * 3600 * 1000;
 var RESET_GUARD_AFTER_MS = 36 * 3600 * 1000;
 var RESET_CONFIRM = '清除';
@@ -82,15 +84,21 @@ function usableEvents_(events, run) {
 /**
  * 每個 count 目前未復原的回報，第一筆就是有效值。
  * fix 取代它之前的全部回報；at 為 null 的 fix 則是全部作廢。
+ * onVoid(count)：有效的交棒被復原或作廢時呼叫。
  */
-function liveReports_(usable) {
+function liveReports_(usable, onVoid) {
   var live = [];
   for (var count = 0; count <= LEG_COUNT; count++) live.push([]);
   usable.forEach(function (event) {
     if (event.kind === 'handoff') live[event.count].push(event);
-    else if (event.kind === 'fix') live[event.count] = event.at === null ? [] : [event];
-    else if (event.kind === 'undo') {
-      live = live.map(function (reports) {
+    else if (event.kind === 'fix') {
+      live[event.count] = event.at === null ? [] : [event];
+      if (event.at === null && onVoid) onVoid(event);
+    } else if (event.kind === 'undo') {
+      live = live.map(function (reports, count) {
+        if (onVoid && reports.length && reports[0].kind === 'handoff' && reports[0].id === event.refId) {
+          onVoid({ id: event.id, count: count });
+        }
         return reports.filter(function (report) { return report.kind !== 'handoff' || report.id !== event.refId; });
       });
     }
@@ -101,12 +109,15 @@ function liveReports_(usable) {
 /** 事件陣列 → { log, handoffs, missing, conflicts, ready, current }。 */
 function reduceTrack_(events, run) {
   var usable = usableEvents_(events, run);
-  var live = liveReports_(usable);
+  var voided = {}; // 事件 id → 它讓哪個 count 的有效交棒失效
+  var live = liveReports_(usable, function (event) { voided['#' + event.id] = event.count; });
   var out = { log: [], handoffs: [], missing: [], conflicts: [], ready: {}, current: 0 };
 
   var delays = {};
   usable.forEach(function (event) {
     if (event.kind === 'delay') delays[event.count] = event;
+    // 延誤屬於被復原的那次交棒，重新交棒不可沿用。
+    if (voided['#' + event.id] !== undefined) delete delays[voided['#' + event.id]];
     if (event.kind === 'ready') applyReady_(out.ready, event);
   });
   Object.keys(out.ready).forEach(function (count) {
@@ -182,6 +193,93 @@ function trackOutcome_(events, run, event) {
 /** 讀取全部事件；names 是 email → 暱稱的函式，不需要顯示名稱時可省略。 */
 function loadTrackEvents_(names) {
   return readRecords_('TrackEvents').map(function (record) { return toTrackEvent_(record, names); });
+}
+
+/**
+ * 目前應採用的全部事件：事件表，加上舊版後端記在 trackLog 而尚未匯入的打卡。
+ * imported 是還沒寫進事件表的部分，任何會更新投影的動作都必須先附加它；
+ * problem 是無法安全匯入時給使用者看的原因，此時 events 只有事件表的內容。
+ */
+function readTrackEvents_(settings, names) {
+  var events = loadTrackEvents_(names);
+  var plan = planTrackImport_(settings, events);
+  return {
+    events: events.concat(plan.events),
+    imported: plan.events,
+    problem: plan.mismatch ? '打卡紀錄需要先由隊長重新執行升級檢查，暫時不能打卡' : ''
+  };
+}
+
+/** 兩份時間是否逐筆相同。 */
+function sameLog_(a, b) {
+  return a.length === b.length && a.every(function (at, index) { return Date.parse(at) === Date.parse(b[index]); });
+}
+
+/**
+ * 比對 trackLog 與事件，算出要補進事件表的內容 → { events, notes, mismatch }，不寫入。
+ * 舊版後端只會在尾端增加或拿掉，所以尾端的差異可以完整重現成復原與交棒事件。
+ * mismatch 是對不起來的第幾筆（0 = 沒有）：中間不同、後面卻相同，只可能是手動改過，不猜哪邊正確。
+ */
+function planTrackImport_(settings, events) {
+  var out = { events: [], notes: [], mismatch: 0 };
+  var run = settings.trackRun;
+  var text = settings.trackLog || '[]';
+  if (settings.relayReady && text === (settings.trackSynced || '[]')) return out; // 舊版沒有動過
+  var log = parseTrackLog_(text).map(function (at) { return new Date(at).toISOString(); });
+  var projected = reduceTrack_(events, run).log;
+  if (sameLog_(log, projected)) return out;
+
+  var usable = usableEvents_(events, run);
+  var live = liveReports_(usable);
+  var add = function (id, values) {
+    var unique = id;
+    var taken = function (event) { return event.id === unique; };
+    for (var n = 2; events.concat(out.events).some(taken); n++) unique = id + '-' + n;
+    out.events.push(newTrackEvent_(Object.assign({ id: unique, run: run }, values)));
+  };
+  var addHandoff = function (count) {
+    add('import-' + count + '-' + log[count], { kind: 'handoff', count: count, at: log[count] });
+  };
+
+  // 事件表在上次一致之後又有變動，或 trackLog 被改壞：無法得知舊版拿掉了什麼，
+  // 只補事件表沒有的時間，和既有回報不同時會成為待隊長確認的衝突。
+  var parsed = null;
+  try { parsed = JSON.parse(text); } catch (err) { /* 視為改壞 */ }
+  var isIntact = Array.isArray(parsed) && parsed.length === log.length && (settings.trackLog !== '' || !settings.relayReady);
+  if (!isIntact || (settings.relayReady && !sameLog_(projected, parseTrackLog_(settings.trackSynced)))) {
+    log.forEach(function (at, count) {
+      var known = usable.some(function (event) {
+        return event.count === count && (event.kind === 'handoff' || event.kind === 'fix') && Date.parse(event.at) === Date.parse(at);
+      });
+      if (!known) addHandoff(count);
+    });
+    return out;
+  }
+
+  var same = 0;
+  while (same < log.length && same < projected.length && Date.parse(log[same]) === Date.parse(projected[same])) same++;
+  for (var i = same + 1; i < log.length && i < projected.length; i++) {
+    if (Date.parse(log[i]) === Date.parse(projected[i])) {
+      out.mismatch = same + 1;
+      return out;
+    }
+  }
+  for (var count = projected.length - 1; count >= same; count--) {
+    var reports = live[count];
+    var id = 'import-undo-' + count + '-' + projected[count];
+    if (reports.length === 1 && reports[0].kind === 'handoff') {
+      add(id, { kind: 'undo', count: count, at: new Date().toISOString(), refId: reports[0].id });
+    } else {
+      add(id, { kind: 'fix', count: count, at: null }); // 有多筆回報或更正過：舊版拿掉的是整個交接
+    }
+    live[count] = [];
+    out.notes.push('取消第 ' + (count + 1) + ' 筆打卡（舊網站上已復原）');
+  }
+  for (var next = same; next < log.length; next++) {
+    var exists = live[next].some(function (report) { return Date.parse(report.at) === Date.parse(log[next]); });
+    if (!exists) addHandoff(next);
+  }
+  return out;
 }
 
 function toTrackEvent_(record, names) {
@@ -265,11 +363,14 @@ function firstHandoff_(state) {
 /**
  * 讓 trackLog 與 racePlan 跟上事件：第 1 棒出發生效時凍結原計畫，出發被復原則清掉，
  * 下次出發再重新凍結。內容已一致時不寫入。必須在鎖內呼叫，並會更新傳入的 settings。
+ * 呼叫前必須先把 readTrackEvents_ 的 imported 寫進事件表，否則會蓋掉舊版後端的打卡。
  */
 function syncTrack_(settings, state) {
   var changes = {};
   var log = JSON.stringify(state.log);
   if (log !== (settings.trackLog || '[]')) changes.trackLog = settings.trackLog = log;
+  // 必須排在 trackLog 之後：中途失敗時寧可多比對一次，也不可把舊版的紀錄當成已匯入。
+  if (log !== (settings.trackSynced || '[]')) changes.trackSynced = settings.trackSynced = log;
   var start = firstHandoff_(state);
   if (start && !settings.racePlan) {
     settings.racePlan = buildRacePlan_(settings, start.eventId);
@@ -310,7 +411,7 @@ function actionGetTrack_(user) {
   var settings = readSettings_();
   var users = loadUsers_();
   var out = settings.relayReady
-    ? trackDto_(user, users, settings, reduceTrack_(loadTrackEvents_(nicknamesByEmail_(users)), settings.trackRun))
+    ? trackDto_(user, users, settings, reduceTrack_(readTrackEvents_(settings, nicknamesByEmail_(users)).events, settings.trackRun))
     : { log: parseTrackLog_(settings.trackLog), now: new Date().toISOString() };
   // 分享連結等同位置資訊，親友身分拿不到。
   if (ROLE_RANK[user.role] >= ROLE_RANK.member) {
@@ -323,6 +424,46 @@ function actionGetTrack_(user) {
     });
   }
   return out;
+}
+
+function notReady_(message) {
+  return new ApiError('NOT_READY', message);
+}
+
+/** 補登的時間必須在前後兩個有效交接之間，否則後面的交棒會全部失效。 */
+function checkManualRange_(context, count, time) {
+  var previous = null;
+  var next = null;
+  reduceTrack_(context.events, context.run).handoffs.forEach(function (handoff) {
+    if (handoff.count < count) previous = handoff;
+    if (handoff.count > count && !next) next = handoff;
+  });
+  if ((!previous || time >= Date.parse(previous.at)) && (!next || time <= Date.parse(next.at))) return;
+  var text = function (handoff) { return new Date(Date.parse(handoff.at) + 8 * 3600000).toISOString().slice(5, 19).replace('-', '/').replace('T', ' '); };
+  throw badRequest_('補登的時間必須' + (previous ? '不早於 ' + text(previous) : '') + (previous && next ? '、' : '') +
+    (next ? '不晚於 ' + text(next) : '') + '（台灣時間），才不會影響前後的交棒紀錄');
+}
+
+function handoffLabel_(count) {
+  if (count === 0) return '第 1 棒出發';
+  return count === LEG_COUNT ? '抵達終點' : '第 ' + count + ' 次交接';
+}
+
+/** 隊長更正的時間造成順序衝突時的說明；before 是更正前的狀態。更正本身仍然會存下來。 */
+function fixWarning_(before, fix) {
+  var time = Date.parse(fix.at);
+  var later = before.handoffs.filter(function (handoff) {
+    return handoff.count < fix.count && Date.parse(handoff.at) > time;
+  });
+  if (later.length) {
+    return '這個時間早於' + handoffLabel_(later[later.length - 1].count) + '，因此沒有採用，這次交接已標示為待確認';
+  }
+  var broken = before.handoffs.filter(function (handoff) {
+    return handoff.count > fix.count && Date.parse(handoff.at) < time;
+  });
+  return broken.length
+    ? '這個時間晚於' + handoffLabel_(broken[0].count) + '，後面的交接已標示為待確認'
+    : '更正後的時間順序不合，相關的交接已標示為待確認';
 }
 
 function badTrack_() {
@@ -400,6 +541,7 @@ function checkLegacyInput_(params) {
 function actionCheckIn_(caller, params) {
   var isLegacy = params.eventId === undefined && params.kind === undefined;
   var input = isLegacy ? checkLegacyInput_(params) : checkEventInput_(params);
+  input.receivedAt = Date.now(); // 在等鎖之前取，等待的時間才不會被當成時鐘偏差
 
   return withLock_(function () {
     var users = loadUsers_();
@@ -410,15 +552,21 @@ function actionCheckIn_(caller, params) {
     if (input.kind === 'fix' && user.role !== 'admin') throw forbidden_('只有隊長可以更正交棒時間');
 
     var names = nicknamesByEmail_(users);
-    var events = loadTrackEvents_(names);
+    var track = readTrackEvents_(settings, names);
+    if (track.problem) throw notReady_(track.problem);
+    var events = track.events;
     var context = { user: user, car: captainCar_(settings, users, user), events: events, run: settings.trackRun };
     var result = isLegacy ? legacyEvents_(context, input) : newEvents_(context, input);
 
     result.events.forEach(function (event) { event.by = names(event.byEmail); });
-    appendRecords_('TrackEvents', result.events.map(toTrackRecord_));
+    appendRecords_('TrackEvents', track.imported.concat(result.events).map(toTrackRecord_));
     var state = reduceTrack_(events.concat(result.events), settings.trackRun);
     syncTrack_(settings, state);
-    return Object.assign(trackDto_(user, users, settings, state), { outcome: result.outcome });
+    var out = Object.assign(trackDto_(user, users, settings, state), { outcome: result.outcome });
+    if (input.kind === 'fix' && result.outcome === 'conflict') {
+      out.warning = fixWarning_(reduceTrack_(events, settings.trackRun), result.events[0]);
+    }
+    return out;
   });
 }
 
@@ -445,15 +593,19 @@ function newEvents_(context, input) {
   if (!event.car || (user.role !== 'admin' && event.field !== 'arrived')) event.car = context.car;
   if (event.field === 'arrived' && !event.car) throw badRequest_('請指定是哪一台車');
   if (event.kind === 'undo' && event.run === context.run) checkUndo_(context, event);
+  if (event.manual && event.run === context.run) checkManualRange_(context, event.count, Date.parse(event.at));
 
   var outcome = trackOutcome_(context.events, context.run, event);
   return { events: [event], outcome: outcome };
 }
 
-/** 採用的時間：指定的時間優先，否則用裝置按下的時間；裝置時鐘明顯不準時以送出當刻校正。不晚於現在。 */
+/**
+ * 採用的時間：指定的時間優先，否則用裝置按下的時間。不晚於現在。
+ * 收到與送出相差超過 CLOCK_SKEW_MS 才認定裝置時鐘不準，以送出當刻校正。
+ */
 function eventTime_(input, now) {
   if (input.at !== null) return Math.min(input.at, now);
-  var skew = now - input.sentAt;
+  var skew = input.receivedAt - input.sentAt;
   var pressed = Date.parse(input.deviceAt);
   return Math.min(Math.abs(skew) > CLOCK_SKEW_MS ? pressed + skew : pressed, now);
 }
@@ -480,8 +632,11 @@ function checkUndo_(context, event) {
       throw badRequest_('已超過可以復原的時間，請聯絡隊長更正');
     }
   }
-  var next = liveReports_(usableEvents_(context.events, context.run))[event.count + 1];
-  if (next && next.length) throw badRequest_('下一棒已經交接，不能復原，請聯絡隊長更正');
+  var live = liveReports_(usableEvents_(context.events, context.run));
+  var isChosen = live[event.count].length > 0 && live[event.count][0].id === target.id;
+  var next = live[event.count + 1];
+  // 沒有被採用的回報不影響後面的棒次，隨時可以復原。
+  if (isChosen && next && next.length) throw badRequest_('下一棒已經交接，不能復原，請聯絡隊長更正');
 }
 
 /** 舊格式 → 事件。count 是呼叫端看到的打卡筆數，和目前不同表示別人剛按過，回 CONFLICT。 */
@@ -502,6 +657,11 @@ function legacyEvents_(context, input) {
     if (!log.length) throw badRequest_('目前沒有可以復原的打卡');
     var count = log.length - 1;
     var reports = liveReports_(usableEvents_(context.events, context.run))[count];
+    // 舊畫面看不到衝突與裁決，不能讓車長在不知情下作廢別人的紀錄。
+    if (context.user.role !== 'admin' && (reports.length !== 1 || reports[0].kind !== 'handoff' ||
+        reports[0].byEmail !== context.user.email)) {
+      throw forbidden_('只能復原自己回報的打卡；兩車都有回報或隊長已更正時，請聯絡隊長處理');
+    }
     var at = new Date(now).toISOString();
     // 只有一筆一般回報時復原它；有多筆或經隊長更正過時整個作廢，才會和舊版一樣少掉最後一筆。
     var event = reports.length === 1 && reports[0].kind === 'handoff'
@@ -514,6 +674,7 @@ function legacyEvents_(context, input) {
   var time = input.at === null ? now : input.at;
   if (time > now + 60000) throw badRequest_('打卡時間不可以是未來的時間');
   if (log.length && time < Date.parse(log[log.length - 1])) throw badRequest_('打卡時間不可以早於上一棒的出發時間');
+  checkManualRange_(context, log.length, time);
   var iso = new Date(time).toISOString();
   var handoff = make({
     kind: 'handoff', count: log.length, at: iso, deviceAt: iso,
@@ -525,7 +686,7 @@ function legacyEvents_(context, input) {
   return { events: [handoff], outcome: trackOutcome_(context.events, context.run, handoff) };
 }
 
-/** 換新場次（賽前演練後使用）。舊事件留在表內但不再計入。比賽時段內必須帶確認字串。 */
+/** 換新場次（賽前演練後使用）。舊事件留在表內但不再計入。已有交棒或在比賽時段內必須帶確認字串。 */
 function actionResetTrack_(caller, params) {
   return withLock_(function () {
     var users = loadUsers_();
@@ -535,16 +696,21 @@ function actionResetTrack_(caller, params) {
     var start = Date.parse(settings.startTime || '');
     var now = Date.now();
     var isRaceTime = now >= start - RESET_GUARD_BEFORE_MS && now <= start + RESET_GUARD_AFTER_MS;
-    if (isRaceTime && params.confirm !== RESET_CONFIRM) {
-      throw badRequest_('現在是比賽時段，清除全部打卡紀錄前請輸入「' + RESET_CONFIRM + '」確認');
+    var track = readTrackEvents_(settings);
+    if (track.problem) throw notReady_(track.problem);
+    var hasHandoff = track.events.some(function (event) {
+      return event.run === settings.trackRun && event.kind === 'handoff';
+    });
+    if ((hasHandoff || isRaceTime) && params.confirm !== RESET_CONFIRM) {
+      throw badRequest_((hasHandoff ? '已經有交棒紀錄' : '現在是比賽時段') + '，清除全部打卡紀錄前請輸入「' + RESET_CONFIRM + '」確認');
     }
     var log = newRelayLog_(user, 'resetTrack');
     var run = 'r-' + Utilities.getUuid();
     log.add('交棒紀錄', 'run', settings.trackRun, run);
     log.write();
-    // 場次最後才換：中途失敗時仍是舊場次，重做一次即可。
-    writeSettings_({ trackLog: '[]', racePlan: '' });
-    writeSettings_({ trackRun: run });
+    appendRecords_('TrackEvents', track.imported.map(toTrackRecord_)); // 舊版的打卡也留在舊場次備查
+    // 場次最後才換：中途失敗時仍是舊場次，重做一次即可。trackSynced 先寫，清空才不會被當成舊版的操作。
+    writeSettings_({ trackSynced: '[]', trackLog: '[]', racePlan: '', trackRun: run });
     settings.trackRun = run;
     settings.racePlan = null;
     return trackDto_(user, users, settings, reduceTrack_([], run));

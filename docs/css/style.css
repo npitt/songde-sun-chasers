@@ -384,3 +384,5 @@ body:has(.practice) { box-shadow: inset 0 0 0 4px #a81f2d; }
 #sw-update .btn { min-height: 44px; background: #ff9a4d; border-color: #ff9a4d; color: #1d0e02; }
 @media (max-width: 699px) { .practice { position: static; } .practice .btn { flex: 1 1 8rem; } }
 @media (min-width: 700px) { .track-facts { grid-template-columns: 1fr 1fr; } .car-point .track-facts { grid-template-columns: 1fr; } }
+/* 手機的編輯按鈕列要停在底部分頁列上方，才不會被蓋住 */
+@media (max-width: 699px) { .save-bar { bottom: calc(60px + env(safe-area-inset-bottom)); z-index: 10; padding-bottom: 0.6rem; } }

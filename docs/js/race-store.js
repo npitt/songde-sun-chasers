@@ -1,7 +1,7 @@
 // 比賽資料的唯一來源：載入棒次與進度、裝置快取、交棒事件的離線佇列與重送、輪詢、同步狀態。
 // 棒次頁與首頁各建立一個；畫面只負責顯示 store 的內容。
 import { api, errorText } from './api.js';
-import { isMock, getToken } from './session.js';
+import { isMock, getToken, tokenBelongsTo, verifyToken } from './session.js';
 import { toast } from './ui.js';
 import { LEGS, normalizeConfig, effectiveLegs, deriveSlots, outlook, project, planProjection, currentLeg, actualTimes } from './relay-calc.js';
 import { overlay, reduceTrack, outcomeOf } from './track-core.js';
@@ -10,6 +10,9 @@ import { readLegsCache, writeLegsCache, readTrackCache, writeTrackCache, clearLe
 
 const REFRESH_MS = 30000;
 const SEND_TIMEOUT_MS = 25000;
+const POLL_TIMEOUT_MS = 20000;
+const CLOCK_SKEW_MS = 120000; // 和後端相同：時鐘差超過這個值才校正
+const GOOD_SAMPLE_MS = 8000; // 往返比這更久的回應不拿來校正時鐘
 // 不知道有沒有成功、或之後可能會成功：留在佇列自動重送。其餘錯誤需要使用者處理。
 const RETRY = ['NETWORK', 'INTERNAL', 'NOT_READY', 'UNAUTHENTICATED'];
 const LOST_ACCESS = ['REVOKED', 'PENDING', 'FORBIDDEN'];
@@ -48,8 +51,14 @@ export function createRaceStore(me, { practice = false } = {}) {
   let lastSync = null;
   let problem = ''; // ''、'offline'、'expired'、'error'
   let problemText = '';
-  let skew = 0; // 後端時鐘減去這台裝置的時鐘；差超過 30 秒才校正
+  let skew = 0; // 後端時鐘減去這台裝置的時鐘；差超過 CLOCK_SKEW_MS 才校正
   let mutations = 0;
+  let confirmed = ''; // 這次開頁後確認過的後端版本：''、'v2'、'old'；快取不算
+  let lastNow = -Infinity; // 已採用的回應中最新的後端時間
+  let polling = null; // 進行中的進度查詢，同時只留一個
+  let legsAsked = 0;
+  let legsApplied = 0;
+  const outcomes = new Map(); // eventId → 後端回應的結果
   let flushing = false;
   let sendingId = '';
   let started = false;
@@ -76,14 +85,17 @@ export function createRaceStore(me, { practice = false } = {}) {
   // ---- 棒次表 ----
   async function loadLegs({ silent = false } = {}) {
     let raw;
+    const order = legsAsked += 1;
     try {
-      raw = await api('getLegs', {}, { silent });
+      raw = await api('getLegs', {}, { silent, timeout: data ? SEND_TIMEOUT_MS : 0 });
     } catch (error) {
       if (LOST_ACCESS.includes(error.code)) clearLegsCache();
       noteError(error);
       emit('sync');
       throw error;
     }
+    if (order < legsApplied) return data; // 比較晚問的已經先回來了
+    legsApplied = order;
     if (cache) writeLegsCache(me.email, raw);
     data = normalizeLegs(raw);
     fresh = true;
@@ -93,28 +105,44 @@ export function createRaceStore(me, { practice = false } = {}) {
   }
 
   // ---- 進度 ----
-  function applyTrack(next) {
-    if (next.now) {
-      const offset = Date.parse(next.now) - Date.now(); // 含幾秒的網路延遲，所以小差距不校正
-      skew = Math.abs(offset) > 30000 ? offset : 0;
+  /** sample：{ sent, received } 裝置時間，用來估算時鐘差。回傳是否採用。 */
+  function applyTrack(next, sample = null) {
+    const serverNow = Date.parse(next.now ?? '');
+    if (serverNow < lastNow) return false; // 訊號差時晚到的舊回應，不可蓋掉新的
+    if (!Number.isNaN(serverNow)) {
+      lastNow = serverNow;
+      if (sample && sample.received - sample.sent < GOOD_SAMPLE_MS) {
+        const offset = serverNow - (sample.sent + sample.received) / 2;
+        skew = Math.abs(offset) > CLOCK_SKEW_MS ? offset : 0;
+      }
     }
-    server = { ...server, ...next };
+    const before = server;
+    // 整份取代：退版後的舊格式回應不可混到先前的 v2 狀態。位置分享連結不在每種回應裡，另外留著
+    server = { links: before?.links, myLink: before?.myLink, ...next };
+    confirmed = server.v === 2 ? 'v2' : 'old';
     trackError = null;
     noteOk();
     if (cache) writeTrackCache(me.email, server, lastSync);
     emit('track');
-    // 別人改了棒次表才重抓，平常只輪詢進度
-    if (server.v === 2 && data && next.legsVersion !== undefined && next.legsVersion !== data.version) {
+    // 別人改了棒次表、或後端換了版本才重抓，平常只輪詢進度
+    if (data && ((confirmed === 'v2') !== data.v2 ? before && before.v !== server.v
+      : confirmed === 'v2' && next.legsVersion !== undefined && next.legsVersion !== data.version)) {
       loadLegs({ silent: true }).catch(() => {});
     }
+    return true;
   }
-  async function loadTrack({ silent = true } = {}) {
-    if (practice) return;
+  function loadTrack({ silent = true } = {}) {
+    if (practice) return Promise.resolve();
+    polling ??= pollTrack(silent).finally(() => { polling = null; });
+    return polling;
+  }
+  async function pollTrack(silent) {
     const before = mutations;
+    const sent = Date.now();
     try {
-      const next = await api('getTrack', {}, { silent });
+      const next = await api('getTrack', {}, { silent, timeout: POLL_TIMEOUT_MS });
       // 查詢途中剛好送出了打卡：這份回應可能是舊的，不要蓋掉新的
-      if (before === mutations) applyTrack(next);
+      if (before === mutations) applyTrack(next, { sent, received: Date.now() });
     } catch (error) {
       if (LOST_ACCESS.includes(error.code)) clearLegsCache();
       if (!server) trackError = error;
@@ -172,6 +200,8 @@ export function createRaceStore(me, { practice = false } = {}) {
   // ---- 事件送出 ----
   /** 記錄一筆事件：先存進裝置並更新畫面，再於背景送出。回傳 eventId。 */
   function send(kind, count, fields = {}) {
+    // 這些事件只有新後端看得懂；畫面剛好過期時不記錄
+    if (!practice && server?.v !== 2) { toast('後端版本不符，這個動作沒有記錄。', 'error'); return ''; }
     const event = { eventId: newId(), run: track().run, kind, count, deviceAt: iso(practice ? now() : Date.now()), ...fields };
     if (practice) {
       const next = { ...toEvent({ event }), run: 'practice', by: fields.by || me.nickname || '我' };
@@ -179,6 +209,7 @@ export function createRaceStore(me, { practice = false } = {}) {
       practiceEvents = [...practiceEvents, next];
       const first = track().handoffs.find((x) => x.count === 0);
       practicePlan = first ? practicePlan || freeze(first.eventId) : null;
+      outcomes.set(event.eventId, outcome);
       announce(outcome, event);
       emit('track');
       return event.eventId;
@@ -194,7 +225,7 @@ export function createRaceStore(me, { practice = false } = {}) {
       demoItems = [...demoItems, { event }];
       emit('track');
       api('checkIn', { ...event, sentAt: iso(Date.now()) })
-        .then((result) => { mutations += 1; done(); applyTrack(result); announce(result.outcome, event); })
+        .then((result) => { mutations += 1; done(); outcomes.set(event.eventId, result.outcome); applyTrack(result); announce(result.outcome, event, result.warning); })
         .catch((error) => { done(); toast(errorText(error), 'error'); emit('track'); });
       return event.eventId;
     }
@@ -204,38 +235,65 @@ export function createRaceStore(me, { practice = false } = {}) {
     return event.eventId;
   }
 
-  function announce(outcome, event) {
+  /** 後端的 warning（隊長裁決造成順序不合時）說得比較清楚，有就優先顯示。 */
+  function announce(outcome, event, warning = '') {
+    if (warning) { toast(warning, 'error'); return; }
     const name = event.count === 0 ? '第 1 棒出發' : event.count === LEGS ? '抵達終點' : `第 ${event.count} 棒交接`;
     if (outcome === 'duplicate') toast(`另一車已經回報「${name}」，以先收到的時間為準。`);
     else if (outcome === 'conflict') toast(`「${name}」的時間和其他紀錄不一致，已標示衝突，等隊長確認。`, 'error');
     else if (outcome === 'stale') toast(`「${name}」屬於已清除的預演場次，沒有計入目前進度。`);
   }
 
+  /** 送出前的檢查：後端確定是新版，而且目前登入的就是記錄這些事件的人。 */
+  async function readyToSend() {
+    if (!getToken()) { problem = 'expired'; return false; }
+    if (tokenBelongsTo(me.email) === null) {
+      const token = getToken();
+      try {
+        verifyToken(token, (await api('me', {}, { silent: true, timeout: POLL_TIMEOUT_MS })).email);
+      } catch (error) { noteError(error); return false; }
+    }
+    if (tokenBelongsTo(me.email) !== true) return false;
+    if (confirmed !== 'v2') await loadTrack();
+    return confirmed === 'v2';
+  }
+  const nextPending = () => mine().find((i) => i.state !== 'blocked');
+
   async function flush() {
-    if (flushing || practice || isMock || !mine().some((i) => i.state !== 'blocked')) return;
-    if (!getToken()) { problem = 'expired'; emit('sync'); return; }
+    if (flushing || practice || isMock || !nextPending()) return;
     flushing = true;
     emit('sync');
     try {
-      for (;;) {
-        const item = mine().find((i) => i.state !== 'blocked');
-        if (!item) break;
+      while (nextPending() && await readyToSend()) {
+        const item = nextPending();
+        // 等待檢查時可能換了帳號或項目已處理，送出前一刻再確認一次
+        if (!item || tokenBelongsTo(me.email) !== true) break;
         const { event } = item;
         sendingId = event.eventId;
+        const sent = Date.now();
         let result;
         try {
-          result = await api('checkIn', { ...event, sentAt: iso(Date.now()) }, { silent: true, timeout: SEND_TIMEOUT_MS });
+          // undo 給非布林值：舊後端一定會拒絕，剛好在這一刻退版也不會被當成一次交棒。新後端不看這個欄位
+          result = await api('checkIn', { ...event, undo: 'v2', sentAt: iso(sent) }, { silent: true, timeout: SEND_TIMEOUT_MS });
         } catch (error) {
-          noteError(error);
-          if (RETRY.includes(error.code)) break;
+          if (RETRY.includes(error.code)) { noteError(error); break; }
+          if (error.code === 'BAD_REQUEST') {
+            // 先分清楚是內容有問題，還是後端已經退回舊版；舊版就原封保留
+            confirmed = '';
+            if (polling) await polling;
+            await loadTrack();
+            if (confirmed !== 'v2') break;
+          }
           save({ ...item, state: 'blocked', error: errorText(error) });
-          toast(`有一筆紀錄沒有送出：${errorText(error)}`, 'error');
+          toast(`這筆紀錄被拒絕：${errorText(error)}`, 'error');
+          emit('track');
           continue;
         }
         mutations += 1;
         discard(event.eventId);
-        applyTrack(result);
-        announce(result.outcome, event);
+        outcomes.set(event.eventId, result.outcome);
+        applyTrack(result, { sent, received: Date.now() });
+        announce(result.outcome, event, result.warning);
       }
     } finally {
       sendingId = '';
@@ -307,7 +365,7 @@ export function createRaceStore(me, { practice = false } = {}) {
     get sync() {
       const items = mine();
       return {
-        problem, problemText, lastSync, sending: flushing,
+        problem, problemText, lastSync, sending: flushing, mismatch: confirmed === 'old' && items.length > 0,
         pending: items.filter((i) => i.state !== 'blocked').length,
         blocked: items.filter((i) => i.state === 'blocked'),
         memoryOnly: inMemoryOnly(),
@@ -320,6 +378,7 @@ export function createRaceStore(me, { practice = false } = {}) {
       flush();
     },
     drop(eventId) { discard(eventId); emit('track'); },
+    outcomeFor: (eventId) => outcomes.get(eventId) || '',
     now, track, view, scenario, send, flush, legacyCheckIn, loadLegs, loadTrack, refresh, restore, start, applyTrack,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** 預演用的假時間。 */

@@ -8,7 +8,51 @@
 var RELAY_BACKUPS = { Legs: '備份_Legs_v1', Settings: '備份_Settings_v1' };
 var RELAY_SHEETS = ['Slots', 'TrackEvents', 'RelayLog'];
 
+/** 每個檔案各列幾個這一版一定要有的函式；漏貼檔案或貼到舊版時可以指出是哪一個。 */
+function checkFilesComplete_() {
+  var required = [
+    ['Auth.gs', 'verifyIdToken_', function () { return verifyIdToken_; }],
+    ['Auth.gs', 'loadUsers_', function () { return loadUsers_; }],
+    ['Code.gs', 'doPost', function () { return doPost; }],
+    ['Code.gs', 'getActions_', function () { return getActions_; }],
+    ['Config.gs', 'RELAY_CONFIG_RANGES', function () { return RELAY_CONFIG_RANGES; }],
+    ['Drive.gs', 'getDriveFile_', function () { return getDriveFile_; }],
+    ['Legs.gs', 'effectiveLeg_', function () { return effectiveLeg_; }],
+    ['Legs.gs', 'actionSetPace_', function () { return actionSetPace_; }],
+    ['Legs.gs', 'actionApplyCalibration_', function () { return actionApplyCalibration_; }],
+    ['Media.gs', 'actionListMedia_', function () { return actionListMedia_; }],
+    ['RelayLog.gs', 'newRelayLog_', function () { return newRelayLog_; }],
+    ['RelayLog.gs', 'actionListRelayLog_', function () { return actionListRelayLog_; }],
+    ['Setup.gs', 'checkHeadersPresent_', function () { return checkHeadersPresent_; }],
+    ['Store.gs', 'writeCells_', function () { return writeCells_; }],
+    ['Store.gs', 'parseJsonObject_', function () { return parseJsonObject_; }],
+    ['Track.gs', 'reduceTrack_', function () { return reduceTrack_; }],
+    ['Track.gs', 'planTrackImport_', function () { return planTrackImport_; }],
+    ['Uploads.gs', 'actionInitUpload_', function () { return actionInitUpload_; }],
+    ['Users.gs', 'renameRunner_', function () { return renameRunner_; }],
+    ['Validate.gs', 'isMapUrl_', function () { return isMapUrl_; }]
+  ];
+  var missing = required.filter(function (item) {
+    try { return !item[2](); } catch (err) { return true; }
+  }).map(function (item) { return item[0] + '（' + item[1] + '）'; });
+
+  if (!missing.length) {
+    try {
+      var actions = getActions_();
+      ['setPace', 'applyCalibration', 'listRelayLog'].concat(Object.keys(actions)).forEach(function (name) {
+        if (!actions[name] || typeof actions[name].handler !== 'function') missing.push('Code.gs（操作 ' + name + '）');
+      });
+    } catch (err) { // 對照表引用了不存在的處理函式
+      missing.push('Code.gs 對照表用到的函式（' + err.message + '）');
+    }
+  }
+  if (missing.length) {
+    throw new Error('程式檔案不完整，沒有做任何變更。請把所有 .gs 檔重新貼上並儲存後再執行。缺少或不是最新版：' + missing.join('、'));
+  }
+}
+
 function previewRelayV2() {
+  checkFilesComplete_();
   resetStore_();
   return withLock_(function () {
     var lines = planRelayV2_(openDatabase_()).lines;
@@ -19,6 +63,7 @@ function previewRelayV2() {
 }
 
 function upgradeRelayV2() {
+  checkFilesComplete_();
   resetStore_();
   return withLock_(function () {
     var spreadsheet = openDatabase_();
@@ -77,10 +122,31 @@ function planRelayV2_(spreadsheet) {
   }
   if (Object.keys(seen).length < LEG_COUNT) plan.lines.push('補上 Legs 表缺少的 ' + (LEG_COUNT - Object.keys(seen).length) + ' 棒空白列');
 
+  checkCells_(plan);
   planSlots_(spreadsheet, plan);
   planEvents_(spreadsheet, plan);
   if (!plan.isMarked) plan.lines.push('寫入升級完成標記 relaySchema=' + RELAY_SCHEMA);
   return plan;
+}
+
+/**
+ * 找出讀不懂的距離、配速、車別（例如「約 8 km」）。它們會被當成空白，下次存檔就會清掉原文，
+ * 所以升級前必須先修正；已升級過的只提醒，不擋住補匯入打卡。
+ */
+function checkCells_(plan) {
+  var labels = { distanceKm: '距離', paceMinPerKm: '配速', car: '車別', ascentM: '上坡', descentM: '下坡' };
+  var problems = [];
+  readRecords_('Legs').forEach(function (record) {
+    Object.keys(labels).forEach(function (field) {
+      var text = cellText_(record[field]);
+      var isReadable = field === 'car' ? CARS.indexOf(text) !== -1 : text.trim() === '' || cellNumber_(text) !== null;
+      if (!isReadable) problems.push('第 ' + cellText_(record.leg) + ' 棒的' + labels[field] + '「' + text + '」');
+    });
+  });
+  if (!problems.length) return;
+  var message = 'Legs 表有看不懂的內容，會被當成空白：' + problems.join('、') + '。距離與配速只能填數字（配速 6 分 30 秒填 6.5），車別只能填 A 或 B；說明文字請移到備註。';
+  if (!plan.isMarked) throw new Error(message + '請先修正再執行，目前沒有做任何變更。');
+  plan.lines.push('【提醒】' + message);
 }
 
 /** 檢查標題列是完整或較舊（右側少幾欄）的格式，回傳目前有幾欄；空白表回傳 0。 */
@@ -117,6 +183,25 @@ function planSlots_(spreadsheet, plan) {
       ? '（三棒跑者不一致：' + names.map(function (name) { return name || '空白'; }).join('、') + '，請隊長之後指定）' : '';
     plan.lines.push('建立棒位 ' + key + '：跑者 ' + (slot.runner || '未定') + '、' + slot.car + ' 車、配速 ' + slot.paceMinPerKm + undecided);
   });
+  if (!plan.isMarked) remindBlankLegs_(legs, plan);
+}
+
+/** 原本空白的棒次升級後會顯示棒位值；儲存格本身不會改，但要讓隊長先知道。 */
+function remindBlankLegs_(legs, plan) {
+  var slots = plan.slots.slice();
+  if (slots.length < SLOT_KEYS.length) { // 上次中斷前已建立部分棒位
+    var saved = loadSlots_();
+    slots = SLOT_KEYS.map(function (key, index) {
+      return plan.slots.filter(function (slot) { return slot.slot === key; })[0] || saved[index];
+    });
+  }
+  legs.forEach(function (leg) {
+    var slot = slots[SLOT_KEYS.indexOf(slotKeyOf_(leg.leg))];
+    var shown = [['runner', '跑者 ', ''], ['car', '', ' 車'], ['paceMinPerKm', '配速 ', '']].filter(function (item) {
+      return isBlank_(leg[item[0]]) && !isBlank_(slot[item[0]]);
+    }).map(function (item) { return item[1] + slot[item[0]] + item[2]; });
+    if (shown.length) plan.lines.push('【提醒】第 ' + leg.leg + ' 棒原為空白，升級後將顯示為棒位值：' + shown.join('、'));
+  });
 }
 
 /** 非空值中至少兩個相同者；沒有則為 null。 */
@@ -126,43 +211,20 @@ function majority_(legs, field) {
   return found.length ? found[0] : null;
 }
 
-/**
- * 把舊版 trackLog 補進 TrackEvents。舊部署只會在尾端增加或拿掉，因此只處理尾端差異；
- * 已經有網站寫入的事件又對不起來時停下，不猜哪一邊正確。
- */
+/** 把舊版 trackLog 有、事件表沒有的打卡補進 TrackEvents；規則見 Track.gs 的 planTrackImport_。 */
 function planEvents_(spreadsheet, plan) {
   var settings = readSettings_();
-  var run = settings.trackRun;
-  var log = parseTrackLog_(settings.trackLog).map(function (at) { return new Date(at).toISOString(); });
-  var events = spreadsheet.getSheetByName('TrackEvents') ? loadTrackEvents_() : [];
-  var projected = reduceTrack_(events, run).log;
-  var same = 0;
-  while (same < log.length && same < projected.length && Date.parse(log[same]) === Date.parse(projected[same])) same++;
-  if (same === log.length && same === projected.length) return;
-
-  if (projected.length > same) {
-    var onlyImported = events.every(function (event) { return event.run !== run || /^import-/.test(event.id); });
-    if (!onlyImported || (plan.isMarked && same < log.length)) {
-      throw new Error('Settings 的 trackLog 與 TrackEvents 從第 ' + (same + 1) + ' 筆起不一致，沒有做任何變更。' +
-        '網站以 TrackEvents 為準，請隊長在網站上更正那一筆。');
-    }
+  var result = planTrackImport_(settings, spreadsheet.getSheetByName('TrackEvents') ? loadTrackEvents_() : []);
+  if (result.mismatch) {
+    throw new Error('Settings 的 trackLog 與 TrackEvents 的第 ' + result.mismatch + ' 筆不一致，後面卻又相同，可能是手動改過，沒有做任何變更。' +
+      '請把 trackLog 那一格改回與 trackSynced 相同的內容再執行一次；要更正時間請由隊長在網站上操作。');
   }
-  var add = function (values) {
-    if (events.concat(plan.events).some(function (event) { return event.id === values.id; })) {
-      throw new Error('打卡紀錄 ' + values.id + ' 重複，沒有做任何變更，請檢查 TrackEvents。');
-    }
-    plan.events.push(newTrackEvent_(Object.assign({ run: run }, values)));
-  };
-  var live = liveReports_(usableEvents_(events, run));
-  for (var count = projected.length - 1; count >= same; count--) {
-    var refId = live[count][0].id;
-    add({ id: 'import-undo-' + refId.slice('import-'.length), kind: 'undo', count: count, at: new Date().toISOString(), refId: refId });
-    plan.lines.push('取消已匯入的第 ' + (count + 1) + ' 筆打卡（舊網站上已復原）');
-  }
-  for (var next = same; next < log.length; next++) {
-    add({ id: 'import-' + next + '-' + log[next], kind: 'handoff', count: next, at: log[next] });
-  }
-  if (log.length > same) plan.lines.push('匯入 ' + (log.length - same) + ' 筆交棒打卡');
+  plan.events = result.events;
+  plan.lines = plan.lines.concat(result.notes);
+  var added = result.events.filter(function (event) { return event.kind === 'handoff'; }).length;
+  if (added) plan.lines.push('匯入 ' + added + ' 筆交棒打卡');
+  plan.trackLog = settings.trackLog || '[]';
+  plan.needsSync = plan.trackLog !== (settings.trackSynced || '[]');
 }
 
 /**
@@ -188,6 +250,7 @@ function migrateRelayV2_(spreadsheet, isNew) {
   Object.keys(before).forEach(function (leg) {
     if (after[leg] !== before[leg]) throw new Error('第 ' + leg + ' 棒的內容在升級後不同，已停止；請用備份分頁核對。');
   });
+  if (plan.needsSync) writeSettings_({ trackSynced: plan.trackLog }); // 這份 trackLog 已全部反映在事件表
   if (!plan.isMarked) writeSettings_({ relaySchema: RELAY_SCHEMA });
   return plan.lines;
 }

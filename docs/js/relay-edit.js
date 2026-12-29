@@ -9,7 +9,7 @@ import {
 } from './relay-calc.js';
 import { checkText, isWarning } from './relay-plan.js';
 import { diffSeed, toPatch } from './relay-seed.js';
-import { clean, handoffName, relayName } from './track.js';
+import { clean, confirmFix, handoffName, relayName } from './track.js';
 
 const CAR_OPTIONS = [['', '未定'], ['A', 'A 車'], ['B', 'B 車']];
 const LIMITS = { distanceMax: 300, climbMax: 5000, text: 200, coordinate: 60, url: 500 };
@@ -30,7 +30,7 @@ const routeOpen = (store) => !isStarted(store, 1) || (toMs(store.data.routeUnloc
  * 編輯畫面。onDirty(bool)：有沒有未儲存的修改；onClose()：結束編輯；onReload()：放棄修改並重新載入。
  */
 export function renderEditor(store, { onDirty, onClose, onReload }) {
-  const { data } = store;
+  const { data, me } = store;
   const { perms } = data;
   const admin = perms.admin;
   let { version } = data; // 開始編輯時看到的版本；解鎖路段後會更新
@@ -76,7 +76,8 @@ export function renderEditor(store, { onDirty, onClose, onReload }) {
       inputs.runner = select({}, [['', slot.runner ? `依棒位（${slot.runner}）` : '未定'], ...runnerOptions(leg.runner)], leg.runner);
       inputs.car = select({}, [['', slot.car ? `依棒位（${slot.car} 車）` : '未定'], ...CAR_OPTIONS.slice(1)], leg.car);
     }
-    if (admin || perms.slots.includes(slotOf(n))) inputs.paceMinPerKm = text(formatPace(leg.paceMinPerKm), 5, { placeholder: '6:30' });
+    // 以這一棒實際由誰跑為準：換人後由替補的人改，原定跑者不能改
+    if (admin || (me.nickname && leg.runner === me.nickname)) inputs.paceMinPerKm = text(formatPace(leg.paceMinPerKm), 5, { placeholder: '6:30' });
     inputs.note = text(leg.note, LIMITS.text);
     if (admin) {
       inputs.ascentM = text(leg.ascentM, 5, { inputmode: 'numeric' });
@@ -284,12 +285,13 @@ export function renderEditor(store, { onDirty, onClose, onReload }) {
   check();
   return h('div', { class: 'editor' },
     h('h2', { tabindex: -1 }, '編輯棒次表'),
-    admin ? null : h('p', { class: 'muted' }, `你可以改區段、備註、車輛說明${slotRows.length ? '，以及自己棒位的配速' : ''}；其他欄位由隊長修改。`),
+    admin ? null : h('p', { class: 'muted' }, `你可以改區段、備註、車輛說明${rows.some((r) => r.inputs.paceMinPerKm) ? '，以及自己要跑的棒次的配速' : ''}；其他欄位由隊長修改。`),
     lockBox,
     startInput ? field('出發時間（台灣時間）', startInput) : null,
     h('div', { class: 'field-grid' }, field('A 車（駕駛與乘客）', carInputs.A), field('B 車（駕駛與乘客）', carInputs.B)),
     warning,
     slotRows.length ? h('h3', {}, admin ? '棒位（指派一次帶出三棒）' : '我的棒位') : null,
+    slotRows.length && !admin ? h('p', { class: 'muted' }, '改這裡會套用到你的三棒；隊長個別指定的棒次不受影響。') : null,
     slotRows.length && isStarted(store, 1) ? h('p', { class: 'muted' }, '改棒位只會影響還沒開始的棒次；已開始的棒次請在下面單獨更正。') : null,
     slotRows.map((r) => r.el),
     h('h3', {}, '各棒'),
@@ -478,6 +480,7 @@ export function renderSettings(store, { onDirty }) {
         type: 'button', class: 'btn btn-ghost', onclick: () => {
           const at = fromLocalInput(fixAt.value);
           if (!at) { toast('請先選擇時間。', 'error'); return; }
+          if (!confirmFix(store, Number(which.value), at)) return;
           store.send('fix', Number(which.value), { at: new Date(at).toISOString() });
           toast('已更正交接時間，原紀錄保留在試算表。', 'success');
         },
@@ -521,9 +524,8 @@ export function renderSettings(store, { onDirty }) {
       type: 'button', class: 'btn btn-ghost', onclick: async () => {
         const last = store.track().handoffs.at(-1);
         if (!last) { toast('請先按一次交棒。', 'error'); return; }
-        const at = new Date(Date.parse(last.at) - 180000).toISOString();
-        const now = new Date().toISOString();
-        await mockAs('captainb', 'checkIn', { eventId: `demo-${Date.now()}`, run: store.track().run, kind: 'handoff', count: last.count, at, deviceAt: now, sentAt: now });
+        const deviceAt = new Date(Date.parse(last.at) - 180000).toISOString();
+        await mockAs('captainb', 'checkIn', { eventId: `demo-${Date.now()}`, run: store.track().run, kind: 'handoff', count: last.count, deviceAt, sentAt: new Date().toISOString() });
         await store.loadTrack();
       },
     }, '示範：另一車回報早 3 分鐘')) : null;

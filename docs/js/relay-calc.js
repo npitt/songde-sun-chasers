@@ -426,8 +426,12 @@ export const round1 = (n) => (n === null ? null : Math.round(n * 10) / 10);
 export const round2 = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
 // ---- 連結與座標（組成網址前一律先過這裡）----
-const MAP_URL = /^https:\/\/(maps\.app\.goo\.gl\/[A-Za-z0-9_-]+|www\.google\.com\/maps|maps\.google\.com)([/?][A-Za-z0-9\-._~:/?@!$&()*+,;=%]*)?$/;
-export const isMapUrl = (url) => typeof url === 'string' && url.length <= 500 && MAP_URL.test(url);
+// 與後端 Validate.gs 的 isMapUrl_ 是同一套規則：只收 Google 地圖路徑，不收可轉到別處的網址。
+const MAP_URL = /^https:\/\/(maps\.app\.goo\.gl\/[A-Za-z0-9_-]+\/?|(www|maps)\.google\.com\/maps(\/[A-Za-z0-9\-._~:\/@!$&()*+,;=%]*)?|maps\.google\.com\/?)(\?[A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
+const MAP_URL_FORBIDDEN = /\.\.|%(2e|2f|5c)/i; // 「..」與編碼過的 . / \ 會被瀏覽器正規化成別的路徑
+const MAP_URL_REDIRECT = /\/url(\/|$)/i; // Google 的轉址頁
+export const isMapUrl = (url) => typeof url === 'string' && url.length <= 500 && MAP_URL.test(url)
+  && !MAP_URL_FORBIDDEN.test(url) && !MAP_URL_REDIRECT.test(url.split('?')[0]);
 
 /** 解析「22°45'49.2"N 121°02'22.1"E」或「22.76, 121.03」；失敗回傳 null。 */
 export function parseCoord(text) {

@@ -116,7 +116,8 @@ export function renderPlan(store) {
             }
             await store.loadLegs({ silent: true }).catch(() => {});
           }),
-        }, '更新配速')));
+        }, '更新配速')),
+      h('p', { class: 'muted' }, '會套用到這個棒位還沒開始的棒次；隊長個別指定的棒次不受影響。'));
   }
   const cards = data.slots.map((slot) => {
     const s = slotSummary(slot.slot, legs, view);

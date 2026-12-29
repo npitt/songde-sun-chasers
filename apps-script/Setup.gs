@@ -1,20 +1,24 @@
 /**
- * 初始化：由擁有者在 Apps Script 編輯器手動執行，可重複執行。
+ * 初始化全新的資料庫：由擁有者在 Apps Script 編輯器手動執行，可重複執行。
+ * 已經有資料的線上資料庫一律改用 upgradeRelayV2()，不要用這個函式升級。
  * 只補上缺少的東西，不會覆蓋既有資料或重建已存在的試算表與資料夾。
  */
 function setup() {
+  checkFilesComplete_();
   resetStore_();
   withLock_(function () {
     var props = PropertiesService.getScriptProperties();
     var spreadsheet = ensureSpreadsheet_(props);
     openedSpreadsheet_ = spreadsheet;
+    checkHeadersPresent_(spreadsheet);
     // 既有的資料庫必須先由升級流程備份與檢查，才能替 Legs 加欄位；全新的則先建好標題。
     var isNew = !spreadsheet.getSheetByName('Legs') || headerColumns_(getSheet_('Legs'), 'Legs') === 0;
     Object.keys(SHEET_HEADERS).forEach(function (name) {
       if (isNew || (name !== 'Legs' && RELAY_SHEETS.indexOf(name) === -1)) ensureSheet_(spreadsheet, name);
     });
-    ensureSettings_();
+    // 先備份再補設定的預設值。
     migrateRelayV2_(spreadsheet, isNew).forEach(function (line) { Logger.log(line); });
+    ensureSettings_();
     Logger.log('試算表：' + spreadsheet.getUrl());
     Logger.log('媒體資料夾：https://drive.google.com/drive/folders/' + ensureMediaFolder_(props));
   });
@@ -58,6 +62,16 @@ function ensureMediaFolder_(props) {
   id = createDriveFolder_('松德追日小隊 相簿');
   props.setProperty(PROP_MEDIA_FOLDER_ID, id);
   return id;
+}
+
+/** 標題列空白但底下有資料：可能是誤刪標題，不可當成新表處理。 */
+function checkHeadersPresent_(spreadsheet) {
+  Object.keys(SHEET_HEADERS).forEach(function (name) {
+    var sheet = spreadsheet.getSheetByName(name);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    var header = sheet.getDataRange().getValues()[0].map(cellText_).join('');
+    if (header === '') throw new Error('工作表「' + name + '」的標題列是空白的，但底下還有資料，沒有做任何變更。請還原標題列為：' + SHEET_HEADERS[name].join(', '));
+  });
 }
 
 function ensureSheet_(spreadsheet, name) {

@@ -128,6 +128,8 @@ function readSettings_() {
     // 進度打卡與位置分享連結的原始 JSON 文字，由 Track.gs 解析。
     trackLog: cellText_(raw.trackLog),
     shareLinks: cellText_(raw.shareLinks),
+    // trackLog 上次與事件表一致時的內容；和 trackLog 不同代表舊版後端之後又改過。
+    trackSynced: cellText_(raw.trackSynced),
     // 棒次表 v2。relaySchema 由升級函式最後寫入；沒有它就視為尚未升級。
     relayReady: cellNumber_(raw.relaySchema) === RELAY_SCHEMA,
     relayConfig: parseRelayConfig_(cellText_(raw.relayConfig)),

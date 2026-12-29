@@ -77,6 +77,24 @@ export const clean = (list) => list.flat(Infinity).filter(Boolean);
 /** 有正負的緩衝：「還有 2 小時 5 分」或「不足 12 分」。 */
 export const bufferText = (ms) => (ms === null ? '—' : ms < 0 ? `不足 ${span(ms)}` : `還有 ${span(ms)}`);
 
+/** count 這次交接前後的有效交接時間；沒有則為 null。 */
+function neighbors(store, count) {
+  const { handoffs } = store.track();
+  const before = handoffs.filter((x) => x.count < count).at(-1);
+  const after = handoffs.find((x) => x.count > count);
+  return { low: before ? Date.parse(before.at) : null, high: after ? Date.parse(after.at) : null };
+}
+/** 隊長裁決或更正前的檢查：後端不擋順序不合的時間，所以先說明後果並再次確認。 */
+export function confirmFix(store, count, at) {
+  if (at === null) return true;
+  const { low, high } = neighbors(store, count);
+  const time = Date.parse(at);
+  const show = (ms) => dateClock(ms, { seconds: true });
+  if (low !== null && time < low) return confirm(`${show(time)} 早於前一次交接（${show(low)}），「${handoffName(count)}」會因為順序不合而不被採用。確定要用這個時間？`);
+  if (high !== null && time > high) return confirm(`${show(time)} 晚於後一次交接（${show(high)}），後面的交接會因為順序不合而失效。確定要用這個時間？`);
+  return true;
+}
+
 /** 某人還沒開始的下一棒與最晚待命時間；沒有則為 null。 */
 export function nextTurn(view, legs, nickname, startTime) {
   const leg = nickname ? legs.find((l) => l.leg > view.main.current && l.runner === nickname) : null;
@@ -128,9 +146,11 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
     let text = last ? `已同步 ${last}` : '連線中…';
     if (store.practice) { level = 'warn'; text = '預演中，不會寫入正式紀錄'; }
     else if (s.problem === 'expired') { level = 'warn'; text = `登入已過期${s.pending ? `・${s.pending} 筆未送出` : ''}${last ? `・最後更新 ${last}` : ''}`; }
+    else if (s.mismatch) { level = 'warn'; text = `後端版本不符，${s.pending + s.blocked.length} 筆紀錄暫存在這台裝置`; }
     else if (s.problem === 'offline') { level = 'warn'; text = `離線${waiting}${last ? `・最後更新 ${last}` : ''}`; }
     else if (s.problem) { level = 'warn'; text = `${s.problemText}${waiting}${last ? `・最後更新 ${last}` : ''}`; }
     else if (s.pending) text = `傳送中${waiting}`;
+    else if (s.blocked.length) { level = 'warn'; text = `有 ${s.blocked.length} 筆紀錄被拒絕，請看下方${last ? `・最後更新 ${last}` : ''}`; }
     const legacy = !store.practice && !!store.data && !store.v2;
     paint(sync, [level, text, legacy, s.memoryOnly], () => [
       h('span', { class: `sync-dot sync-${level}`, 'aria-hidden': 'true' }), h('span', {}, text),
@@ -169,7 +189,11 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   function handoff(count) {
     const view = store.view();
     const { now } = view;
-    if (view.track.current !== count) { draw(); return; } // 畫面剛好被別人的回報更新
+    if (view.track.current !== count) { // 畫面剛好被別人的回報更新
+      draw();
+      toast('進度剛剛更新了，請確認後再按一次。', 'error');
+      return;
+    }
     if (count === 0) {
       const planned = toMs(store.data.startTime);
       if (!store.practice && planned !== null && planned - now > 30 * 60000
@@ -215,17 +239,39 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   }
   function lateForm(counts) {
     const which = select({}, counts.map((n) => [String(n), handoffName(n)]), String(counts[0]));
-    const input = h('input', { type: 'datetime-local', value: toLocalInput(store.now()) });
+    const input = h('input', { type: 'datetime-local' });
+    const hint = h('p', { class: 'muted' });
+    const setup = () => {
+      const count = Number(which.value);
+      const { low, high } = neighbors(store, count);
+      // 漏報的那次早就過了，不預填現在，免得直接按下去讓後面的交接全部對不上
+      input.value = high === null ? toLocalInput(store.now()) : '';
+      input.min = toLocalInput(low);
+      input.max = toLocalInput(high ?? store.now());
+      hint.textContent = low === null && high === null ? '' : `可填範圍：${low === null ? '' : `${dateClock(low)} 之後`}${low !== null && high !== null ? '、' : ''}${high === null ? '' : `${dateClock(high)} 之前`}。`;
+    };
+    which.addEventListener('change', setup);
+    setup();
     return [
       counts.length > 1 ? h('label', { class: 'field' }, '哪一次交接', which) : null,
       h('label', { class: 'field' }, '實際時間（台灣時間）', input),
+      hint,
       h('button', {
         type: 'button', class: 'btn btn-ghost', onclick: () => {
           if (!input.value) { toast('請先選擇時間。', 'error'); return; }
-          const at = fromLocalInput(input.value);
-          if (Date.parse(at) > store.now() + 60000) { toast('補登的時間不可以是未來的時間。', 'error'); return; }
-          store.send('handoff', Number(which.value), { at: new Date(at).toISOString() });
-          toast('已補登交接時間。', 'success');
+          const count = Number(which.value);
+          const { low, high } = neighbors(store, count); // 填寫期間可能有新的回報，重新取一次
+          let at = Date.parse(fromLocalInput(input.value));
+          if (at > store.now() + 60000) { toast('補登的時間不可以是未來的時間。', 'error'); return; }
+          // 欄位只到分鐘：和前一次交接同一分鐘時，用前一次的時間
+          if (low !== null && at < low && at + 60000 > low) at = low;
+          if ((low !== null && at < low) || (high !== null && at > high)) {
+            toast(`時間要在${low === null ? '' : ` ${dateClock(low)} 之後`}${high === null ? '' : ` ${dateClock(high)} 之前`}。`, 'error');
+            input.focus();
+            return;
+          }
+          store.send('handoff', count, { at: new Date(at).toISOString() });
+          toast('已記下補登的時間。', 'success');
         },
       }, '用這個時間補登'),
     ];
@@ -243,19 +289,21 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
       || state.handoffs.some((x) => x.count === recent.count));
     if (recent && !known) endUndo();
     const delay = recent ? state.handoffs.find((x) => x.count === recent.count) : last;
-    const key = [current, recent?.eventId, state.missing, last?.eventId, delay?.delayMin, delay?.reason, legs[current]?.runner];
+    const key = [current, recent?.eventId, state.missing, last?.eventId, recent && store.outcomeFor(recent.eventId) === 'duplicate', delay?.delayMin, delay?.reason, legs[current]?.runner];
     paint(controls, key, () => {
       const parts = [];
       if (recent) {
         const { eventId, count, at } = recent;
         const done = count === 0 ? '已出發' : count === LEGS ? '已抵達' : '已交棒';
+        // 另一車先回報了同一次交接：紀錄沒有因為這次按下而改變，復原也不會有作用
+        const other = store.outcomeFor(eventId) === 'duplicate' ? state.handoffs.find((x) => x.count === count && x.eventId !== eventId) : null;
         parts.push(h('div', { class: 'undo-row', role: 'status' },
-          h('strong', {}, `${done} ${clock(at, { seconds: true })}`),
-          h('button', {
+          h('strong', {}, other ? `另一車已先回報 ${clock(toMs(other.at), { seconds: true })}` : `${done} ${clock(at, { seconds: true })}`),
+          other ? null : h('button', {
             type: 'button', class: 'btn track-undo', onclick: () => {
               store.send('undo', count, { refId: eventId });
               endUndo();
-              toast('已復原，回到上一個狀態。', 'success');
+              toast(!store.track().handoffs.some((x) => x.count === count) ? '已復原，回到上一個狀態。' : '已撤回你的回報，另一車的回報仍然有效。', 'success');
               draw();
             },
           }, '復原', h('span', { class: 'undo-left', 'aria-hidden': 'true' }, `（${Math.ceil((recent.until - Date.now()) / 1000)}）`))));
@@ -338,6 +386,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   }
   function conflictBox({ count, reason, reports }) {
     const fix = (at, text) => {
+      if (!confirmFix(store, count, at)) return;
       store.send('fix', count, { at });
       toast(text, 'success');
     };
@@ -540,5 +589,5 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
       if (left > 1000) { startUndo(last.eventId, last.count, Date.parse(last.at), left); draw(); }
     }
   }
-  return { el, load, refresh: draw, undoing: () => !!recent, cancelUndo: endUndo };
+  return { el, load, refresh: draw, cancelUndo: endUndo };
 }

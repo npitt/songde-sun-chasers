@@ -7,7 +7,7 @@
 // 緊急停用：把整個檔案換成下面這段再發布，使用者下次開頁就會清掉快取並改回從網路載入。
 //   self.addEventListener('install', () => self.skipWaiting());
 //   self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.map((n) => caches.delete(n)))).then(() => self.registration.unregister())));
-const VERSION = '44d3487cbf32';
+const VERSION = '70d5c850f2bd';
 const FILES = [
   'index.html', 'info.html', 'route.html', 'prep.html', 'relay.html', 'gallery.html', 'admin.html', 'privacy.html',
   'css/style.css',
@@ -22,18 +22,36 @@ const CACHE = PREFIX + VERSION;
 const SCOPE = new URL('./', self.location.href); // 部署在子路徑，一律以本檔所在目錄為準
 const KNOWN = new Set(FILES);
 
+/** 與檔頭的指令同一個算法：每個檔案依序為「檔名、換行、內容、換行」。 */
+async function digest(bodies) {
+  const text = new TextEncoder();
+  const all = new Blob(FILES.flatMap((file, i) => [text.encode(`${file}\n`), bodies[i], '\n']));
+  const hash = await crypto.subtle.digest('SHA-256', await all.arrayBuffer());
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, VERSION.length);
+}
+
+// 安裝完不立刻接手（不呼叫 skipWaiting）：載入到一半的頁面才不會混用新舊模組
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
     // 帶版本參數並略過 HTTP 快取，避免拿到 CDN 上的舊檔；任何一個失敗就整次放棄，舊版繼續服務
-    await Promise.all(FILES.map(async (file) => {
+    const responses = await Promise.all(FILES.map(async (file) => {
       const response = await fetch(new URL(`${file}?v=${VERSION}`, SCOPE), { cache: 'reload' });
       if (!response.ok) throw new Error(`${file} ${response.status}`);
-      // 轉址過的回應不能用來回應頁面導覽，所以只留內容
-      await cache.put(new URL(file, SCOPE), response.redirected ? new Response(await response.blob(), { headers: response.headers }) : response);
+      return response;
     }));
-    await self.skipWaiting();
+    const bodies = await Promise.all(responses.map((response) => response.arrayBuffer()));
+    // 全部抓完先核對內容，才寫進快取：拿到任何一個舊檔，雜湊就對不上
+    const actual = await digest(bodies);
+    if (actual !== VERSION) throw new Error(`內容與版本不符：${actual}`);
+    const cache = await caches.open(CACHE);
+    await Promise.all(FILES.map((file, i) => cache.put(new URL(file, SCOPE), new Response(bodies[i], {
+      headers: { 'Content-Type': responses[i].headers.get('Content-Type') || 'application/octet-stream' },
+    }))));
   })());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'takeover') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

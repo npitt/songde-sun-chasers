@@ -40,14 +40,10 @@ export function mockRole() {
   return MOCK_ROLES.includes(role) ? role : null;
 }
 
-function tokenExpiry(token) {
-  try {
-    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(payload)).exp * 1000;
-  } catch {
-    return 0;
-  }
+function claims(token) {
+  try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) || {}; } catch { return {}; }
 }
+const tokenExpiry = (token) => Number(claims(token).exp) * 1000 || 0;
 
 export function getToken() {
   if (isMock) return mockRole() ? 'mock-token' : null;
@@ -59,6 +55,19 @@ export function getToken() {
     return null;
   }
   return token;
+}
+
+// 後端以 me 確認過的憑證屬於誰。剛換上的憑證在確認前不可用來送出別人留下的紀錄。
+let verified = { token: '', email: '' };
+export function verifyToken(token, email) { verified = { token, email: String(email || '').toLowerCase() }; }
+/** 目前憑證是不是這個人的：true、false，或 null（還沒確認）。 */
+export function tokenBelongsTo(email) {
+  const token = getToken();
+  const owner = String(email).toLowerCase();
+  if (!token) return null;
+  const claimed = claims(token).email;
+  if (typeof claimed === 'string' && claimed.toLowerCase() !== owner) return false;
+  return verified.token === token ? verified.email === owner : null;
 }
 
 export function setToken(token) { store.set('idToken', token); }

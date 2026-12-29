@@ -11,7 +11,6 @@ const time = (e) => (e.at === null || e.at === undefined ? NaN : Date.parse(e.at
  */
 export function reduceTrack(events, run) {
   const seen = new Set();
-  const undone = new Set();
   const byCount = Array.from({ length: LAST + 1 }, () => ({ reports: [], fixed: false, delay: null, arrived: {}, ready: null }));
   for (const e of events) {
     if (e.run !== run || seen.has(e.id)) continue;
@@ -23,10 +22,16 @@ export function reduceTrack(events, run) {
     } else if (e.kind === 'fix') {
       // 裁決取代它之前的所有回報；at 為 null 表示全部作廢
       if (e.at !== null && Number.isNaN(time(e))) continue;
+      if (e.at === null) slot.delay = null; // 整個交接作廢，延誤也不留
       slot.fixed = e.at !== null;
       slot.reports = slot.fixed ? [e] : [];
     } else if (e.kind === 'undo') {
-      undone.add(e.refId);
+      for (const item of byCount) {
+        const [used] = item.reports;
+        // 復原的是有效的那次交棒：延誤屬於它，重新交棒不沿用
+        if (used?.kind === 'handoff' && used.id === e.refId) item.delay = null;
+        item.reports = item.reports.filter((x) => x.kind !== 'handoff' || x.id !== e.refId);
+      }
     } else if (e.kind === 'delay') {
       slot.delay = { delayMin: e.delayMin || 0, reason: e.reason || '' };
     } else if (e.kind === 'ready') {
@@ -43,7 +48,7 @@ export function reduceTrack(events, run) {
   let previous = -Infinity;
   byCount.forEach((slot, count) => {
     if (slot.ready || Object.keys(slot.arrived).length) ready[count] = { arrived: slot.arrived, ready: slot.ready };
-    const reports = slot.reports.filter((e) => e.kind === 'fix' || !undone.has(e.id));
+    const { reports } = slot;
     if (!reports.length) return;
     const [first] = reports;
     const at = time(first);

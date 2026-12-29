@@ -8,7 +8,6 @@ import { renderCar } from './car-view.js';
 import { renderPlan } from './relay-plan.js';
 import { renderEditor, renderSettings } from './relay-edit.js';
 import { downloadSheet, printSheet } from './relay-sheet.js';
-import { guardReload } from './sw-register.js';
 import {
   codeOf, slotOf, num, eqOf, round1, round2, formatPace, dateClock, clock, clockRange, standbyAt,
 } from './relay-calc.js';
@@ -31,7 +30,6 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
   let dirty = false;
   let settingsDirty = false;
   const track = createTrack(me, { store, onCalibration: () => { openTab('plan'); document.getElementById('calibration')?.scrollIntoView({ block: 'start' }); } });
-  guardReload(() => editing || dirty || settingsDirty || track.undoing() || practice);
   window.addEventListener('beforeunload', (event) => {
     if (dirty || settingsDirty) { event.preventDefault(); event.returnValue = ''; }
   });

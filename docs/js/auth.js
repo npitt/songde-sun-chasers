@@ -1,7 +1,7 @@
 // 登入、登出、權限閘門（僅為畫面體驗，真正的授權在後端）。
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { api, errorText } from './api.js';
-import { isMock, canLeaveMock, getToken, setToken, mockRole, store } from './session.js';
+import { isMock, canLeaveMock, getToken, setToken, verifyToken, mockRole, store } from './session.js';
 import { h, select, toast, renderChrome } from './ui.js';
 import { clearLegsCache, readLegsCache, readMeCache, writeMeCache } from './legs.js';
 import { queued, discard } from './relay-queue.js';
@@ -81,7 +81,9 @@ export async function fetchMe({ timeout = 0 } = {}) {
     return null;
   }
   try {
+    const token = getToken();
     const me = await api('me', {}, { silent: true, timeout });
+    verifyToken(token, me.email);
     setMe(me);
     if (!isMock) {
       if (me.status === 'approved') writeMeCache(me);

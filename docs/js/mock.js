@@ -155,10 +155,31 @@ function addEvent(event) {
 function checkUndo(me, event) {
   const target = trackEvents.find((e) => e.id === event.refId && e.kind === 'handoff') || fail('BAD_REQUEST', '找不到要復原的紀錄');
   if (target.count !== event.count) fail('BAD_REQUEST', '找不到要復原的紀錄');
-  if (trackNow().handoffs.some((x) => x.count > event.count)) fail('BAD_REQUEST', '下一棒已經交接，請隊長更正');
-  if (me.role === 'admin') return;
-  if (target.by !== me.nickname) fail('FORBIDDEN', '只能復原自己的回報');
-  if (Date.parse(event.deviceAt) - Date.parse(target.deviceAt) > 35000) fail('BAD_REQUEST', '已超過 30 秒，請隊長更正');
+  if (me.role !== 'admin') {
+    if (target.by !== me.nickname) fail('FORBIDDEN', '只能復原自己回報的打卡');
+    if (Date.parse(event.deviceAt) - Date.parse(target.deviceAt) > 35000) fail('BAD_REQUEST', '已超過可以復原的時間，請聯絡隊長更正');
+  }
+  // 沒有被採用的回報不影響後面的棒次，隨時可以復原
+  const { handoffs } = trackNow();
+  const used = handoffs.some((x) => x.eventId === target.id);
+  if (used && handoffs.some((x) => x.count === event.count + 1)) fail('BAD_REQUEST', '下一棒已經交接，不能復原，請聯絡隊長更正');
+}
+/** 隊長更正後順序不合時的說明；handoffs 是更正之前的有效交接。 */
+function fixWarning(handoffs, event) {
+  const at = Date.parse(event.at);
+  const name = (count) => (count === 0 ? '第 1 棒出發' : count === 30 ? '抵達終點' : `第 ${count} 次交接`);
+  const before = handoffs.filter((x) => x.count < event.count && Date.parse(x.at) > at).at(-1);
+  if (before) return `這個時間早於${name(before.count)}，因此沒有採用，這次交接已標示為待確認`;
+  const after = handoffs.find((x) => x.count > event.count && Date.parse(x.at) < at);
+  return after ? `這個時間晚於${name(after.count)}，後面的交接已標示為待確認` : '更正後的時間順序不合，相關的交接已標示為待確認';
+}
+/** 補登的時間必須在前後兩次有效交接之間，否則會讓別的交接失效。 */
+function checkLate(event) {
+  const { handoffs } = trackNow();
+  const at = Date.parse(event.at);
+  const before = handoffs.filter((x) => x.count < event.count).at(-1);
+  const after = handoffs.find((x) => x.count > event.count);
+  if ((before && at < Date.parse(before.at)) || (after && at > Date.parse(after.at))) fail('BAD_REQUEST', '補登的時間必須在前後兩次交接之間');
 }
 /** 舊格式打卡（沒有 eventId）：筆數必須相同，復原是移除最後一筆。 */
 function oldCheckIn(me, { count, undo, at }) {
@@ -310,7 +331,12 @@ const actions = {
           if (!admin) deny();
           if (isStarted(1) && !routeUnlocked()) fail('LOCKED', '比賽已開始，路段資料已鎖定，請先解鎖');
         } else if (['runner', 'car', 'paceMinPerKm'].includes(field)) {
-          if (!admin && !(field === 'paceMinPerKm' && ownSlots(me).includes(slotOf(leg.leg)))) deny();
+          if (!admin && field !== 'paceMinPerKm') deny();
+          const runner = shown[item.leg - 1].runner;
+          if (!admin && runner !== me.nickname) {
+            fail('FORBIDDEN', ownSlots(me).includes(slotOf(leg.leg)) ? `第 ${leg.leg} 棒已改由「${runner}」跑，不能修改這一棒的配速`
+              : `只能修改自己要跑的棒次的配速（第 ${leg.leg} 棒由隊長修改）`);
+          }
           checkStarted(leg.leg);
         }
         log(`第 ${leg.leg} 棒`, field, leg[field], value);
@@ -373,8 +399,8 @@ const actions = {
     const slot = slots.find((x) => x.slot === key) || fail('BAD_REQUEST', '棒位有誤');
     checkLegField(`棒位 ${key}`, 'paceMinPerKm', paceMinPerKm);
     if (me.role !== 'admin' && slot.runner !== me.nickname) fail('FORBIDDEN', '只能修改自己棒位的配速');
+    if (same(paceMinPerKm, slot.paceMinPerKm)) return { version, changed: [] }; // 重送
     if (!same(expected, slot.paceMinPerKm)) fail('CONFLICT', '這個棒位的配速剛被修改過，請再確認一次');
-    if (same(paceMinPerKm, slot.paceMinPerKm)) return { version, changed: [] };
     writeLog(me, 'setPace', [{ target: `棒位 ${key}`, field: 'paceMinPerKm', oldValue: slot.paceMinPerKm, newValue: paceMinPerKm }]);
     const changed = writeSlot(legs, slot, 'paceMinPerKm', paceMinPerKm, false);
     version += 1;
@@ -416,7 +442,7 @@ const actions = {
     if (!eventId) return oldCheckIn(me, params);
     if (count > 30 || !['handoff', 'undo', 'delay', 'ready', 'fix'].includes(kind)) fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
     const skew = Date.now() - Date.parse(sentAt);
-    let at = Date.parse(deviceAt) + (Math.abs(skew) > 30000 ? skew : 0);
+    let at = Date.parse(deviceAt) + (Math.abs(skew) > 120000 ? skew : 0);
     if (params.at !== undefined && params.at !== null) {
       at = Date.parse(params.at);
       if (Number.isNaN(at) || at > Date.now() + 60000) fail('BAD_REQUEST', '補登的時間不可以是未來的時間');
@@ -427,20 +453,27 @@ const actions = {
       delayMin: params.delayMin ?? null, reason: params.reason || '', refId: params.refId || '',
       field: params.field || '', value: params.value === true, manual: kind === 'handoff' && params.at !== undefined,
     };
+    const existing = trackEvents.find((e) => e.id === eventId);
+    if (existing && ['run', 'kind', 'count', 'deviceAt', 'by', 'delayMin', 'reason', 'refId', 'field', 'value', 'manual'].some((k) => existing[k] !== event[k])) {
+      fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
+    }
     const outcome = outcomeOf(trackEvents, event, trackRun);
+    if (kind === 'handoff' && event.manual && !existing) checkLate(event);
     if (outcome !== 'replayed' && outcome !== 'stale') {
       if (kind === 'fix' && me.role !== 'admin') fail('FORBIDDEN', '只有隊長可以裁決或更正交接時間');
       if (kind === 'delay' && !(Number.isInteger(event.delayMin) && event.delayMin >= 0 && event.delayMin <= 600)) fail('BAD_REQUEST', '延誤需為 0–600 分鐘');
       if (kind === 'ready' && event.field === 'arrived' && !event.car) fail('BAD_REQUEST', '請指定是哪一台車');
       if (kind === 'undo') checkUndo(me, event);
     }
+    const { handoffs } = trackNow();
     if (outcome !== 'replayed') addEvent(event);
-    return { ...trackState(me), outcome };
+    return { ...trackState(me), outcome, ...(kind === 'fix' && outcome === 'conflict' ? { warning: fixWarning(handoffs, event) } : {}) };
   },
   resetTrack(me, { confirm: word }) {
     requireRole(me, 'admin');
     const since = Date.now() - toMs(startTime);
-    if (since > -2 * 3600e3 && since < 36 * 3600e3 && word !== '清除') fail('BAD_REQUEST', '比賽期間清除紀錄需要輸入「清除」');
+    const recorded = trackEvents.some((e) => e.run === trackRun);
+    if ((recorded || (since > -2 * 3600e3 && since < 36 * 3600e3)) && word !== '清除') fail('BAD_REQUEST', '清除紀錄需要輸入「清除」');
     writeLog(me, 'resetTrack', [{ target: '交棒紀錄', field: 'run', oldValue: trackRun, newValue: '新場次' }]);
     trackRun = `r${Date.now().toString(36)}`;
     racePlan = null;
