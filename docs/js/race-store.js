@@ -5,7 +5,7 @@ import { isMock, getToken, tokenBelongsTo, verifyToken } from './session.js';
 import { toast } from './ui.js';
 import { LEGS, normalizeConfig, effectiveLegs, deriveSlots, outlook, project, planProjection, currentLeg, actualTimes } from './relay-calc.js';
 import { overlay, reduceTrack, outcomeOf } from './track-core.js';
-import { queued, save, discard, newId, inMemoryOnly } from './relay-queue.js';
+import { queued, queuedByOthers, save, discard, newId, inMemoryOnly } from './relay-queue.js';
 import { readLegsCache, writeLegsCache, readTrackCache, writeTrackCache, clearLegsCache } from './legs.js';
 
 const REFRESH_MS = 30000;
@@ -52,6 +52,7 @@ export function createRaceStore(me, { practice = false } = {}) {
   let problem = ''; // ''、'offline'、'expired'、'error'
   let problemText = '';
   let skew = 0; // 後端時鐘減去這台裝置的時鐘；差超過 CLOCK_SKEW_MS 才校正
+  let clockGap = 0; // 估得的時鐘差（毫秒，未達校正門檻也記下來提醒）
   let mutations = 0;
   let confirmed = ''; // 這次開頁後確認過的後端版本：''、'v2'、'old'；快取不算
   let lastNow = -Infinity; // 已採用的回應中最新的後端時間
@@ -113,6 +114,7 @@ export function createRaceStore(me, { practice = false } = {}) {
       lastNow = serverNow;
       if (sample && sample.received - sample.sent < GOOD_SAMPLE_MS) {
         const offset = serverNow - (sample.sent + sample.received) / 2;
+        clockGap = offset;
         skew = Math.abs(offset) > CLOCK_SKEW_MS ? offset : 0;
       }
     }
@@ -229,7 +231,7 @@ export function createRaceStore(me, { practice = false } = {}) {
         .catch((error) => { done(); toast(errorText(error), 'error'); emit('track'); });
       return event.eventId;
     }
-    save({ email: me.email, state: 'pending', event });
+    save({ email: me.email, nickname: me.nickname || '', state: 'pending', event });
     emit('track');
     flush();
     return event.eventId;
@@ -241,7 +243,7 @@ export function createRaceStore(me, { practice = false } = {}) {
     const name = event.count === 0 ? '第 1 棒出發' : event.count === LEGS ? '抵達終點' : `第 ${event.count} 棒交接`;
     if (outcome === 'duplicate') toast(`另一車已經回報「${name}」，以先收到的時間為準。`);
     else if (outcome === 'conflict') toast(`「${name}」的時間和其他紀錄不一致，已標示衝突，等隊長確認。`, 'error');
-    else if (outcome === 'stale') toast(`「${name}」屬於已清除的預演場次，沒有計入目前進度。`);
+    else if (outcome === 'stale') toast(`「${name}」屬於已清除的預演場次，沒有計入目前進度。`, 'error');
   }
 
   /** 送出前的檢查：後端確定是新版，而且目前登入的就是記錄這些事件的人。 */
@@ -290,7 +292,13 @@ export function createRaceStore(me, { practice = false } = {}) {
           continue;
         }
         mutations += 1;
-        discard(event.eventId);
+        const stale = result.outcome === 'stale';
+        if (stale && event.kind === 'handoff') {
+          // 清除紀錄後才送到的正式交棒：後端有存檔但不計入，留著讓本人決定
+          save({ ...item, state: 'blocked', stale: true, error: '這筆是在清除紀錄之前的場次記下的' });
+        } else discard(event.eventId);
+        // 那次交棒本來就按了復原，不必再問
+        if (stale && event.kind === 'undo') mine().filter((i) => i.stale && i.event.eventId === event.refId).forEach((i) => discard(i.event.eventId));
         outcomes.set(event.eventId, result.outcome);
         applyTrack(result, { sent, received: Date.now() });
         announce(result.outcome, event, result.warning);
@@ -369,6 +377,8 @@ export function createRaceStore(me, { practice = false } = {}) {
         pending: items.filter((i) => i.state !== 'blocked').length,
         blocked: items.filter((i) => i.state === 'blocked'),
         memoryOnly: inMemoryOnly(),
+        others: practice || isMock ? { count: 0, names: [] } : queuedByOthers(me.email),
+        clockGap: practice ? 0 : clockGap,
       };
     },
     retry(eventId) {
@@ -377,7 +387,21 @@ export function createRaceStore(me, { practice = false } = {}) {
       emit('track');
       flush();
     },
-    drop(eventId) { discard(eventId); emit('track'); },
+    /** 只能刪自己的；別人的紀錄要由本人登入後處理。 */
+    drop(eventId) {
+      if (mine().some((i) => i.event.eventId === eventId)) discard(eventId);
+      emit('track');
+    },
+    /** 舊場次的交棒改記到目前場次：新的 eventId，按下的時間不變。 */
+    resend(eventId) {
+      const item = mine().find((i) => i.event.eventId === eventId);
+      const run = server?.v === 2 ? server.run : '';
+      if (!item || !run || run === item.event.run) { toast('還沒有取得目前的場次，請連線後再試。', 'error'); return; }
+      save({ email: item.email, nickname: item.nickname, state: 'pending', event: { ...item.event, eventId: newId(), run } });
+      discard(eventId);
+      emit('track');
+      flush();
+    },
     outcomeFor: (eventId) => outcomes.get(eventId) || '',
     now, track, view, scenario, send, flush, legacyCheckIn, loadLegs, loadTrack, refresh, restore, start, applyTrack,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

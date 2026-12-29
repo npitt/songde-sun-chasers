@@ -4,6 +4,7 @@
  * 只補上缺少的東西，不會覆蓋既有資料或重建已存在的試算表與資料夾。
  */
 function setup() {
+  if (typeof checkFilesComplete_ !== 'function') throw new Error('程式檔案不完整，沒有做任何變更。缺少或不是最新版：Upgrade.gs');
   checkFilesComplete_();
   resetStore_();
   withLock_(function () {
@@ -110,3 +111,6 @@ function ensureSettings_() {
     .filter(function (key) { return existing.indexOf(key) === -1; })
     .map(function (key) { return { key: key, value: DEFAULT_SETTINGS[key] }; }));
 }
+
+/** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
+var FILE_VERSION_SETUP = 'relay-v2-20270101';

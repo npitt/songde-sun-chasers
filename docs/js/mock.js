@@ -126,11 +126,12 @@ function checkLegField(where, field, value) {
   if (/^(start|end)$/.test(field) && String(value).length > 60) bad('的座標最多 60 字');
 }
 /** 改棒位並帶出三棒：只寫未開始、且空白或等於舊棒位值的棒次；其餘視為單棒指定而保留。 */
-function writeSlot(target, slot, field, value, overwrite) {
+function writeSlot(target, slot, field, value, overwrite, admin = true) {
   const changed = [];
   for (const n of legsOfSlot(slot.slot)) {
     const leg = target[n - 1];
     if (isStarted(n) || !(overwrite || (leg[field] ?? '') === '' || same(leg[field], slot[field]))) continue;
+    if (!admin && leg.runner && leg.runner !== slot.runner) continue; // 已換人的棒次，隊員不能動
     leg[field] = value;
     changed.push(n);
   }
@@ -157,7 +158,7 @@ function checkUndo(me, event) {
   if (target.count !== event.count) fail('BAD_REQUEST', '找不到要復原的紀錄');
   if (me.role !== 'admin') {
     if (target.by !== me.nickname) fail('FORBIDDEN', '只能復原自己回報的打卡');
-    if (Date.parse(event.deviceAt) - Date.parse(target.deviceAt) > 35000) fail('BAD_REQUEST', '已超過可以復原的時間，請聯絡隊長更正');
+    if (Math.abs(Date.parse(event.deviceAt) - Date.parse(target.deviceAt)) > 35000) fail('BAD_REQUEST', '已超過可以復原的時間，請聯絡隊長更正');
   }
   // 沒有被採用的回報不影響後面的棒次，隨時可以復原
   const { handoffs } = trackNow();
@@ -181,14 +182,27 @@ function checkLate(event) {
   const after = handoffs.find((x) => x.count > event.count);
   if ((before && at < Date.parse(before.at)) || (after && at > Date.parse(after.at))) fail('BAD_REQUEST', '補登的時間必須在前後兩次交接之間');
 }
+/** 某次交接目前未復原的回報；隊長裁決會取代它之前的全部。 */
+function liveReports(count) {
+  let live = [];
+  for (const e of trackEvents.filter((x) => x.run === trackRun)) {
+    if (e.kind === 'undo') live = live.filter((x) => x.kind !== 'handoff' || x.id !== e.refId);
+    else if (e.count === count && e.kind === 'handoff') live.push(e);
+    else if (e.count === count && e.kind === 'fix') live = e.at === null ? [] : [e];
+  }
+  return live;
+}
 /** 舊格式打卡（沒有 eventId）：筆數必須相同，復原是移除最後一筆。 */
 function oldCheckIn(me, { count, undo, at }) {
-  const { log, handoffs } = trackNow();
+  const { log } = trackNow();
   if (count !== log.length) fail('CONFLICT', '其他人剛剛已經更新打卡紀錄，畫面已不是最新，請重新整理');
   const base = { id: `old-${trackEvents.length}`, run: trackRun, by: me.nickname, car: captainCar(me) };
   if (undo) {
     if (!log.length) fail('BAD_REQUEST', '目前沒有可以復原的打卡');
-    addEvent({ ...base, kind: 'undo', count: count - 1, at: new Date().toISOString(), refId: handoffs[count - 1].eventId });
+    const reports = liveReports(count - 1);
+    const single = reports.length === 1 && reports[0].kind === 'handoff';
+    if (me.role !== 'admin' && !(single && reports[0].by === me.nickname)) fail('FORBIDDEN', '只能復原自己回報的打卡；兩車都有回報或隊長已更正時，請聯絡隊長處理');
+    addEvent(single ? { ...base, kind: 'undo', count: count - 1, at: new Date().toISOString(), refId: reports[0].id } : { ...base, kind: 'fix', count: count - 1, at: null });
   } else {
     if (log.length >= 31) fail('BAD_REQUEST', '已經抵達終點，沒有下一棒可以打卡');
     const time = at ? Date.parse(at) : Date.now();
@@ -306,6 +320,7 @@ const actions = {
     const draftLegs = clone(legs);
     const deny = () => fail('FORBIDDEN', '只有隊長可以修改這些欄位');
     const log = (target, field, oldValue, newValue) => changes.push({ target, field, oldValue, newValue });
+    const unlocked = params.unlockRoute ?? routeUnlocked(); // 同一次請求可以解鎖並修改
     const checkStarted = (n) => {
       if (isStarted(n) && !(admin && params.fixStarted === true)) fail('LOCKED', `第 ${n} 棒已經開始，只有隊長可以更正`);
     };
@@ -316,8 +331,9 @@ const actions = {
         if (item[field] === undefined || (same(item[field], slot[field]) && !item.overwrite)) continue;
         checkLegField(`棒位 ${slot.slot}`, field, item[field]);
         if (!admin && !(field === 'paceMinPerKm' && ownPace)) deny();
+        if (!admin && (item[field] ?? '') === '') fail('BAD_REQUEST', `棒位 ${slot.slot} 的配速不可清成空白`);
         log(`棒位 ${slot.slot}`, field, slot[field], item[field]);
-        writeSlot(draftLegs, slot, field, item[field], item.overwrite === true);
+        writeSlot(draftLegs, slot, field, item[field], admin && item.overwrite === true, admin);
       }
     }
     const shown = effectiveLegs(draftLegs, draftSlots);
@@ -329,7 +345,7 @@ const actions = {
         checkLegField(`第 ${leg.leg} 棒`, field, value);
         if (ROUTE_FIELDS.includes(field)) {
           if (!admin) deny();
-          if (isStarted(1) && !routeUnlocked()) fail('LOCKED', '比賽已開始，路段資料已鎖定，請先解鎖');
+          if (isStarted(1) && !unlocked) fail('LOCKED', '比賽已開始，路段資料已鎖定，請先解鎖');
         } else if (['runner', 'car', 'paceMinPerKm'].includes(field)) {
           if (!admin && field !== 'paceMinPerKm') deny();
           const runner = shown[item.leg - 1].runner;
@@ -338,6 +354,7 @@ const actions = {
               : `只能修改自己要跑的棒次的配速（第 ${leg.leg} 棒由隊長修改）`);
           }
           checkStarted(leg.leg);
+          if (!admin && (value ?? '') === '') fail('BAD_REQUEST', `第 ${leg.leg} 棒的配速不可清成空白`);
         }
         log(`第 ${leg.leg} 棒`, field, leg[field], value);
         leg[field] = value;
@@ -402,7 +419,7 @@ const actions = {
     if (same(paceMinPerKm, slot.paceMinPerKm)) return { version, changed: [] }; // 重送
     if (!same(expected, slot.paceMinPerKm)) fail('CONFLICT', '這個棒位的配速剛被修改過，請再確認一次');
     writeLog(me, 'setPace', [{ target: `棒位 ${key}`, field: 'paceMinPerKm', oldValue: slot.paceMinPerKm, newValue: paceMinPerKm }]);
-    const changed = writeSlot(legs, slot, 'paceMinPerKm', paceMinPerKm, false);
+    const changed = writeSlot(legs, slot, 'paceMinPerKm', paceMinPerKm, false, me.role === 'admin');
     version += 1;
     return { version, changed };
   },
@@ -411,13 +428,16 @@ const actions = {
     checkLegField('建議配速', 'paceMinPerKm', paceMinPerKm);
     if (me.role !== 'admin' && !captainCar(me)) fail('FORBIDDEN', '只有隊長或車長可以套用建議配速');
     const targets = effectiveLegs(legs, slots).filter((l) => l.leg > afterLeg && !isStarted(l.leg) && l.runner === runner);
-    if (targets.every((l) => same(l.paceMinPerKm, paceMinPerKm))) return { version, changed: [] };
+    const pending = targets.filter((l) => !same(l.paceMinPerKm, paceMinPerKm));
+    if (!pending.length && targets.length) return { version, changed: [] };
     const seen = new Map((expected || []).map((e) => [e.leg, e.paceMinPerKm]));
-    if (seen.size !== targets.length || targets.some((l) => !same(seen.get(l.leg), l.paceMinPerKm))) fail('CONFLICT', '配速剛被修改過，請重新確認建議');
-    writeLog(me, 'applyCalibration', targets.map((l) => ({ target: `第 ${l.leg} 棒`, field: 'paceMinPerKm', oldValue: l.paceMinPerKm, newValue: paceMinPerKm })));
-    targets.forEach((l) => { legs[l.leg - 1].paceMinPerKm = paceMinPerKm; });
+    const matches = seen.size === targets.length && targets.every((l) => seen.has(l.leg) && (!pending.includes(l) || same(seen.get(l.leg), l.paceMinPerKm)));
+    if (!matches) fail('CONFLICT', '後面的棒次或配速剛剛已有變動，請重新載入後再確認');
+    if (!pending.length) return { version, changed: [] };
+    writeLog(me, 'applyCalibration', pending.map((l) => ({ target: `第 ${l.leg} 棒`, field: 'paceMinPerKm', oldValue: l.paceMinPerKm, newValue: paceMinPerKm })));
+    pending.forEach((l) => { legs[l.leg - 1].paceMinPerKm = paceMinPerKm; });
     version += 1;
-    return { version, changed: targets.map((l) => l.leg) };
+    return { version, changed: pending.map((l) => l.leg) };
   },
   listRelayLog(me, { limit = 100 }) {
     requireRole(me, 'admin');
@@ -472,7 +492,7 @@ const actions = {
   resetTrack(me, { confirm: word }) {
     requireRole(me, 'admin');
     const since = Date.now() - toMs(startTime);
-    const recorded = trackEvents.some((e) => e.run === trackRun);
+    const recorded = Array.from({ length: 31 }, (_, n) => liveReports(n)).some((x) => x.length);
     if ((recorded || (since > -2 * 3600e3 && since < 36 * 3600e3)) && word !== '清除') fail('BAD_REQUEST', '清除紀錄需要輸入「清除」');
     writeLog(me, 'resetTrack', [{ target: '交棒紀錄', field: 'run', oldValue: trackRun, newValue: '新場次' }]);
     trackRun = `r${Date.now().toString(36)}`;

@@ -405,7 +405,7 @@ function commitRelay_(relay, settingChanges, force) {
 
 /**
  * 修改棒位的原定值並帶到三棒：只寫「未開始」且「空白或等於舊棒位值」的棒次，
- * 不同的值視為單棒指定而保留，除非 overwrite。回傳生效值有變的棒次。
+ * 不同的值視為單棒指定而保留，除非 overwrite。回傳有寫入且生效值改變的棒次。
  * 隊員只能動到自己跑的棒次：不可 overwrite，已換人的棒次維持原樣。
  */
 function assignSlot_(relay, slot, field, value, overwrite) {
@@ -416,11 +416,12 @@ function assignSlot_(relay, slot, field, value, overwrite) {
   relay.legs.forEach(function (leg) {
     if (slotKeyOf_(leg.leg) !== slot.slot) return;
     var blank = isBlank_(leg[field]);
-    var isSubstituted = !isBlank_(leg.runner) && !sameValue_('runner', leg.runner, slot.runner);
-    if (isStarted_(relay, leg.leg) || (!relay.isAdmin && isSubstituted)) {
-      if (blank) leg[field] = old; // 固定住舊值，這一棒才不會跟著棒位改變
+    if (isStarted_(relay, leg.leg)) {
+      if (blank) leg[field] = old; // 固定住舊值，已開始的棒次才不會跟著棒位改變
       return;
     }
+    // 已換人：隊員不寫入這一棒。原本空白（跟著棒位）的維持空白，不可變成固定的舊值。
+    if (!relay.isAdmin && !isBlank_(leg.runner) && !sameValue_('runner', leg.runner, slot.runner)) return;
     if (!blank && !overwrite && !sameValue_(field, leg[field], old)) return;
     var before = blank ? old : leg[field];
     leg[field] = value;
@@ -442,6 +443,7 @@ function applySlotChange_(relay, change) {
     if (sameValue_(field, slot[field], change[field]) && !change.overwrite) return;
     if (!relay.isAdmin && field !== 'paceMinPerKm') throw forbidden_('棒位的跑者與車別只有隊長可以修改');
     if (!relay.isAdmin && !ownsSlot_(relay.user, slot)) throw forbidden_('只能修改自己棒位的配速');
+    if (!relay.isAdmin && change[field] === null) throw badRequest_('請填寫配速，不可清空');
     assignSlot_(relay, slot, field, change[field], change.overwrite);
   });
 }
@@ -470,6 +472,7 @@ function applyLegChange_(relay, change, options) {
       if (isStarted_(relay, leg.leg) && !(relay.isAdmin && options.fixStarted)) {
         throw locked_(label + '已經開始，只有隊長可以更正');
       }
+      if (!relay.isAdmin && value === null) throw badRequest_('請填寫' + label + '的配速，不可清空');
     }
     relay.log.add(label, field, shown[field], value);
     leg[field] = value;
@@ -651,3 +654,6 @@ function actionApplyCalibration_(caller, params) {
     return { version: commitRelay_(relay, {}, false), changed: pending.map(function (leg) { return leg.leg; }) };
   });
 }
+
+/** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
+var FILE_VERSION_LEGS = 'relay-v2-20270101';

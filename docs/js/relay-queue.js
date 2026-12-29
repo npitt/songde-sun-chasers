@@ -28,6 +28,11 @@ export function queued(email) {
   return [...stored(), ...memory.values()].filter((item) => item.email === email)
     .sort((a, b) => a.createdAt - b.createdAt || a.sequence - b.sequence);
 }
+/** 這台裝置上不屬於 email 的待送事件；只用來提示，不可送出或刪除。 */
+export function queuedByOthers(email) {
+  const items = [...stored(), ...memory.values()].filter((item) => item.email !== email);
+  return { count: items.length, names: [...new Set(items.map((item) => item.nickname).filter(Boolean))] };
+}
 /** 存入或更新一筆；回傳是否成功存進裝置。 */
 export function save(item) {
   if (!item.createdAt) Object.assign(item, { createdAt: Date.now(), sequence: sequence += 1 });

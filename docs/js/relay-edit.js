@@ -14,6 +14,7 @@ import { clean, confirmFix, handoffName, relayName } from './track.js';
 const CAR_OPTIONS = [['', '未定'], ['A', 'A 車'], ['B', 'B 車']];
 const LIMITS = { distanceMax: 300, climbMax: 5000, text: 200, coordinate: 60, url: 500 };
 const CONFLICT_TEXT = '其他人已經更新棒次表，你的修改尚未儲存。請重新載入最新版本後再修改（可先記下你改的內容）。';
+const NO_BLANK_PACE = '「配速」不可以清成空白，否則後面的時間都無法預估；請填新的配速';
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
 const same = (a, b) => (a ?? '') === (b ?? '') || (num(a) !== null && num(a) === num(b));
 
@@ -232,6 +233,7 @@ export function renderEditor(store, { onDirty, onClose, onReload }) {
         clearError(input);
         const value = key === 'paceMinPerKm' ? parsePace(input.value) : input.value;
         if (Number.isNaN(value)) { showError(row.el, input, `棒位 ${row.slot.slot}${PARSE.paceMinPerKm[2]}。`); return null; }
+        if (key === 'paceMinPerKm' && value === null && !admin) { showError(row.el, input, `棒位 ${row.slot.slot}${NO_BLANK_PACE}。`); return null; }
         // 配速以畫面上的「分:秒」比較，避免只因為小數位數不同就送出
         if (key === 'paceMinPerKm' ? formatPace(value) !== formatPace(row.slot[key]) : !same(value, row.slot[key])) out[key] = value;
       }
@@ -246,6 +248,7 @@ export function renderEditor(store, { onDirty, onClose, onReload }) {
         if (input.disabled || input.value === row.before[key]) continue;
         const [parse, bad, message] = PARSE[key] || [(v) => v, () => false, ''];
         const value = parse(input.value);
+        if (key === 'paceMinPerKm' && value === null && !admin) { showError(row.el, input, `第 ${row.leg.leg} 棒${NO_BLANK_PACE}。`); return null; }
         if (bad(value)) { showError(row.el, input, `第 ${row.leg.leg} 棒${message}。`); return null; }
         out[key] = value;
       }
@@ -322,7 +325,7 @@ const FIELD_NAMES = {
   start: '起點座標', end: '終點座標', mapUrl: '地圖連結', startTime: '出發時間', captains: '車長', cars: '車輛說明', unlockRoute: '路段鎖定',
   round2: '第二輪係數', round3: '第三輪係數', night: '夜間係數', descent: '長下坡係數', descentMinM: '長下坡門檻（m）', cap: '係數上限',
   bufferMin: '交棒緩衝（分）', standbyMin: '待命提前（分）', mainScenario: '主要預估', finishLimitHours: '限時（小時）', finishCutoffAt: '終點關門',
-  cutoffs: '中途關門', run: '場次',
+  cutoffs: '中途關門', run: '場次', trackLog: '舊版打卡紀錄',
 };
 const logValue = (field, value) => {
   if (value === null || value === undefined || value === '') return '（空白）';

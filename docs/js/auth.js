@@ -4,7 +4,7 @@ import { api, errorText } from './api.js';
 import { isMock, canLeaveMock, getToken, setToken, verifyToken, mockRole, store } from './session.js';
 import { h, select, toast, renderChrome } from './ui.js';
 import { clearLegsCache, readLegsCache, readMeCache, writeMeCache } from './legs.js';
-import { queued, discard } from './relay-queue.js';
+import { queued, queuedByOthers, discard } from './relay-queue.js';
 import { registerSw } from './sw-register.js';
 
 const RANK = { guest: 1, member: 2, admin: 3 };
@@ -18,7 +18,13 @@ let gisReady = null;
 
 export function logout() {
   const unsent = lastMe && !isMock ? queued(lastMe.email) : [];
-  if (unsent.length && !confirm(`這台裝置還有 ${unsent.length} 筆交棒紀錄沒有送出，登出後會遺失。確定要登出？`)) return;
+  // 別人的紀錄不會因為登出而刪除，但要讓使用者知道還留在這裡
+  const others = isMock ? 0 : queuedByOthers(lastMe?.email).count;
+  const warnings = [
+    unsent.length ? `這台裝置還有 ${unsent.length} 筆交棒紀錄沒有送出，登出後會遺失。` : '',
+    others ? `另一個帳號的 ${others} 筆交棒紀錄也還沒送出；它們會留在這台裝置，要用原本的帳號登入才會送出。` : '',
+  ].filter(Boolean);
+  if (warnings.length && !confirm(`${warnings.join('\n')}\n確定要登出？`)) return;
   unsent.forEach((item) => discard(item.event.eventId));
   clearLegsCache();
   if (isMock) store.set('mockRole', 'none');
@@ -117,10 +123,36 @@ export async function fetchMeOrCached() {
   return cached;
 }
 
+/**
+ * 重新登入時換了人，而前一個人還有沒送出的紀錄：先說清楚再換。
+ * 回傳 false 表示使用者想改用原本的帳號，這次登入已取消。
+ */
+function acceptSwitch(previous, me) {
+  if (!previous || me.email === previous.email) return true;
+  const { length } = queued(previous.email);
+  if (!length || confirm(`你換了另一個帳號登入。原本的帳號還有 ${length} 筆交棒紀錄沒有送出，會留在這台裝置，要用原本的帳號登入才會送出。\n要繼續使用新的帳號嗎？`)) return true;
+  store.remove('idToken');
+  writeMeCache(previous);
+  setMe({ ...previous, cached: true });
+  toast('請用原本的帳號登入。');
+  return false;
+}
+/** 登入畫面用：這台裝置還有沒送出的紀錄時，提醒用原本的帳號。 */
+function unsentNotice() {
+  const { count } = queuedByOthers(null);
+  return count ? h('p', { class: 'notice notice-warn' }, `這台裝置有 ${count} 筆交棒紀錄尚未送出，請用原本的帳號登入。`) : null;
+}
+
 /** 顯示快取時的登入提示；仍有登入憑證（只是沒網路）時回傳 null。onDone：登入成功後要做的事。 */
 export function expiredNotice(me, onDone) {
   if (!me.cached || getToken()) return null;
-  onSignedIn = onDone;
+  onSignedIn = async () => {
+    try {
+      const next = await fetchMe();
+      if (next && !acceptSwitch(me, next)) return;
+    } catch { /* 沒確認到身分就照常重新載入，開頁時會再確認一次 */ }
+    onDone();
+  };
   return h('section', { class: 'notice notice-warn expired-notice' },
     h('p', {}, '登入已過期，目前顯示的是這台裝置上次載入的資料。重新登入後會自動更新。'),
     loginControls(),
@@ -173,7 +205,7 @@ export function loginControls() {
       }, `以${label}登入`))));
   }
   const slot = h('div', { class: 'gis-slot' }, '載入 Google 登入中…');
-  const box = h('div', { class: 'login' }, inAppNotice(), slot);
+  const box = h('div', { class: 'login' }, inAppNotice(), unsentNotice(), slot);
   if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith('YOUR_')) {
     slot.textContent = '網站尚未設定 Google 登入（GOOGLE_CLIENT_ID）。';
     return box;
@@ -193,7 +225,7 @@ export function loginControls() {
 }
 
 /** 使用中登入過期：以對話框重新登入，保留頁面上尚未儲存的內容。 */
-export function showRelogin() {
+export function showRelogin({ switching = false } = {}) {
   if (document.getElementById('relogin')) return;
   const previous = lastMe;
   const dialog = h('dialog', { id: 'relogin', class: 'sheet', 'aria-labelledby': 'relogin-title' });
@@ -207,6 +239,7 @@ export function showRelogin() {
         toast('登入沒有成功，請再試一次。', 'error');
         return;
       }
+      if (!acceptSwitch(previous, me)) return;
       if (!previous || me.email !== previous.email || me.role !== previous.role || me.status !== previous.status) {
         location.reload();
         return;
@@ -219,8 +252,8 @@ export function showRelogin() {
     }
   };
   dialog.append(
-    h('h2', { id: 'relogin-title' }, '請重新登入'),
-    h('p', {}, '登入已過期。重新登入後，可繼續剛才的操作。'),
+    h('h2', { id: 'relogin-title' }, switching === true ? '切換帳號登入' : '請重新登入'),
+    h('p', {}, switching === true ? '請選擇原本記下那些紀錄的帳號；登入後會自動送出。' : '登入已過期。重新登入後，可繼續剛才的操作。'),
     loginControls(),
     h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => dialog.close() }, '稍後再說'));
   document.body.append(dialog);
@@ -228,6 +261,12 @@ export function showRelogin() {
 }
 
 export function statusPanel(me, minRole) {
+  const panel = statusCard(me, minRole);
+  const notice = isMock ? null : unsentNotice();
+  if (notice) panel.prepend(notice);
+  return panel;
+}
+function statusCard(me, minRole) {
   if (me.status === 'pending') {
     return h('section', { class: 'card gate' },
       h('h2', {}, '已送出申請，等待隊長核准'),

@@ -10,6 +10,7 @@ import {
 } from './relay-calc.js';
 
 const UNDO_MS = 30000;
+const CLOCK_WARN_MS = 30000;
 const DELAY_REASONS = ['等待下一棒', '塞車', '找不到停車位', '走錯路', '受傷或不舒服', '其他'];
 // 與後端相同；不符合的連結一律不做成超連結
 const SHARE_LINK = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
@@ -113,6 +114,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   // 標題常駐，只在文字改變時更新，朗讀軟體才不會每 30 秒重唸一次
   const heading = h('h3', { class: 'track-now', 'aria-live': 'polite' }, '進度載入中');
   const sync = h('div', { class: 'track-sync', role: 'status' });
+  const noticeBox = h('div');
   const queueBox = h('div');
   const body = h('div');
   const alerts = h('div');
@@ -121,7 +123,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   const status = h('div', { class: 'track-status' }, heading, body, alerts, controls, extra);
   const share = h('div', { class: 'track-share' });
   const el = h('section', { class: 'card track', 'aria-labelledby': 'h-track' },
-    h('h2', { id: 'h-track' }, '即時進度'), sync, queueBox, status, share);
+    h('h2', { id: 'h-track' }, '即時進度'), sync, noticeBox, queueBox, status, share);
   let recent = null; // 剛按下的交棒：{ eventId, count, at, until }
   let recentTimer = 0;
   let busy = false; // 舊後端打卡送出中
@@ -150,8 +152,16 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
     else if (s.problem === 'offline') { level = 'warn'; text = `離線${waiting}${last ? `・最後更新 ${last}` : ''}`; }
     else if (s.problem) { level = 'warn'; text = `${s.problemText}${waiting}${last ? `・最後更新 ${last}` : ''}`; }
     else if (s.pending) text = `傳送中${waiting}`;
-    else if (s.blocked.length) { level = 'warn'; text = `有 ${s.blocked.length} 筆紀錄被拒絕，請看下方${last ? `・最後更新 ${last}` : ''}`; }
+    else if (s.blocked.length) { level = 'warn'; text = `有 ${s.blocked.length} 筆紀錄${s.blocked.every((i) => i.stale) ? '需要處理' : '被拒絕'}，請看下方${last ? `・最後更新 ${last}` : ''}`; }
     const legacy = !store.practice && !!store.data && !store.v2;
+    if (s.others.count) { level = 'warn'; text += `・另一個帳號 ${s.others.count} 筆未送出`; }
+    const gap = Math.abs(s.clockGap) > CLOCK_WARN_MS ? Math.round(Math.abs(s.clockGap) / 1000) : 0;
+    paint(noticeBox, [s.others, gap], () => [
+      s.others.count ? h('div', { class: 'notice notice-warn' },
+        h('p', {}, `這台裝置有另一個帳號${s.others.names.length ? `（${s.others.names.join('、')}）` : ''}的 ${s.others.count} 筆交棒紀錄尚未送出，請用原本的帳號登入。`),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: () => showRelogin({ switching: true }) }, '切換帳號登入')) : null,
+      gap ? h('p', { class: 'notice notice-warn' }, `這支手機的時間與伺服器相差約 ${gap} 秒，請開啟自動設定時間。`) : null,
+    ]);
     paint(sync, [level, text, legacy, s.memoryOnly], () => [
       h('span', { class: `sync-dot sync-${level}`, 'aria-hidden': 'true' }), h('span', {}, text),
       s.problem === 'expired' && !store.practice
@@ -159,16 +169,25 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
       s.memoryOnly ? h('p', { class: 'sync-note' }, '這台裝置無法儲存資料，紀錄送出前請勿關閉頁面。') : null,
       legacy ? h('p', { class: 'sync-note' }, '後端尚未更新，新功能暫時無法使用。') : null,
     ]);
-    paint(queueBox, s.blocked.map((i) => [i.event.eventId, i.error]), () => s.blocked.length && h('div', { class: 'notice notice-error' },
-      h('p', {}, `有 ${s.blocked.length} 筆紀錄沒有被接受，需要處理：`),
-      s.blocked.map((item) => h('div', { class: 'queue-item' },
-        h('p', {}, `${handoffName(item.event.count)}・${clock(toMs(item.event.at) ?? toMs(item.event.deviceAt), { seconds: true })}・${item.error}`),
-        h('div', { class: 'btn-row' },
-          h('button', { type: 'button', class: 'btn btn-small', onclick: () => store.retry(item.event.eventId) }, '重試'),
-          h('button', {
-            type: 'button', class: 'btn btn-danger btn-small',
-            onclick: () => { if (confirm('刪除這筆沒有送出的紀錄？')) store.drop(item.event.eventId); },
-          }, '刪除'))))));
+    const button = (label, cls, onclick) => h('button', { type: 'button', class: `btn ${cls} btn-small`, onclick }, label);
+    const itemBox = (item, ...buttons) => h('div', { class: 'queue-item' },
+      h('p', {}, `${handoffName(item.event.count)}・${dateClock(toMs(item.event.at) ?? toMs(item.event.deviceAt), { seconds: true })}・${item.error}`),
+      h('div', { class: 'btn-row' }, buttons));
+    const drop = (item, question) => () => { if (confirm(question)) store.drop(item.event.eventId); };
+    const stale = s.blocked.filter((i) => i.stale);
+    const refused = s.blocked.filter((i) => !i.stale);
+    paint(queueBox, s.blocked.map((i) => [i.event.eventId, i.error]), () => [
+      refused.length ? h('div', { class: 'notice notice-error' },
+        h('p', {}, `有 ${refused.length} 筆紀錄沒有被接受，需要處理：`),
+        refused.map((item) => itemBox(item,
+          button('重試', '', () => store.retry(item.event.eventId)),
+          button('刪除', 'btn-danger', drop(item, '刪除這筆沒有送出的紀錄？'))))) : null,
+      stale.length ? h('div', { class: 'notice notice-error' },
+        h('p', {}, `有 ${stale.length} 筆交棒沒有計入目前進度，需要處理：`),
+        stale.map((item) => itemBox(item,
+          button('改送到目前場次', '', () => store.resend(item.event.eventId)),
+          button('丟棄', 'btn-danger', drop(item, '丟棄這筆舊場次的交棒？'))))) : null,
+    ]);
   }
 
   // ---- 交棒 ----

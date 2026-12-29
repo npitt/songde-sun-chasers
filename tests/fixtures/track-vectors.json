@@ -5,6 +5,7 @@
  "event 輸入：{ id, run, kind: \"handoff\"|\"undo\"|\"delay\"|\"ready\"|\"fix\", count: 0-30, at: ISO 字串（UTC、含毫秒）或 null, by: 暱稱, car: \"A\"|\"B\"|\"\", delayMin: 整數或 null, reason, refId, field: \"arrived\"|\"ready\"|\"\", value: 布林, manual: 布林（補登） }。用不到的欄位為 null、空字串或 false。at 是後端換算後的採用時間，歸納時不看 deviceAt。",
  "outcomes：把 events 依序逐筆送出時每一筆應得到的 outcome（accepted / replayed / duplicate / conflict / stale），與 events 等長；null 表示這組不檢查（資料不可能經由 API 寫入）。復原的權限與 35 秒限制不屬於歸納，不在此測。",
  "expected 輸出：log = 從 count 0 起連續的有效時間；handoffs = 所有採用的交接（count 遞增）；missing = 小於最大採用 count 但沒有採用值的 count；conflicts = 依 count 遞增，每個 count 至多一筆，order 優先於 time；ready 的鍵是 count 字串，沒有任何內容的 count 不出現；current = 最大採用 count + 1（0 = 未出發，31 = 已抵達終點）。",
+ "採用規則：每個 count 的候選是第一筆未復原的回報（有 fix 則為 fix）。依候選事件的列序逐一決定：早於前面（count 較小）任一已採用時間 → 不採用；晚於後面（count 較大）任一已採用時間 → 一般回報不採用，fix 則採用並把那些後面的交接改為不採用。全部處理完，再依同樣順序看一次沒採用的，和目前已採用的前後都相合就採用。沒採用的 count 標 order 衝突。",
  "conflicts[].reports 依列序列出該交接目前所有未復原的回報（含有效的那一筆；有 fix 時 fix 排第一，fix 之前的回報不列）。reports[].delayMin 是該筆自己附帶的值，沒有則為 0。",
  "handoffs[].delayMin／reason：有 delay 事件取最後一筆，否則取有效回報自己附帶的值，都沒有則為 0 與空字串。有效的交棒被 undo 復原、或整個交接被 at 為 null 的 fix 作廢時，該 count 在那之前的 delay 事件一併失效；fix 採用時間或復原未被採用的回報則不影響。",
  "outcome 判斷：id 已存在 → replayed；run 不是目前場次 → stale；handoff 或 fix 使自己的 count 有 order 衝突，或新造成其他 count 的 order 衝突 → conflict；handoff 不是有效值且與有效值相差 ≤60 秒 → duplicate、>60 秒 → conflict；其餘 accepted。"
@@ -183,14 +184,14 @@
   ],
   "outcomes": ["accepted","accepted","conflict","conflict"],
   "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T00:42:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T00:42:00.000Z","eventId":"a1","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[],"conflicts":[{"count":2,"reason":"order","reports":[{"eventId":"b2","at":"2027-04-10T00:41:00.000Z","by":"乙","car":"B","delayMin":0},{"eventId":"a2","at":"2027-04-10T01:22:00.000Z","by":"甲","car":"A","delayMin":0}]}],"ready":{},"current":2} },
-{ "name": "22 補登的時間晚於後一棒：後一棒變成 order 衝突，這次補登的 outcome 是 conflict", "run": "r1",
+{ "name": "22 缺口的回報晚於後面已採用的交接：不採用、標 order 衝突，後面的交接不受影響", "run": "r1",
   "events": [
     {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
     {"id":"a2","run":"r1","kind":"handoff","count":2,"at":"2027-04-10T01:22:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
     {"id":"m1","run":"r1","kind":"handoff","count":1,"at":"2027-04-10T01:30:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":true}
   ],
   "outcomes": ["accepted","accepted","conflict"],
-  "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T01:30:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T01:30:00.000Z","eventId":"m1","by":"甲","car":"A","delayMin":0,"reason":"","manual":true,"fixed":false}],"missing":[],"conflicts":[{"count":2,"reason":"order","reports":[{"eventId":"a2","at":"2027-04-10T01:22:00.000Z","by":"甲","car":"A","delayMin":0}]}],"ready":{},"current":2} },
+  "expected": {"log":["2027-04-10T00:00:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":2,"at":"2027-04-10T01:22:00.000Z","eventId":"a2","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[1],"conflicts":[{"count":1,"reason":"order","reports":[{"eventId":"m1","at":"2027-04-10T01:30:00.000Z","by":"甲","car":"A","delayMin":0}]}],"ready":{},"current":3} },
 { "name": "23 與前一個有效時間相同：可以採用", "run": "r1",
   "events": [
     {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
@@ -327,6 +328,53 @@
     {"id":"a1x","run":"r1","kind":"handoff","count":1,"at":"2027-04-10T00:45:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false}
   ],
   "outcomes": ["accepted","accepted","accepted","accepted","accepted"],
-  "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T00:45:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T00:45:00.000Z","eventId":"a1x","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[],"conflicts":[],"ready":{},"current":2} }
+  "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T00:45:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T00:45:00.000Z","eventId":"a1x","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[],"conflicts":[],"ready":{},"current":2} },
+{ "name": "34 一般交棒晚到又超出範圍：不採用，之後復原它即回到原狀", "run": "r1",
+  "events": [
+    {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a2","run":"r1","kind":"handoff","count":2,"at":"2027-04-10T01:22:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a3","run":"r1","kind":"handoff","count":3,"at":"2027-04-10T02:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"b1","run":"r1","kind":"handoff","count":1,"at":"2027-04-10T02:10:00.000Z","by":"乙","car":"B","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"u1","run":"r1","kind":"undo","count":1,"at":"2027-04-10T02:10:10.000Z","by":"乙","car":"B","delayMin":null,"reason":"","refId":"b1","field":"","value":false,"manual":false}
+  ],
+  "outcomes": ["accepted","accepted","accepted","conflict","accepted"],
+  "expected": {"log":["2027-04-10T00:00:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":2,"at":"2027-04-10T01:22:00.000Z","eventId":"a2","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":3,"at":"2027-04-10T02:00:00.000Z","eventId":"a3","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[1],"conflicts":[],"ready":{},"current":4} },
+{ "name": "35 缺口的回報在前後範圍內（與後一次同時間也可以）：採用", "run": "r1",
+  "events": [
+    {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a2","run":"r1","kind":"handoff","count":2,"at":"2027-04-10T01:22:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a3","run":"r1","kind":"handoff","count":3,"at":"2027-04-10T02:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"b1","run":"r1","kind":"handoff","count":1,"at":"2027-04-10T01:22:00.000Z","by":"乙","car":"B","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false}
+  ],
+  "outcomes": ["accepted","accepted","accepted","accepted"],
+  "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T01:22:00.000Z","2027-04-10T01:22:00.000Z","2027-04-10T02:00:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T01:22:00.000Z","eventId":"b1","by":"乙","car":"B","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":2,"at":"2027-04-10T01:22:00.000Z","eventId":"a2","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":3,"at":"2027-04-10T02:00:00.000Z","eventId":"a3","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[],"conflicts":[],"ready":{},"current":4} },
+{ "name": "36 fix 不受此限：採用裁決的時間，後面時間較早的交接改為 order 衝突", "run": "r1",
+  "events": [
+    {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a2","run":"r1","kind":"handoff","count":2,"at":"2027-04-10T01:22:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a3","run":"r1","kind":"handoff","count":3,"at":"2027-04-10T02:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"b1","run":"r1","kind":"handoff","count":1,"at":"2027-04-10T02:10:00.000Z","by":"乙","car":"B","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"f1","run":"r1","kind":"fix","count":1,"at":"2027-04-10T01:40:00.000Z","by":"隊長","car":"","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false}
+  ],
+  "outcomes": ["accepted","accepted","accepted","conflict","conflict"],
+  "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T01:40:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T01:40:00.000Z","eventId":"f1","by":"隊長","car":"","delayMin":0,"reason":"","manual":false,"fixed":true},{"count":3,"at":"2027-04-10T02:00:00.000Z","eventId":"a3","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[2],"conflicts":[{"count":2,"reason":"order","reports":[{"eventId":"a2","at":"2027-04-10T01:22:00.000Z","by":"甲","car":"A","delayMin":0}]}],"ready":{},"current":4} },
+{ "name": "37 擋住它的後一次交接被復原後：原本不採用的回報自動生效", "run": "r1",
+  "events": [
+    {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a2","run":"r1","kind":"handoff","count":2,"at":"2027-04-10T00:30:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"b1","run":"r1","kind":"handoff","count":1,"at":"2027-04-10T00:42:00.000Z","by":"乙","car":"B","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"u2","run":"r1","kind":"undo","count":2,"at":"2027-04-10T00:30:20.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"a2","field":"","value":false,"manual":false}
+  ],
+  "outcomes": ["accepted","accepted","conflict","accepted"],
+  "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T00:42:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T00:42:00.000Z","eventId":"b1","by":"乙","car":"B","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[],"conflicts":[],"ready":{},"current":2} },
+{ "name": "38 fix 擠掉擋路的交接後：原本不採用、現在順序相合的回報生效", "run": "r1",
+  "events": [
+    {"id":"a0","run":"r1","kind":"handoff","count":0,"at":"2027-04-10T00:00:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"a3","run":"r1","kind":"handoff","count":3,"at":"2027-04-10T00:50:00.000Z","by":"甲","car":"A","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"b2","run":"r1","kind":"handoff","count":2,"at":"2027-04-10T01:22:00.000Z","by":"乙","car":"B","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false},
+    {"id":"f1","run":"r1","kind":"fix","count":1,"at":"2027-04-10T01:00:00.000Z","by":"隊長","car":"","delayMin":null,"reason":"","refId":"","field":"","value":false,"manual":false}
+  ],
+  "outcomes": ["accepted","accepted","conflict","conflict"],
+  "expected": {"log":["2027-04-10T00:00:00.000Z","2027-04-10T01:00:00.000Z","2027-04-10T01:22:00.000Z"],"handoffs":[{"count":0,"at":"2027-04-10T00:00:00.000Z","eventId":"a0","by":"甲","car":"A","delayMin":0,"reason":"","manual":false,"fixed":false},{"count":1,"at":"2027-04-10T01:00:00.000Z","eventId":"f1","by":"隊長","car":"","delayMin":0,"reason":"","manual":false,"fixed":true},{"count":2,"at":"2027-04-10T01:22:00.000Z","eventId":"b2","by":"乙","car":"B","delayMin":0,"reason":"","manual":false,"fixed":false}],"missing":[],"conflicts":[{"count":3,"reason":"order","reports":[{"eventId":"a3","at":"2027-04-10T00:50:00.000Z","by":"甲","car":"A","delayMin":0}]}],"ready":{},"current":3} }
 ]
 }

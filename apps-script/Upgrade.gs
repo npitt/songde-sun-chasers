@@ -8,46 +8,42 @@
 var RELAY_BACKUPS = { Legs: '備份_Legs_v1', Settings: '備份_Settings_v1' };
 var RELAY_SHEETS = ['Slots', 'TrackEvents', 'RelayLog'];
 
-/** 每個檔案各列幾個這一版一定要有的函式；漏貼檔案或貼到舊版時可以指出是哪一個。 */
+/** 每個 .gs 檔尾都有同一個版本字串；漏貼、貼到舊版或沒貼完整時指出是哪一個。修改任何檔案的版本時要全部一起改。 */
 function checkFilesComplete_() {
-  var required = [
-    ['Auth.gs', 'verifyIdToken_', function () { return verifyIdToken_; }],
-    ['Auth.gs', 'loadUsers_', function () { return loadUsers_; }],
-    ['Code.gs', 'doPost', function () { return doPost; }],
-    ['Code.gs', 'getActions_', function () { return getActions_; }],
-    ['Config.gs', 'RELAY_CONFIG_RANGES', function () { return RELAY_CONFIG_RANGES; }],
-    ['Drive.gs', 'getDriveFile_', function () { return getDriveFile_; }],
-    ['Legs.gs', 'effectiveLeg_', function () { return effectiveLeg_; }],
-    ['Legs.gs', 'actionSetPace_', function () { return actionSetPace_; }],
-    ['Legs.gs', 'actionApplyCalibration_', function () { return actionApplyCalibration_; }],
-    ['Media.gs', 'actionListMedia_', function () { return actionListMedia_; }],
-    ['RelayLog.gs', 'newRelayLog_', function () { return newRelayLog_; }],
-    ['RelayLog.gs', 'actionListRelayLog_', function () { return actionListRelayLog_; }],
-    ['Setup.gs', 'checkHeadersPresent_', function () { return checkHeadersPresent_; }],
-    ['Store.gs', 'writeCells_', function () { return writeCells_; }],
-    ['Store.gs', 'parseJsonObject_', function () { return parseJsonObject_; }],
-    ['Track.gs', 'reduceTrack_', function () { return reduceTrack_; }],
-    ['Track.gs', 'planTrackImport_', function () { return planTrackImport_; }],
-    ['Uploads.gs', 'actionInitUpload_', function () { return actionInitUpload_; }],
-    ['Users.gs', 'renameRunner_', function () { return renameRunner_; }],
-    ['Validate.gs', 'isMapUrl_', function () { return isMapUrl_; }]
+  var files = [
+    ['Auth.gs', function () { return FILE_VERSION_AUTH; }],
+    ['Code.gs', function () { return FILE_VERSION_CODE; }],
+    ['Config.gs', function () { return FILE_VERSION_CONFIG; }],
+    ['Drive.gs', function () { return FILE_VERSION_DRIVE; }],
+    ['Legs.gs', function () { return FILE_VERSION_LEGS; }],
+    ['Media.gs', function () { return FILE_VERSION_MEDIA; }],
+    ['RelayLog.gs', function () { return FILE_VERSION_RELAY_LOG; }],
+    ['Setup.gs', function () { return FILE_VERSION_SETUP; }],
+    ['Store.gs', function () { return FILE_VERSION_STORE; }],
+    ['Track.gs', function () { return FILE_VERSION_TRACK; }],
+    ['Upgrade.gs', function () { return FILE_VERSION_UPGRADE; }],
+    ['Uploads.gs', function () { return FILE_VERSION_UPLOADS; }],
+    ['Users.gs', function () { return FILE_VERSION_USERS; }],
+    ['Validate.gs', function () { return FILE_VERSION_VALIDATE; }]
   ];
-  var missing = required.filter(function (item) {
-    try { return !item[2](); } catch (err) { return true; }
-  }).map(function (item) { return item[0] + '（' + item[1] + '）'; });
-
-  if (!missing.length) {
+  var problems = [];
+  files.forEach(function (file) {
+    var version = null;
+    try { version = file[1](); } catch (err) { /* 檔案不存在或是舊版，沒有這個常數 */ }
+    if (version !== FILE_VERSION_UPGRADE) problems.push(file[0]);
+  });
+  if (!problems.length) {
     try {
       var actions = getActions_();
-      ['setPace', 'applyCalibration', 'listRelayLog'].concat(Object.keys(actions)).forEach(function (name) {
-        if (!actions[name] || typeof actions[name].handler !== 'function') missing.push('Code.gs（操作 ' + name + '）');
+      Object.keys(actions).forEach(function (name) {
+        if (typeof actions[name].handler !== 'function') problems.push('Code.gs（操作 ' + name + '）');
       });
     } catch (err) { // 對照表引用了不存在的處理函式
-      missing.push('Code.gs 對照表用到的函式（' + err.message + '）');
+      problems.push('Code.gs 對照表用到的函式（' + err.message + '）');
     }
   }
-  if (missing.length) {
-    throw new Error('程式檔案不完整，沒有做任何變更。請把所有 .gs 檔重新貼上並儲存後再執行。缺少或不是最新版：' + missing.join('、'));
+  if (problems.length) {
+    throw new Error('程式檔案不完整，沒有做任何變更。請把所有 .gs 檔重新完整貼上並儲存後再執行。缺少或不是最新版：' + problems.join('、'));
   }
 }
 
@@ -215,10 +211,8 @@ function majority_(legs, field) {
 function planEvents_(spreadsheet, plan) {
   var settings = readSettings_();
   var result = planTrackImport_(settings, spreadsheet.getSheetByName('TrackEvents') ? loadTrackEvents_() : []);
-  if (result.mismatch) {
-    throw new Error('Settings 的 trackLog 與 TrackEvents 的第 ' + result.mismatch + ' 筆不一致，後面卻又相同，可能是手動改過，沒有做任何變更。' +
-      '請把 trackLog 那一格改回與 trackSynced 相同的內容再執行一次；要更正時間請由隊長在網站上操作。');
-  }
+  if (result.problem) throw new Error('沒有做任何變更。' + result.problem + '。處理後再執行一次。');
+  plan.newRun = result.newRun;
   plan.events = result.events;
   plan.lines = plan.lines.concat(result.notes);
   var added = result.events.filter(function (event) { return event.kind === 'handoff'; }).length;
@@ -243,7 +237,7 @@ function migrateRelayV2_(spreadsheet, isNew) {
   ['Legs'].concat(RELAY_SHEETS).forEach(function (name) { ensureSheet_(spreadsheet, name); });
   ensureLegRows_();
   appendRecords_('Slots', plan.slots);
-  appendRecords_('TrackEvents', plan.events.map(toTrackRecord_));
+  saveTrackEvents_({ newRun: plan.newRun, imported: plan.events }, []);
   SpreadsheetApp.flush();
 
   var after = legsSnapshot_();
@@ -265,3 +259,6 @@ function legsSnapshot_() {
   });
   return out;
 }
+
+/** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
+var FILE_VERSION_UPGRADE = 'relay-v2-20270101';
