@@ -75,7 +75,7 @@ const places = [
   { id: 'p2', category: 'food', name: '示範麵店', mapUrl: '', note: '', ownerEmail: 'runner2@example.com', deleted: false },
 ];
 const placeDto = (p, me) => ({
-  id: p.id, category: p.category, name: p.name, mapUrl: p.mapUrl, note: p.note,
+  id: p.id, category: p.category, name: p.name, mapUrl: isMapUrl(p.mapUrl) ? p.mapUrl : '', hasStoredUrl: p.mapUrl !== '' && !isMapUrl(p.mapUrl), note: p.note,
   addedBy: users.find((u) => u.email === p.ownerEmail)?.nickname || '未設定暱稱', mine: p.ownerEmail === me.email,
 });
 
@@ -174,14 +174,16 @@ function checkUndo(me, event) {
   const used = handoffs.some((x) => x.eventId === target.id);
   if (used && handoffs.some((x) => x.count === event.count + 1)) fail('BAD_REQUEST', '下一棒已經交接，不能復原，請聯絡隊長更正');
 }
-/** 隊長更正後順序不合時的說明；handoffs 是更正之前的有效交接。 */
-function fixWarning(handoffs, event) {
+const handoffLabel = (count) => (count === 0 ? '第 1 棒出發' : count === 30 ? '抵達終點' : `第 ${count} 次交接`);
+/** 隊長更正後順序不合時的說明；handoffs 是更正之前的有效交接，conflicts 是更正之後的衝突。 */
+function fixWarning(handoffs, conflicts, event) {
   const at = Date.parse(event.at);
-  const name = (count) => (count === 0 ? '第 1 棒出發' : count === 30 ? '抵達終點' : `第 ${count} 次交接`);
   const before = handoffs.filter((x) => x.count < event.count && Date.parse(x.at) > at).at(-1);
-  if (before) return `這個時間早於${name(before.count)}，因此沒有採用，這次交接已標示為待確認`;
-  const after = handoffs.find((x) => x.count > event.count && Date.parse(x.at) < at);
-  return after ? `這個時間晚於${name(after.count)}，後面的交接已標示為待確認` : '更正後的時間順序不合，相關的交接已標示為待確認';
+  if (before) return `這個時間早於${handoffLabel(before.count)}，因此沒有採用，這次交接已標示為待確認`;
+  const broken = handoffs.filter((x) => x.count > event.count && Date.parse(x.at) < at);
+  if (!broken.length) return '更正後的時間順序不合，相關的交接已標示為待確認';
+  const marked = conflicts.some((c) => broken.some((x) => x.count === c.count));
+  return `這個時間晚於${handoffLabel(broken[0].count)}${marked ? '，後面的交接已標示為待確認' : '，那次交接已改用另一筆回報的時間'}`;
 }
 /** 補登的時間必須在前後兩次有效交接之間，否則會讓別的交接失效。 */
 function checkLate(event) {
@@ -496,7 +498,10 @@ const actions = {
     }
     const { handoffs } = trackNow();
     if (!existing) addEvent(event);
-    return { ...trackState(me), outcome, ...(kind === 'fix' && outcome === 'conflict' ? { warning: fixWarning(handoffs, event) } : {}) };
+    const warning = outcome !== 'conflict' ? ''
+      : kind === 'fix' ? fixWarning(handoffs, trackNow().conflicts, event)
+        : kind === 'undo' ? `已復原，但${handoffLabel(count)}剩下的回報時間和前後的交接不合，因此沒有採用，已標示為待確認` : '';
+    return { ...trackState(me), outcome, ...(warning ? { warning } : {}) };
   },
   resetTrack(me, { confirm: word }) {
     requireRole(me, 'admin');
@@ -521,13 +526,15 @@ const actions = {
     const visible = places.filter((p) => !p.deleted && (me.role !== 'guest' || !['stay', 'trip'].includes(p.category)));
     return { places: visible.map((p) => placeDto(p, me)) };
   },
-  savePlace(me, { id, category, name, mapUrl = '', note = '' }) {
+  savePlace(me, { id, category, name, mapUrl = '', note = '', clearUrl = false }) {
     requireRole(me, 'member');
     if (!['food', 'stay', 'trip', 'other'].includes(category) || !String(name || '').trim()) fail('BAD_REQUEST', '請填寫名稱');
     let place = id ? places.find((p) => p.id === id && !p.deleted) || fail('NOT_FOUND') : null;
     if (place && me.role !== 'admin' && place.ownerEmail !== me.email) fail('FORBIDDEN', '只能修改自己新增的地點');
     if (!place) { place = { id: `p${places.length + 1}`, ownerEmail: me.email, deleted: false }; places.push(place); }
-    Object.assign(place, { category, name: String(name).trim(), mapUrl, note });
+    // 和後端相同：保留著不合規則的原值時，空白表示沒有改動，要移除得明確指定
+    const keep = mapUrl === '' && !clearUrl && place.mapUrl && !isMapUrl(place.mapUrl);
+    Object.assign(place, { category, name: String(name).trim(), mapUrl: keep ? place.mapUrl : mapUrl, note });
     return placeDto(place, me);
   },
   deletePlace(me, { id }) {

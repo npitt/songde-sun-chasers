@@ -160,6 +160,99 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
   });
 }
 
+describe('比賽模式流程（Mock）', () => {
+  /** 以某個示範身分直接送出一筆事件（分鐘為幾分鐘前），再讓畫面更新。 */
+  const inject = (page, list) => page.evaluate(async (items) => {
+    const { mockCall } = await import('./js/mock.js');
+    const { run } = await mockCall('getTrack', {});
+    for (const [role, kind, count, min] of items) {
+      const now = new Date().toISOString();
+      const at = min === null ? null : new Date(Date.now() - min * 60000).toISOString();
+      await mockCall('checkIn', { eventId: crypto.randomUUID(), run, kind, count, deviceAt: now, sentAt: now, at }, role);
+    }
+    window.dispatchEvent(new Event('online'));
+  }, list);
+  const local = (min) => new Date(Date.now() - min * 60000 + 8 * 3600e3).toISOString().slice(0, 16);
+
+  test('車長：交棒、復原、補登漏報；復原後剩下的回報不合時有明確說明', async () => {
+    const v = await visit('relay.html?mock=1&role=member');
+    try {
+      const card = v.page.locator('.track');
+      await inject(v.page, [['member', 'handoff', 0, 90], ['member', 'handoff', 1, 60], ['member', 'handoff', 3, 20]]);
+      await card.getByText('第 2 棒交接沒有紀錄', { exact: false }).waitFor();
+      await card.locator('.track-main').click();
+      await card.locator('.track-undo').click();
+      await v.page.getByText('已復原，回到上一個狀態。').waitFor();
+      await card.getByText('確認交棒（第 4 棒', { exact: false }).waitFor();
+      await card.getByText('忘了按？補登實際時間').click();
+      await card.locator('.track-late[open] select').selectOption('2');
+      await card.locator('.track-late[open] input').fill(local(40));
+      await card.getByRole('button', { name: '用這個時間補登' }).click();
+      await card.getByText('第 2 棒交接沒有紀錄', { exact: false }).waitFor({ state: 'detached' });
+      // 第 4 次交接：這一車剛按下，另一車回報 15 分鐘前；第 3 次作廢後改補登為 5 分鐘前
+      await card.locator('.track-main').click();
+      await card.locator('.track-undo').waitFor();
+      await v.page.waitForTimeout(500);
+      await inject(v.page, [['captainb', 'handoff', 4, 15], ['admin', 'fix', 3, null], ['captainb', 'handoff', 3, 5]]);
+      await card.getByText('第 4 棒交接：兩車回報不同，待隊長確認').waitFor();
+      await card.locator('.track-undo').click();
+      await v.page.getByText('已復原，但第 4 次交接剩下的回報時間和前後的交接不合，因此沒有採用，已標示為待確認').waitFor();
+      await card.getByText('第 4 棒交接：時間順序不合，待隊長確認').waitFor();
+      await card.getByRole('heading', { name: /^第 4 棒/ }).waitFor();
+      clean(v);
+    } finally { await v.context.close(); }
+  });
+
+  test('admin：裁決衝突；更正造成後面失效時顯示警告；再更正回來即恢復', async () => {
+    const v = await visit('relay.html?mock=1&role=admin');
+    try {
+      const card = v.page.locator('.track');
+      await inject(v.page, [['member', 'handoff', 0, 90], ['member', 'handoff', 1, 60], ['member', 'handoff', 2, 30], ['captainb', 'handoff', 2, 20]]);
+      const box = card.locator('.conflict');
+      await box.getByText('第 2 棒交接：兩車回報不同，待隊長確認').waitFor();
+      await box.getByRole('button', { name: /^採用 .*B 車/ }).click();
+      await box.waitFor({ state: 'detached' });
+      await v.page.locator('#tab-settings').click();
+      await v.page.getByText('更正某一次的交接時間').click();
+      const fix = v.page.locator('details[open]', { hasText: '更正某一次' });
+      const correct = async (min) => {
+        await fix.locator('select').selectOption('1');
+        await fix.locator('input[type=datetime-local]').fill(local(min));
+        await fix.getByRole('button', { name: '更正時間' }).click();
+      };
+      await correct(10);
+      await v.page.getByText('這個時間晚於第 2 次交接，後面的交接已標示為待確認').waitFor();
+      await box.getByText('第 2 棒交接：時間順序不合，待隊長確認').waitFor();
+      await correct(55);
+      await box.waitFor({ state: 'detached' });
+      clean(v);
+    } finally { await v.context.close(); }
+  });
+
+  test('地點：原本的連結不合規則時，勾選才會移除', async () => {
+    const patch = "places[0].mapUrl = 'https://evil.example/secret';";
+    const v = await visit('route.html?mock=1&role=admin', VIEWPORTS.mobile, { mockPatch: patch });
+    try {
+      const row = v.page.locator('.place', { hasText: '示範早餐店' });
+      const edit = async (check) => {
+        await row.getByRole('button', { name: '修改' }).click();
+        const box = v.page.getByLabel('移除原本的連結');
+        assert.equal(await box.isChecked(), false);
+        await layout(v.page, '修改地點');
+        if (check) await box.check();
+        await v.page.getByRole('button', { name: '儲存修改' }).click();
+        await v.page.getByRole('button', { name: '儲存修改' }).waitFor({ state: 'detached' });
+      };
+      await edit(false);
+      await edit(true); // 沒勾選時選項仍在
+      await row.getByRole('button', { name: '修改' }).click();
+      assert.equal(await v.page.getByLabel('移除原本的連結').count(), 0);
+      assert.equal((await v.page.content()).includes('evil.example'), false);
+      clean(v);
+    } finally { await v.context.close(); }
+  });
+});
+
 describe('XSS 與連結白名單', () => {
   const XSS = '<img src=x onerror="window.__xss=1">';
   const s = JSON.stringify(XSS);

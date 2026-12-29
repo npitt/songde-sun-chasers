@@ -2,32 +2,66 @@
 // 與後端 Track.gs 的 reduceTrack_ 規則相同，兩邊以 tests/fixtures/track-vectors.json 驗證。
 
 const LAST = 30;
+const KINDS = ['handoff', 'undo', 'delay', 'ready', 'fix'];
 const SAME_MS = 60000; // 兩車回報相差在一分鐘內視為同一次交接
 const time = (e) => (e.at === null || e.at === undefined ? NaN : Date.parse(e.at));
 
+/** 目前場次中可用的事件；相同 id 只取第一筆，看不懂的資料略過。 */
+function usableEvents(events, run) {
+  const seen = new Set();
+  return events.filter((e) => {
+    if (seen.has(e.id)) return false;
+    seen.add(e.id);
+    if (e.run !== run || !KINDS.includes(e.kind) || !Number.isInteger(e.count) || e.count < 0 || e.count > LAST) return false;
+    return (e.kind === 'fix' && e.at === null) || !Number.isNaN(time(e));
+  });
+}
+
 /**
- * 決定每個 count 的第一筆回報是否採用；採用的時間必須隨 count 遞增（可相等）。
- * 依收到的順序處理：順序不合時，先被採用的優先，晚到的補報不會讓後面的交接失效。
- * 例外是隊長的 fix：可以擠掉後面時間較早的交接，但仍不可早於前面已採用的時間。
- * 最後再看一次沒被採用的，擋住它的交接若已被 fix 擠掉就可以採用。
+ * 依收到的順序逐筆推進，回傳 { live, adopted, delays }；與後端的 foldTrack_ 相同。
+ * live[count]：未復原的回報，依收到的順序。adopted[count]：採用的那一筆或 null；採用的時間必須隨 count 遞增（可相等）。
+ *   - 一般回報：這個 count 還沒有採用的，而且時間在前後已採用的交接之間，才採用；它不會影響別的交接。
+ *   - undo：拿掉那一筆回報。
+ *   - fix：取代這個 count 之前的全部回報，at 為 null 則是全部作廢。早於前面已採用的時間就不採用；
+ *     否則採用，並讓後面時間較早的交接失去採用。只有 fix 能讓別的交接失去採用。
+ *   - undo 與 fix 之後，依收到的順序逐一檢查沒有採用的回報，補進空的位置；不會擠掉任何已採用的。
  */
-function adoptReports(accepted, byCount) {
-  const adopted = byCount.map(() => false);
-  const at = (count) => time(byCount[count].reports[0]);
-  const tooEarly = (count) => adopted.some((used, other) => used && other < count && at(other) > at(count));
-  const tooLate = (count) => adopted.flatMap((used, other) => (used && other > count && at(other) < at(count) ? [other] : []));
-  const queue = accepted.filter((e) => byCount[e.count].reports[0] === e).map((e) => e.count);
-  for (const count of queue) {
-    if (tooEarly(count)) continue;
-    const after = tooLate(count);
-    if (after.length && byCount[count].reports[0].kind !== 'fix') continue;
-    for (const other of after) adopted[other] = false;
-    adopted[count] = true;
-  }
-  for (const count of queue) {
-    if (!adopted[count] && !tooEarly(count) && !tooLate(count).length) adopted[count] = true;
-  }
-  return adopted;
+function foldTrack(usable) {
+  const live = Array.from({ length: LAST + 1 }, () => []);
+  const adopted = live.map(() => null);
+  const delays = live.map(() => null);
+  const tooEarly = (e) => adopted.some((x) => x && x.count < e.count && time(x) > time(e));
+  const blockers = (e) => adopted.filter((x) => x && x.count > e.count && time(x) < time(e));
+  const adoptIfFits = (e) => { if (!adopted[e.count] && !tooEarly(e) && !blockers(e).length) adopted[e.count] = e; };
+  usable.forEach((e, index) => {
+    if (e.kind === 'handoff') {
+      live[e.count].push(e);
+      adoptIfFits(e);
+    } else if (e.kind === 'delay') {
+      delays[e.count] = e;
+    } else if (e.kind === 'undo' || e.kind === 'fix') {
+      if (e.kind === 'undo') {
+        live.forEach((reports, count) => {
+          const target = reports.find((x) => x.kind === 'handoff' && x.id === e.refId);
+          if (!target) return;
+          // 延誤屬於被復原的那次交棒，重新交棒不沿用；復原沒有採用的回報則不影響
+          if (target === (adopted[count] || reports[0])) delays[count] = null;
+          if (target === adopted[count]) adopted[count] = null;
+          live[count] = reports.filter((x) => x !== target);
+        });
+      } else {
+        live[e.count] = e.at === null ? [] : [e];
+        adopted[e.count] = null;
+        if (e.at === null) delays[e.count] = null;
+        else if (!tooEarly(e)) {
+          for (const x of blockers(e)) adopted[x.count] = null;
+          adopted[e.count] = e;
+        }
+      }
+      for (const x of usable.slice(0, index + 1)) if (live[x.count].includes(x)) adoptIfFits(x);
+    }
+  });
+  return { live, adopted, delays };
 }
 
 /**
@@ -35,84 +69,64 @@ function adoptReports(accepted, byCount) {
  * 回傳 { log, handoffs, missing, conflicts, ready, current }。
  */
 export function reduceTrack(events, run) {
-  const seen = new Set();
-  const accepted = [];
-  const byCount = Array.from({ length: LAST + 1 }, () => ({ reports: [], fixed: false, delay: null, arrived: {}, ready: null }));
-  for (const e of events) {
-    if (e.run !== run || seen.has(e.id)) continue;
-    seen.add(e.id);
-    const slot = Number.isInteger(e.count) ? byCount[e.count] : undefined;
-    if (!slot) continue;
-    accepted.push(e);
-    if (e.kind === 'handoff') {
-      if (!Number.isNaN(time(e))) slot.reports.push(e);
-    } else if (e.kind === 'fix') {
-      // 裁決取代它之前的所有回報；at 為 null 表示全部作廢
-      if (e.at !== null && Number.isNaN(time(e))) continue;
-      if (e.at === null) slot.delay = null; // 整個交接作廢，延誤也不留
-      slot.fixed = e.at !== null;
-      slot.reports = slot.fixed ? [e] : [];
-    } else if (e.kind === 'undo') {
-      for (const item of byCount) {
-        const [used] = item.reports;
-        // 復原的是有效的那次交棒：延誤屬於它，重新交棒不沿用
-        if (used?.kind === 'handoff' && used.id === e.refId) item.delay = null;
-        item.reports = item.reports.filter((x) => x.kind !== 'handoff' || x.id !== e.refId);
-      }
-    } else if (e.kind === 'delay') {
-      slot.delay = { delayMin: e.delayMin || 0, reason: e.reason || '' };
-    } else if (e.kind === 'ready') {
-      const mark = e.value ? { by: e.by, at: e.at } : null;
-      if (e.field === 'ready') slot.ready = mark;
-      else if (e.field === 'arrived' && mark) slot.arrived[e.car] = mark;
-      else if (e.field === 'arrived') delete slot.arrived[e.car];
+  const usable = usableEvents(events, run);
+  const { live, adopted, delays } = foldTrack(usable);
+  const ready = {};
+  for (const e of usable.filter((x) => x.kind === 'ready')) {
+    const entry = ready[e.count] ??= { arrived: {}, ready: null };
+    const mark = e.value ? { by: e.by, at: e.at } : null;
+    if (e.field === 'ready') entry.ready = mark;
+    else if (e.field === 'arrived' && ['A', 'B'].includes(e.car)) {
+      if (mark) entry.arrived[e.car] = mark;
+      else delete entry.arrived[e.car];
     }
   }
+  for (const [count, entry] of Object.entries(ready)) if (!entry.ready && !Object.keys(entry.arrived).length) delete ready[count];
 
   const handoffs = [];
   const conflicts = [];
-  const ready = {};
-  const adopted = adoptReports(accepted, byCount);
-  byCount.forEach((slot, count) => {
-    if (slot.ready || Object.keys(slot.arrived).length) ready[count] = { arrived: slot.arrived, ready: slot.ready };
-    const { reports } = slot;
+  live.forEach((reports, count) => {
     if (!reports.length) return;
-    const [first] = reports;
-    const at = time(first);
-    const conflict = (reason) => conflicts.push({
-      count, reason,
-      reports: reports.map((e) => ({ eventId: e.id, at: e.at, by: e.by, car: e.car, delayMin: e.delayMin || 0 })),
-    });
-    if (!adopted[count]) { conflict('order'); return; }
-    if (reports.some((e) => Math.abs(time(e) - at) > SAME_MS)) conflict('time');
+    const used = adopted[count];
+    const list = used ? [used, ...reports.filter((e) => e !== used)] : reports; // 採用的排第一筆，其餘依收到的順序
+    if (!used || list.some((e) => Math.abs(time(e) - time(used)) > SAME_MS)) {
+      conflicts.push({
+        count, reason: used ? 'time' : 'order',
+        reports: list.map((e) => ({ eventId: e.id, at: e.at, by: e.by, car: e.car, delayMin: e.delayMin || 0 })),
+      });
+    }
+    if (!used) return;
+    const delay = delays[count] || used;
     handoffs.push({
-      count, at: first.at, eventId: first.id, by: first.by, car: first.car,
-      delayMin: slot.delay ? slot.delay.delayMin : first.delayMin || 0,
-      reason: slot.delay ? slot.delay.reason : first.reason || '',
-      manual: !!first.manual, fixed: first.kind === 'fix',
+      count, at: used.at, eventId: used.id, by: used.by, car: used.car,
+      delayMin: delay.delayMin || 0, reason: delay.reason || '', manual: !!used.manual, fixed: used.kind === 'fix',
     });
   });
 
-  const byNumber = new Map(handoffs.map((x) => [x.count, x]));
   const max = handoffs.length ? handoffs[handoffs.length - 1].count : -1;
   const missing = [];
-  for (let n = 0; n < max; n += 1) if (!byNumber.has(n)) missing.push(n);
+  for (let n = 0; n < max; n += 1) if (!adopted[n]) missing.push(n);
   const log = [];
-  for (let n = 0; byNumber.has(n); n += 1) log.push(byNumber.get(n).at);
+  for (let n = 0; adopted[n]; n += 1) log.push(adopted[n].at);
   return { log, handoffs, missing, conflicts, ready, current: max + 1 };
 }
 
-/** 新事件送出時的結果：accepted、replayed、duplicate、conflict、stale。events 不含這一筆。 */
+/**
+ * 新事件送出時的結果：accepted、replayed、duplicate、conflict、stale。events 不含這一筆。
+ * conflict 包含：交棒或更正沒有被採用、讓別的交接失去採用，以及復原後剩下的回報都不能採用。
+ */
 export function outcomeOf(events, event, run) {
   // 先看場次：清除紀錄前就存下的事件，重送時也是 stale
   if (event.run !== run) return 'stale';
   if (events.some((e) => e.id === event.id)) return 'replayed';
-  if (event.kind !== 'handoff' && event.kind !== 'fix') return 'accepted';
-  const orders = (state) => state.conflicts.filter((c) => c.reason === 'order').map((c) => c.count);
-  const before = orders(reduceTrack(events, run));
+  if (!['handoff', 'fix', 'undo'].includes(event.kind)) return 'accepted';
+  const before = reduceTrack(events, run);
   const after = reduceTrack([...events, event], run);
-  if (orders(after).some((n) => n === event.count || !before.includes(n))) return 'conflict';
-  if (event.kind === 'fix') return 'accepted';
+  const unadopted = (count) => after.conflicts.some((c) => c.reason === 'order' && c.count === count);
+  const dropped = before.handoffs.some((x) => unadopted(x.count)
+    || (x.count !== event.count && !after.handoffs.some((y) => y.eventId === x.eventId)));
+  if (dropped || (event.kind !== 'undo' && unadopted(event.count))) return 'conflict';
+  if (event.kind !== 'handoff') return 'accepted';
   const used = after.handoffs.find((x) => x.count === event.count);
   if (!used || used.eventId === event.id) return 'accepted';
   return Math.abs(Date.parse(used.at) - time(event)) > SAME_MS ? 'conflict' : 'duplicate';
@@ -123,7 +137,7 @@ export function eventsFromTrack(track) {
   const { run } = track;
   const base = { run, delayMin: 0, reason: '', refId: '', field: '', value: false, manual: false };
   const out = [];
-  // 已採用的先放、其餘回報後放：先到者優先，歸納出來才會和後端相同
+  // 已採用的先放、其餘回報後放：沒有採用的都和已採用的不合，歸納出來才會和後端相同
   const conflicts = new Map((track.conflicts || []).map((c) => [c.count, c]));
   for (const x of track.handoffs || []) {
     const own = conflicts.get(x.count)?.reports.find((r) => r.eventId === x.eventId);

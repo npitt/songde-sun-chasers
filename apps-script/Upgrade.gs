@@ -265,4 +265,4 @@ function legsSnapshot_() {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_UPGRADE = 'relay-v2-20270103';
+var FILE_VERSION_UPGRADE = 'relay-v2-20270104';

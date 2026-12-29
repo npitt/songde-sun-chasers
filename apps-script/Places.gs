@@ -42,6 +42,7 @@ function placeDto_(place, user, nicknames) {
     category: place.category,
     name: place.name,
     mapUrl: place.mapUrl,
+    hasStoredUrl: place.storedUrl !== '' && !isMapUrl_(place.storedUrl), // 只說有沒有，不把不合規則的原值送出去
     note: place.note,
     addedBy: nicknames[place.addedBy] || '未設定暱稱',
     mine: place.addedBy === user.email,
@@ -73,13 +74,18 @@ function checkPlaceUrl_(value) {
   return url;
 }
 
-/** 新增（不帶 id）或修改（帶 id；只能改自己新增的，管理員可改全部）。 */
+/**
+ * 新增（不帶 id）或修改（帶 id；只能改自己新增的，管理員可改全部）。
+ * clearUrl: true 才會清掉試算表裡不合規則的原連結；mapUrl 空白只表示沒有改動。
+ */
 function actionSavePlace_(user, params) {
   var id = params.id === undefined ? null : checkId_(params.id, '地點代號');
   var category = checkOneOf_(params.category, PLACE_CATEGORIES, '分類');
   var name = checkLine_(params.name, LIMITS.placeName, '名稱');
   if (!name) throw badRequest_('請填寫名稱');
   var mapUrl = checkPlaceUrl_(params.mapUrl === undefined ? '' : params.mapUrl);
+  var clearUrl = params.clearUrl === undefined ? false : params.clearUrl;
+  if (typeof clearUrl !== 'boolean') throw badRequest_('移除連結的設定有誤，請重新整理後再試');
   var note = checkLine_(params.note === undefined ? '' : params.note, LIMITS.placeNote, '備註');
 
   return withLock_(function () {
@@ -98,7 +104,7 @@ function actionSavePlace_(user, params) {
     place.category = category;
     place.name = name;
     // 前端看不到不合規則的原值，送回空白表示沒有改動這一欄
-    if (mapUrl || place.mapUrl || !place.storedUrl) place.storedUrl = mapUrl;
+    if (mapUrl || clearUrl || place.mapUrl || !place.storedUrl) place.storedUrl = mapUrl;
     place.mapUrl = mapUrl;
     place.note = note;
     if (place.row) writePlace_(place);
@@ -122,4 +128,4 @@ function actionDeletePlace_(user, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_PLACES = 'relay-v2-20270103';
+var FILE_VERSION_PLACES = 'relay-v2-20270104';

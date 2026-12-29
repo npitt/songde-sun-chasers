@@ -143,6 +143,8 @@ describe('地圖連結：棒次表與地點清單共用、前後端相同', () =
     'https://www.google.com/maps/dir/', 'https://www.google.com/maps/dir/22.7,121.1/23.1,121.3/', 'https://www.google.com/maps/dir/?api=1&destination=22.7%2C121.1',
     'https://www.google.com/maps/search/?api=1&query=%E5%BA%97', 'https://www.google.com/maps/place/curl/@1,2,17z',
     'https://maps.google.com/?q=23.1,121.3', 'https://maps.google.com/maps?q=x',
+    'https://www.google.com/maps/place/100%25/@1,2,17z', 'https://www.google.com/maps/place/100%25%20Juice/@1,2,17z', 'https://www.google.com/maps/place/100%2525/@1,2,17z',
+    'https://www.google.com/maps/place/McDonald%27s/@1,2,17z', 'https://www.google.com/maps/place/A%26B/@1,2,17z', 'https://www.google.com/maps/place/A%2FB%3B/@1,2,17z',
   ];
   const BAD = [
     'https://www.google.com/maps/../url?q=https://evil.example', 'https://www.google.com/maps/%2e%2e/url?q=x', 'https://www.google.com/maps/%2E%2E/url?q=x',
@@ -151,6 +153,9 @@ describe('地圖連結：棒次表與地點清單共用、前後端相同', () =
     'https://www.google.com/maps%2Furl', 'https://www.google.com/maps/%2Furl?q=x', 'https://www.google.com/maps/x%2furl%2Fy', 'https://www.google.com/maps/x%252Furl',
     'https://www.google.com/maps/..%2Furl', 'https://www.google.com/maps/%zz', 'https://www.google.com/maps/%E5%8F', 'https://maps.google.com/url?q=https://evil.example',
     'https://www.google.com/url?q=x', 'http://www.google.com/maps', 'https://user@www.google.com/maps', 'https://maps.app.goo.gl.evil.com/AbC', 'https://www.google.com/mapsevil',
+    'https://www.google.com/maps/url;x?q=https://evil.example', 'https://www.google.com/maps/url%3Bx', 'https://www.google.com/maps/url%00?q=x', 'https://www.google.com/maps/url%3Fq=x',
+    'https://www.google.com/maps/%2575rl?q=x', 'https://www.google.com/maps/%252575rl', 'https://www.google.com/maps/%25252e%25252e/x', 'https://www.google.com/maps/x%25255Cy',
+    'https://www.google.com/maps/a%00b', 'https://www.google.com/maps/a%0Ab', 'https://www.google.com/maps/a%2500b', 'https://www.google.com/maps/a%7Fb', `https://www.google.com/maps/%${'25'.repeat(6)}41`,
     'https://goo.gl/maps', 'https://goo.gl/maps/', 'https://goo.gl/maps/../abc', 'https://goo.gl/maps/a/b', 'https://goo.gl/abc', 'https://goo.gl/maps/%75rl',
     'https://maps.app.goo.gl/', 'http://goo.gl/maps/abc', 'https://goo.gl.evil.example/maps/abc', 'https://goo.gl/maps/abc\n', 'https://www.google.com/maps/a b',
     'https://www.google.com/maps/"a', "https://www.google.com/maps/'a", 'https://www.google.com/maps/\nurl', `https://goo.gl/maps/${'a'.repeat(500)}`, 'javascript:alert(1)', '', null, 1,
@@ -164,7 +169,7 @@ describe('地圖連結：棒次表與地點清單共用、前後端相同', () =
     let seed = 20270103; // 固定種子
     const pick = (list) => { seed = (seed * 48271) % 2147483647; return list[seed % list.length]; };
     const starts = ['https://www.google.com/maps', 'https://www.google.com/maps/', 'https://maps.google.com', 'https://maps.google.com/maps/', 'https://maps.app.goo.gl/', 'https://goo.gl/maps/', 'https://goo.gl', 'https://www.google.com', 'http://www.google.com/maps', 'https://u@goo.gl/maps/', 'https://goo.gl.evil.example/maps/'];
-    const parts = ['/', 'maps', 'url', 'URL', '%75rl', 'ur%6c', '.', '..', '%2e', '%2F', '%2f', '%5C', '%25', '2e', '2F', '%E5%8F%B0', '%E5', '%', '?', '?q=', '=', '&', '#', '@1,2', 'AbC_1-2', '!16s', ' ', '"', "'", '\\', '\n', ';', ':', '台'];
+    const parts = ['/', 'maps', 'url', 'URL', '%75rl', 'ur%6c', '.', '..', '%2e', '%2F', '%2f', '%5C', '%25', '25', '75rl', '%00', '%0a', '2e', '2F', '%E5%8F%B0', '%E5', '%', '?', '?q=', '=', '&', '#', '@1,2', 'AbC_1-2', '!16s', ' ', '"', "'", '\\', '\n', ';', ':', '台'];
     let accepted = 0;
     for (let i = 0; i < 200000; i += 1) {
       let url = pick(starts);
@@ -174,10 +179,11 @@ describe('地圖連結：棒次表與地點清單共用、前後端相同', () =
       if (!front) continue;
       accepted += 1;
       const u = new URL(url);
-      const path = decodeURIComponent(u.pathname);
+      let path = u.pathname;
+      for (let k = 0; k < 9; k += 1) path = path.replace(/%[0-7][0-9a-f]/gi, (x) => String.fromCharCode(parseInt(x.slice(1), 16)));
       const isMap = (['www.google.com', 'maps.google.com'].includes(u.host) && /^\/maps(\/|$)/.test(u.pathname))
         || (u.host === 'maps.google.com' && u.pathname === '/') || (u.host === 'maps.app.goo.gl' && u.pathname.length > 1) || (u.host === 'goo.gl' && /^\/maps\/./.test(u.pathname));
-      if (!isMap || u.protocol !== 'https:' || u.username || /\/url(\/|$)|\.\.|\\/i.test(path)) assert.fail(`不該接受：${JSON.stringify(url)}`);
+      if (!isMap || u.protocol !== 'https:' || u.username || /\/url([/;]|$)|\.\.|[\\\u0000-\u001f\u007f]/i.test(path)) assert.fail(`不該接受：${JSON.stringify(url)}`);
     }
     assert.ok(accepted > 1000, String(accepted));
   });
@@ -210,7 +216,8 @@ describe('地圖連結：棒次表與地點清單共用、前後端相同', () =
     cell(w, raw);
     const [read] = ok(w.call('m1', 'listPlaces')).places;
     assert.equal(read.mapUrl, '');
-    assert.equal('storedUrl' in read, false, '原值不可送到前端');
+    assert.equal(read.hasStoredUrl, true);
+    assert.equal(JSON.stringify(read).includes('台東車站'), false, '原值不可送到前端');
     const saved = ok(w.call('m1', 'savePlace', place({ id, mapUrl: read.mapUrl, note: '改備註' })));
     assert.deepEqual([saved.mapUrl, saved.note, 'storedUrl' in saved], ['', '改備註', false]);
     assert.equal(cell(w), raw);
@@ -223,6 +230,22 @@ describe('地圖連結：棒次表與地點清單共用、前後端相同', () =
     cell(w, raw);
     ok(w.call('m1', 'deletePlace', { id }));
     assert.equal(cell(w), raw);
+  });
+  test('明確移除不合規則的原連結：只有新增者與 admin 可以；旗標必須是布林', () => {
+    const w = world();
+    const raw = 'https://evil.example/secret';
+    const { id, hasStoredUrl } = ok(w.call('m1', 'savePlace', place({ mapUrl: PLACE })));
+    assert.equal(hasStoredUrl, false);
+    for (const who of ['m1', 'a']) {
+      cell(w, raw);
+      assert.equal(code(w.call('cap', 'savePlace', place({ id, clearUrl: true }))), 'FORBIDDEN');
+      assert.equal(code(w.call(who, 'savePlace', place({ id, clearUrl: 'true' }))), 'BAD_REQUEST');
+      assert.equal(ok(w.call(who, 'savePlace', place({ id, clearUrl: false }))).hasStoredUrl, true);
+      assert.equal(cell(w), raw);
+      const r = ok(w.call(who, 'savePlace', place({ id, clearUrl: true })));
+      assert.deepEqual([r.mapUrl, r.hasStoredUrl, cell(w)], ['', false, '']);
+    }
+    for (const who of ['cap', 'm1', 'a']) { cell(w, raw); assert.equal(JSON.stringify(w.call(who, 'listPlaces')).includes('secret'), false); }
   });
   test('棒次表既有連結不合規則：改別的欄位不動原儲存格', () => {
     const w = world();

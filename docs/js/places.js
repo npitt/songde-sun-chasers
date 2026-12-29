@@ -54,8 +54,11 @@ async function start() {
     const name = h('input', { type: 'text', maxlength: LIMITS.name, value: item?.name || '', placeholder: '例如：東河包子' });
     const mapUrl = h('input', { type: 'url', inputmode: 'url', value: item?.mapUrl || '', placeholder: 'https://maps.app.goo.gl/…（可不填）' });
     const note = h('input', { type: 'text', maxlength: LIMITS.note, value: item?.note || '', placeholder: '例如：第 9 棒附近，早上 6 點開' });
+    // 試算表裡有不合規則的原連結時，空白不代表移除，要勾選才會清掉
+    const clearUrl = item?.hasStoredUrl ? h('input', { type: 'checkbox' }) : null;
     const save = (event) => withBusy(event.currentTarget, async () => {
       const payload = { category: category.value, name: name.value.replace(/\s+/g, ' ').trim(), mapUrl: mapUrl.value.trim(), note: note.value.replace(/\s+/g, ' ').trim() };
+      if (clearUrl?.checked) payload.clearUrl = true;
       if (!payload.name) { toast('請填寫名稱。', 'error'); name.focus(); return; }
       if (payload.mapUrl && !isMapUrl(payload.mapUrl)) {
         toast('地圖連結請貼上 Google 地圖的分享連結；不確定就留空，會用名稱搜尋。', 'error');
@@ -78,6 +81,9 @@ async function start() {
       h('div', { class: 'field-grid' },
         field('分類', category), field('名稱', name),
         field('Google 地圖連結（選填）', mapUrl), field('備註（選填）', note)),
+      clearUrl ? h('div', {},
+        h('p', { class: 'muted' }, '這個地點原本的連結格式不支援，目前用名稱搜尋。貼上新連結會取代它。'),
+        h('label', { class: 'check-row' }, clearUrl, h('span', {}, '移除原本的連結'))) : null,
       h('p', { class: 'muted' }, '連結怎麼拿：在 Google 地圖 App 打開店家 → 分享 → 複製連結。沒填連結時，會用名稱在 Google 地圖搜尋。'),
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn', onclick: save }, item ? '儲存修改' : '新增'),

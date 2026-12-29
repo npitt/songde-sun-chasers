@@ -82,101 +82,96 @@ function usableEvents_(events, run) {
 }
 
 /**
- * 每個 count 目前未復原的回報，第一筆就是有效值。
- * fix 取代它之前的全部回報；at 為 null 的 fix 則是全部作廢。
- * onVoid(count)：有效的交棒被復原或作廢時呼叫。
+ * 依收到的順序逐筆推進，回傳 { live, adopted, delays }；前端 track-core.js 的 foldTrack 必須相同。
+ * live[count]：未復原的回報，依收到的順序。adopted[count]：採用的那一筆或 null；採用的時間必須隨 count 遞增（可相等）。
+ *   - 一般回報：這個 count 還沒有採用的，而且時間在前後已採用的交接之間，才採用；它不會影響別的交接。
+ *   - undo：拿掉那一筆回報。
+ *   - fix：取代這個 count 之前的全部回報，at 為 null 則是全部作廢。早於前面已採用的時間就不採用；
+ *     否則採用，並讓後面時間較早的交接失去採用。只有 fix 能讓別的交接失去採用。
+ *   - undo 與 fix 之後，依收到的順序逐一檢查沒有採用的回報，補進空的位置；不會擠掉任何已採用的。
  */
-function liveReports_(usable, onVoid) {
+function foldTrack_(usable) {
   var live = [];
-  for (var count = 0; count <= LEG_COUNT; count++) live.push([]);
-  usable.forEach(function (event) {
-    if (event.kind === 'handoff') live[event.count].push(event);
-    else if (event.kind === 'fix') {
-      live[event.count] = event.at === null ? [] : [event];
-      if (event.at === null && onVoid) onVoid(event);
-    } else if (event.kind === 'undo') {
-      live = live.map(function (reports, count) {
-        if (onVoid && reports.length && reports[0].kind === 'handoff' && reports[0].id === event.refId) {
-          onVoid({ id: event.id, count: count });
+  var adopted = [];
+  var delays = {};
+  for (var n = 0; n <= LEG_COUNT; n++) { live.push([]); adopted.push(null); }
+  var time = function (event) { return Date.parse(event.at); };
+  var clashes = function (event, side) { // side：-1 看前面、1 看後面
+    return adopted.filter(function (other) {
+      return other && (side < 0 ? other.count < event.count && time(other) > time(event) : other.count > event.count && time(other) < time(event));
+    });
+  };
+  var adoptIfFits = function (event) {
+    if (!adopted[event.count] && !clashes(event, -1).length && !clashes(event, 1).length) adopted[event.count] = event;
+  };
+
+  usable.forEach(function (event, index) {
+    var count = event.count;
+    if (event.kind === 'handoff') {
+      live[count].push(event);
+      adoptIfFits(event);
+    } else if (event.kind === 'delay') {
+      delays[count] = event;
+    } else if (event.kind === 'undo' || event.kind === 'fix') {
+      if (event.kind === 'undo') {
+        live = live.map(function (reports, at) {
+          var target = reports.filter(function (report) { return report.kind === 'handoff' && report.id === event.refId; })[0];
+          if (!target) return reports;
+          // 延誤屬於被復原的那次交棒，重新交棒不可沿用；復原沒有採用的回報則不影響。
+          if (target === (adopted[at] || reports[0])) delete delays[at];
+          if (target === adopted[at]) adopted[at] = null;
+          return reports.filter(function (report) { return report !== target; });
+        });
+      } else {
+        live[count] = event.at === null ? [] : [event];
+        adopted[count] = null;
+        if (event.at === null) delete delays[count];
+        else if (!clashes(event, -1).length) {
+          clashes(event, 1).forEach(function (other) { adopted[other.count] = null; });
+          adopted[count] = event;
         }
-        return reports.filter(function (report) { return report.kind !== 'handoff' || report.id !== event.refId; });
+      }
+      usable.slice(0, index + 1).forEach(function (earlier) {
+        if (live[earlier.count].indexOf(earlier) !== -1) adoptIfFits(earlier);
       });
     }
   });
-  return live;
-}
-
-/**
- * 決定每個 count 的第一筆回報是否採用；採用的時間必須隨 count 遞增（可相等）。回傳布林陣列。
- * 依收到的順序處理：順序不合時，先被採用的優先，後到的不採用，所以晚到的補報不會讓後面的交接失效。
- * 例外是 fix：它可以擠掉後面時間較早的交接，但仍不可早於前面已採用的時間。
- * 最後再看一次沒被採用的，擋住它的交接若已被 fix 擠掉就可以採用。
- */
-function adoptReports_(usable, live) {
-  var adopted = live.map(function () { return false; });
-  var time = function (count) { return Date.parse(live[count][0].at); };
-  var clashes = function (count, side) { // side：-1 看前面、1 看後面
-    return adopted.map(function (isAdopted, other) { return isAdopted ? other : -1; }).filter(function (other) {
-      return other !== -1 && (side < 0 ? other < count && time(other) > time(count) : other > count && time(other) < time(count));
-    });
-  };
-  var queue = [];
-  usable.forEach(function (event) {
-    if (live[event.count].length && live[event.count][0] === event) queue.push(event.count);
-  });
-  queue.forEach(function (count) {
-    if (clashes(count, -1).length) return;
-    var after = clashes(count, 1);
-    if (after.length && live[count][0].kind !== 'fix') return;
-    after.forEach(function (other) { adopted[other] = false; });
-    adopted[count] = true;
-  });
-  queue.forEach(function (count) {
-    if (!adopted[count] && !clashes(count, -1).length && !clashes(count, 1).length) adopted[count] = true;
-  });
-  return adopted;
+  return { live: live, adopted: adopted, delays: delays };
 }
 
 /** 事件陣列 → { log, handoffs, missing, conflicts, ready, current }。 */
 function reduceTrack_(events, run) {
   var usable = usableEvents_(events, run);
-  var voided = {}; // 事件 id → 它讓哪個 count 的有效交棒失效
-  var live = liveReports_(usable, function (event) { voided['#' + event.id] = event.count; });
+  var fold = foldTrack_(usable);
   var out = { log: [], handoffs: [], missing: [], conflicts: [], ready: {}, current: 0 };
 
-  var delays = {};
-  usable.forEach(function (event) {
-    if (event.kind === 'delay') delays[event.count] = event;
-    // 延誤屬於被復原的那次交棒，重新交棒不可沿用。
-    if (voided['#' + event.id] !== undefined) delete delays[voided['#' + event.id]];
-    if (event.kind === 'ready') applyReady_(out.ready, event);
-  });
+  usable.forEach(function (event) { if (event.kind === 'ready') applyReady_(out.ready, event); });
   Object.keys(out.ready).forEach(function (count) {
     if (!out.ready[count].ready && !Object.keys(out.ready[count].arrived).length) delete out.ready[count];
   });
 
-  var adopted = adoptReports_(usable, live);
-  live.forEach(function (reports, count) {
+  fold.live.forEach(function (reports, count) {
     if (!reports.length) return;
-    var chosen = reports[0];
-    var time = Date.parse(chosen.at);
-    var disputed = reports.some(function (report) {
-      return Math.abs(Date.parse(report.at) - time) > SAME_REPORT_MS;
+    var chosen = fold.adopted[count];
+    // 採用的排第一筆，其餘依收到的順序。
+    if (chosen) reports = [chosen].concat(reports.filter(function (report) { return report !== chosen; }));
+    var disputed = chosen && reports.some(function (report) {
+      return Math.abs(Date.parse(report.at) - Date.parse(chosen.at)) > SAME_REPORT_MS;
     });
-    if (!adopted[count] || disputed) {
+    if (!chosen || disputed) {
       out.conflicts.push({
         count: count,
-        reason: adopted[count] ? 'time' : 'order',
+        reason: chosen ? 'time' : 'order',
         reports: reports.map(function (report) {
           return { eventId: report.id, at: report.at, by: report.by, car: report.car, delayMin: report.delayMin || 0 };
         })
       });
     }
-    if (!adopted[count]) return;
+    if (!chosen) return;
     for (var gap = out.current; gap < count; gap++) out.missing.push(gap);
     out.current = count + 1;
     if (out.log.length === count) out.log.push(chosen.at);
-    var delay = delays[count] || chosen;
+    var delay = fold.delays[count] || chosen;
     out.handoffs.push({
       count: count, at: chosen.at, eventId: chosen.id, by: chosen.by, car: chosen.car,
       delayMin: delay.delayMin || 0, reason: delay.reason || '',
@@ -196,25 +191,30 @@ function applyReady_(ready, event) {
   }
 }
 
-/** 把 event 接在 events 之後會得到的 outcome。 */
+/**
+ * 把 event 接在 events 之後會得到的 outcome。
+ * conflict 包含：交棒或更正沒有被採用、讓別的交接失去採用，以及復原後剩下的回報都不能採用。
+ */
 function trackOutcome_(events, run, event) {
   // 先看場次：清除紀錄前就存下的事件，重送時也要回 stale，才不會被當成已計入目前進度。
   if (event.run !== run) return 'stale';
   if (events.some(function (other) { return other.id === event.id; })) return 'replayed';
-  if (event.kind !== 'handoff' && event.kind !== 'fix') return 'accepted';
+  if (['handoff', 'fix', 'undo'].indexOf(event.kind) === -1) return 'accepted';
 
-  var orderCounts = function (state) {
-    return state.conflicts.filter(function (conflict) { return conflict.reason === 'order'; })
-      .map(function (conflict) { return conflict.count; });
+  var before = reduceTrack_(events, run);
+  var after = reduceTrack_(events.concat([event]), run);
+  var isUnadopted = function (state, count) {
+    return state.conflicts.some(function (conflict) { return conflict.reason === 'order' && conflict.count === count; });
   };
-  var before = orderCounts(reduceTrack_(events, run));
-  var after = orderCounts(reduceTrack_(events.concat([event]), run));
-  var brokeOrder = after.some(function (count) { return count === event.count || before.indexOf(count) === -1; });
-  if (brokeOrder) return 'conflict';
-  if (event.kind === 'fix') return 'accepted';
+  var isDropped = before.handoffs.some(function (handoff) {
+    return isUnadopted(after, handoff.count) || (handoff.count !== event.count &&
+      !after.handoffs.some(function (other) { return other.eventId === handoff.eventId; }));
+  });
+  if (isDropped || (event.kind !== 'undo' && isUnadopted(after, event.count))) return 'conflict';
+  if (event.kind !== 'handoff') return 'accepted';
 
-  var chosen = liveReports_(usableEvents_(events.concat([event]), run))[event.count][0];
-  if (chosen.id === event.id) return 'accepted';
+  var chosen = after.handoffs.filter(function (handoff) { return handoff.count === event.count; })[0];
+  if (!chosen || chosen.eventId === event.id) return 'accepted';
   return Math.abs(Date.parse(event.at) - Date.parse(chosen.at)) <= SAME_REPORT_MS ? 'duplicate' : 'conflict';
 }
 
@@ -279,7 +279,7 @@ function planTrackImport_(settings, events) {
   if (sameLog_(log, projected)) return out;
 
   var usable = usableEvents_(events, run);
-  var live = liveReports_(usable);
+  var live = foldTrack_(usable).live;
   var add = function (id, values) {
     var unique = id;
     var taken = function (event) { return event.id === unique; };
@@ -524,8 +524,8 @@ function handoffLabel_(count) {
   return count === LEG_COUNT ? '抵達終點' : '第 ' + count + ' 次交接';
 }
 
-/** 隊長更正的時間造成順序衝突時的說明；before 是更正前的狀態。更正本身仍然會存下來。 */
-function fixWarning_(before, fix) {
+/** 隊長更正的時間造成順序衝突時的說明；before、after 是更正前後的狀態。更正本身仍然會存下來。 */
+function fixWarning_(before, after, fix) {
   var time = Date.parse(fix.at);
   var later = before.handoffs.filter(function (handoff) {
     return handoff.count < fix.count && Date.parse(handoff.at) > time;
@@ -536,9 +536,16 @@ function fixWarning_(before, fix) {
   var broken = before.handoffs.filter(function (handoff) {
     return handoff.count > fix.count && Date.parse(handoff.at) < time;
   });
-  return broken.length
-    ? '這個時間晚於' + handoffLabel_(broken[0].count) + '，後面的交接已標示為待確認'
-    : '更正後的時間順序不合，相關的交接已標示為待確認';
+  if (!broken.length) return '更正後的時間順序不合，相關的交接已標示為待確認';
+  var isMarked = after.conflicts.some(function (conflict) {
+    return broken.some(function (handoff) { return handoff.count === conflict.count; });
+  });
+  return '這個時間晚於' + handoffLabel_(broken[0].count) + (isMarked ? '，後面的交接已標示為待確認' : '，那次交接已改用另一筆回報的時間');
+}
+
+/** 復原後，同一次交接剩下的回報都不能採用時的說明。 */
+function undoWarning_(count) {
+  return '已復原，但' + handoffLabel_(count) + '剩下的回報時間和前後的交接不合，因此沒有採用，已標示為待確認';
 }
 
 function badTrack_() {
@@ -639,8 +646,9 @@ function actionCheckIn_(caller, params) {
     syncTrack_(settings, state);
     var out = Object.assign(trackDto_(user, users, settings, state), { outcome: result.outcome });
     if (input.kind === 'fix' && result.outcome === 'conflict') {
-      out.warning = fixWarning_(reduceTrack_(events, settings.trackRun), result.events[0]);
+      out.warning = fixWarning_(reduceTrack_(events, settings.trackRun), state, result.events[0]);
     }
+    if (input.kind === 'undo' && result.outcome === 'conflict') out.warning = undoWarning_(input.count);
     return out;
   });
 }
@@ -731,7 +739,7 @@ function legacyEvents_(context, input) {
   if (input.undo) {
     if (!log.length) throw badRequest_('目前沒有可以復原的打卡');
     var count = log.length - 1;
-    var reports = liveReports_(usableEvents_(context.events, context.run))[count];
+    var reports = foldTrack_(usableEvents_(context.events, context.run)).live[count];
     // 舊畫面看不到衝突與裁決，不能讓車長在不知情下作廢別人的紀錄。
     if (context.user.role !== 'admin' && (reports.length !== 1 || reports[0].kind !== 'handoff' ||
         reports[0].byEmail !== context.user.email)) {
@@ -774,7 +782,7 @@ function actionResetTrack_(caller, params) {
     var track = readTrackEvents_(settings);
     // 對不起來時也可以清除，這是隊長不碰試算表就能解除的方法；原本的 trackLog 留在修改紀錄備查。
     var hasHandoff = track.problem !== '' ||
-      liveReports_(usableEvents_(track.events, settings.trackRun)).some(function (reports) { return reports.length > 0; });
+      foldTrack_(usableEvents_(track.events, settings.trackRun)).live.some(function (reports) { return reports.length > 0; });
     if ((hasHandoff || isRaceTime) && params.confirm !== RESET_CONFIRM) {
       throw badRequest_((hasHandoff ? '已經有交棒紀錄' : '現在是比賽時段') + '，清除全部打卡紀錄前請輸入「' + RESET_CONFIRM + '」確認');
     }
@@ -804,4 +812,4 @@ function actionSetShareLink_(user, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_TRACK = 'relay-v2-20270103';
+var FILE_VERSION_TRACK = 'relay-v2-20270104';

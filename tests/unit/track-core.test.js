@@ -92,3 +92,96 @@ test('由後端狀態還原再疊上待送事件（3000 組）：已採用、衝
     assert.deepEqual(pick(merged), pick(state), JSON.stringify(events));
   }
 });
+
+test('隨機事件序列（20 萬步，含換場次與延遲送達）：前後端一致，已採用的交接不會無故失去採用', () => {
+  const STEPS = Number(process.env.TRACK_FUZZ_STEPS) || 200000;
+  let seed = Number(process.env.TRACK_FUZZ_SEED) || 20270104;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const BASE = Date.parse('2027-04-10T00:00:00Z');
+  const iso = (ms) => new Date(ms).toISOString();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const sorted = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
+  /** events 之後送達 e：回傳違反的規則，沒有則為空字串。before 是前端的先前狀態。 */
+  function broken(events, e, run) {
+    const before = core.reduceTrack(events, run);
+    const after = core.reduceTrack([...events, e], run);
+    if (sorted(gs.reduceTrack_([...events, e], run)) !== sorted(after)) return '前後端歸納不同';
+    const outcome = core.outcomeOf(events, e, run);
+    if (gs.trackOutcome_(events, run, e) !== outcome) return '前後端 outcome 不同';
+    const counts = e.run === run && !events.some((x) => x.id === e.id);
+    const fixed = counts && e.kind === 'fix';
+    const own = (h) => h.count === e.count && (fixed || (counts && e.kind === 'undo' && h.eventId === e.refId));
+    const pushed = (h) => fixed && e.at !== null && h.count > e.count && Date.parse(h.at) < Date.parse(e.at)
+      && after.handoffs.some((x) => x.eventId === e.id);
+    const lost = before.handoffs.filter((h) => !after.handoffs.some((x) => x.count === h.count && x.eventId === h.eventId && x.at === h.at));
+    if (lost.some((h) => !own(h) && !pushed(h))) return '已採用的交接失去採用';
+    if (after.current < before.current && !(fixed || (counts && e.kind === 'undo'))) return '目前棒次倒退';
+    if (lost.some((h) => !own(h)) && outcome !== 'conflict') return '別的交接改變了，outcome 卻沒有提示';
+    const order = (state) => state.conflicts.filter((c) => c.reason === 'order');
+    if (order(after).some((c) => before.handoffs.some((h) => h.count === c.count)) && outcome !== 'conflict') return '失去採用的交接沒有提示';
+    if (counts && e.kind === 'handoff' && !same([before.handoffs.length, 'accepted'], [after.handoffs.length - 1, outcome])
+      && !(after.handoffs.length === before.handoffs.length && ['duplicate', 'conflict'].includes(outcome))) return '一般回報的 outcome 和是否採用不符';
+    if (after.handoffs.some((h, i) => i && Date.parse(h.at) < Date.parse(after.handoffs[i - 1].at))) return '採用的時間沒有遞增';
+    const fits = (c, r) => after.handoffs.every((h) => (h.count < c ? h.at <= r.at : h.at >= r.at));
+    if (order(after).some((c) => c.reports.some((r) => fits(c.count, r)))) return '有空位也相合的回報沒有採用';
+    return '';
+  }
+  function report(why, events, run) { // 縮到最小再印出
+    let list = events;
+    for (let i = 0; i < list.length - 1;) {
+      const shorter = list.filter((_, k) => k !== i);
+      if (broken(shorter.slice(0, -1), shorter.at(-1), run) === why) { list = shorter; i = 0; } else i += 1;
+    }
+    assert.fail(`${why}（目前場次 ${run}）：\n${list.map((e) => JSON.stringify(e)).join('\n')}`);
+  }
+
+  const seen = {};
+  for (let step = 0, n = 0; step < STEPS;) {
+    const events = [];
+    const waiting = []; // 離線暫存、晚一點才送達
+    let run = 'r1';
+    let clock = BASE;
+    const length = 5 + rnd(36);
+    const size = 3 + rnd(6);
+    for (let i = 0; i < length; i += 1) {
+      clock += rnd(12) * 60000 + rnd(3) * 20000;
+      if (!rnd(40)) run = run === 'r1' ? 'r2' : 'r3';
+      const state = core.reduceTrack(events, run);
+      const kind = ['handoff', 'handoff', 'handoff', 'handoff', 'manual', 'manual', 'undo', 'undo', 'fix', 'fix', 'void', 'delay', 'ready'][rnd(13)];
+      const next = Math.min(state.current, size);
+      const e = {
+        id: `e${n += 1}`, run, kind: { manual: 'handoff', void: 'fix' }[kind] || kind, by: ['甲', '乙'][rnd(2)], car: ['A', 'B'][rnd(2)],
+        count: rnd(3) ? Math.max(0, next - rnd(3)) : rnd(size + 1), at: iso(clock - [0, 0, 30000, 60000, 61000, 600000][rnd(6)]),
+        delayMin: null, reason: '', refId: '', field: '', value: false, manual: kind === 'manual',
+      };
+      if (kind === 'manual' || kind === 'fix') { // 以某個已採用的時間為中心，容易碰到前後邊界
+        const near = state.handoffs[rnd(state.handoffs.length || 1)];
+        if (near) e.at = iso(Date.parse(near.at) + [-1200000, -61000, -1000, 0, 1000, 60000, 61000, 1200000][rnd(8)]);
+      }
+      if (kind === 'void') e.at = null;
+      if (kind === 'undo') {
+        const targets = events.filter((x) => x.kind === 'handoff' && x.run === run);
+        if (!targets.length) continue;
+        const target = targets[rnd(3) ? targets.length - 1 - rnd(Math.min(3, targets.length)) : rnd(targets.length)];
+        Object.assign(e, { refId: target.id, count: target.count });
+      }
+      if (kind === 'delay') e.delayMin = rnd(20);
+      if (kind === 'ready') Object.assign(e, { field: ['arrived', 'ready'][rnd(2)], value: !!rnd(2) });
+      if (!rnd(6)) { waiting.push(e); continue; }
+      const arriving = [e];
+      while (waiting.length && !rnd(3)) arriving.push(waiting.splice(rnd(waiting.length), 1)[0]);
+      if (!rnd(25) && events.length) arriving.push(events[rnd(events.length)]); // 重送
+      for (const item of arriving) {
+        const why = broken(events, item, run);
+        if (why) report(why, [...events, item], run);
+        const outcome = core.outcomeOf(events, item, run);
+        seen[`${item.kind} ${outcome}`] = (seen[`${item.kind} ${outcome}`] || 0) + 1;
+        events.push(item);
+        step += 1;
+      }
+    }
+  }
+  for (const key of ['handoff accepted', 'handoff duplicate', 'handoff conflict', 'handoff stale', 'handoff replayed', 'undo accepted', 'undo conflict', 'fix accepted', 'fix conflict']) assert.ok(seen[key] > 20, `${key}：${seen[key]}`);
+  if (process.env.TRACK_FUZZ_STEPS) console.log(seen);
+});

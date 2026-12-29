@@ -429,15 +429,20 @@ export const round2 = (n) => (n === null ? null : Math.round(n * 100) / 100);
 // 與後端 Validate.gs 的 isMapUrl_ 是同一套規則：只收 Google 地圖路徑，不收可轉到別處的網址。棒次表與地點清單共用。
 const MAP_URL = /^https:\/\/((maps\.app\.goo\.gl|goo\.gl\/maps)\/[A-Za-z0-9_-]+\/?|(www|maps)\.google\.com\/maps(\/[A-Za-z0-9\-._~:\/@!$&()*+,;=%]*)?|maps\.google\.com\/?)(\?[A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
 const MAP_URL_FORBIDDEN = /\.\.|\\|%(2e|5c)/i; // 「..」與編碼過的 . \ 會被瀏覽器正規化成別的路徑
-const MAP_URL_REDIRECT = /(\/|%2f)url(\/|%2f|$)/i; // Google 的轉址頁
+// 路徑完全解碼後不可有的內容；/url 是 Google 的轉址頁
+const MAP_URL_UNSAFE = /\.\.|[\\\u0000-\u001f\u007f]|\/url([\/;?#]|$)/i;
+const MAP_URL_DECODE_LIMIT = 5;
 export function isMapUrl(url) {
   if (typeof url !== 'string' || url.length > 500 || !MAP_URL.test(url) || MAP_URL_FORBIDDEN.test(url)) return false;
-  try {
-    const path = decodeURIComponent(url.split('?')[0]); // 解碼後再看一次，擋下 %75rl 這類寫法
-    return !MAP_URL_FORBIDDEN.test(path) && !MAP_URL_REDIRECT.test(path);
-  } catch {
-    return false;
+  let [path] = url.split('?');
+  try { decodeURIComponent(path); } catch { return false; }
+  // 反覆還原 ASCII 的百分比編碼直到不再變化，擋下 %75rl、%2575rl 這類寫法；名稱裡的 %25 不受影響
+  for (let i = 0; i < MAP_URL_DECODE_LIMIT; i += 1) {
+    const next = path.replace(/%[0-7][0-9a-f]/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16)));
+    if (next === path) return !MAP_URL_UNSAFE.test(path);
+    path = next;
   }
+  return false;
 }
 
 /** 解析「22°45'49.2"N 121°02'22.1"E」或「22.76, 121.03」；失敗回傳 null。 */
