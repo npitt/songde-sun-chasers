@@ -25,6 +25,12 @@ function getSheet_(name) {
     openedSpreadsheet_ = SpreadsheetApp.openById(requireProp_(PROP_SPREADSHEET_ID));
   }
   var sheet = openedSpreadsheet_.getSheetByName(name);
+  // 第一次用到時自動建立，不必請擁有者重跑 setup()。只限清單內的工作表：棒次、設定、交棒紀錄等
+  // 找不到時（例如被改名）必須報錯，自動補一張空的會讓升級預檢誤以為資料是空白的
+  if (!sheet && AUTO_CREATED_SHEETS.indexOf(name) !== -1) {
+    ensureSheet_(openedSpreadsheet_, name);
+    sheet = openedSpreadsheet_.getSheetByName(name);
+  }
   if (!sheet) throw new Error('找不到工作表：' + name + '，請重新執行 setup()');
   return sheet;
 }

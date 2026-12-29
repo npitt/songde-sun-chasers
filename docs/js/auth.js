@@ -1,7 +1,7 @@
 // 登入、登出、權限閘門（僅為畫面體驗，真正的授權在後端）。
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { api, errorText } from './api.js';
-import { isMock, canLeaveMock, getToken, setToken, verifyToken, mockRole, store } from './session.js';
+import { api, errorText, signIn } from './api.js';
+import { isMock, canLeaveMock, getToken, clearToken, setAccount, mockRole, store } from './session.js';
 import { h, select, toast, renderChrome } from './ui.js';
 import { clearLegsCache, readLegsCache, readMeCache, writeMeCache } from './legs.js';
 import { queued, queuedByOthers, discard } from './relay-queue.js';
@@ -29,7 +29,7 @@ export function logout() {
   clearLegsCache();
   if (isMock) store.set('mockRole', 'none');
   else {
-    store.remove('idToken');
+    clearToken();
     window.google?.accounts?.id?.disableAutoSelect();
   }
   location.reload();
@@ -37,7 +37,10 @@ export function logout() {
 
 function setMe(me) {
   currentMe = me;
-  if (me) lastMe = me;
+  if (me) {
+    lastMe = me;
+    setAccount(me.email);
+  }
   if (!chrome) return;
   chrome.account.replaceChildren();
   if (me) {
@@ -87,9 +90,7 @@ export async function fetchMe({ timeout = 0 } = {}) {
     return null;
   }
   try {
-    const token = getToken();
     const me = await api('me', {}, { silent: true, timeout });
-    verifyToken(token, me.email);
     setMe(me);
     if (!isMock) {
       if (me.status === 'approved') writeMeCache(me);
@@ -131,7 +132,7 @@ function acceptSwitch(previous, me) {
   if (!previous || me.email === previous.email) return true;
   const { length } = queued(previous.email);
   if (!length || confirm(`你換了另一個帳號登入。原本的帳號還有 ${length} 筆交棒紀錄沒有送出，會留在這台裝置，要用原本的帳號登入才會送出。\n要繼續使用新的帳號嗎？`)) return true;
-  store.remove('idToken');
+  clearToken();
   writeMeCache(previous);
   setMe({ ...previous, cached: true });
   toast('請用原本的帳號登入。');
@@ -165,8 +166,15 @@ function loadGis() {
     script.onload = () => {
       window.google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID,
-        callback: ({ credential }) => {
-          setToken(credential);
+        callback: async ({ credential }) => {
+          // Google 的憑證一小時就過期，先向後端換成網站自己的登入憑證
+          toast('登入中…');
+          try {
+            await signIn(credential);
+          } catch (error) {
+            toast(`登入沒有成功：${errorText(error)}`, 'error');
+            return;
+          }
           onSignedIn();
         },
       });

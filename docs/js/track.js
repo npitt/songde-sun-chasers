@@ -8,6 +8,7 @@ import {
   LEGS, clock, dateClock, clockRange, dateRange, span, isNight, parseCoord, standbyAt, deviation, totalDelayMin,
   cutoffReport, finishCutoff, calibrations, toLocalInput, fromLocalInput, toMs,
 } from './relay-calc.js';
+import { weatherFor } from './weather.js';
 
 const UNDO_MS = 30000;
 const CLOCK_WARN_MS = 30000;
@@ -119,8 +120,9 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   const body = h('div');
   const alerts = h('div');
   const controls = h('div');
+  const weatherLine = h('p', { class: 'muted track-weather', hidden: true });
   const extra = h('div');
-  const status = h('div', { class: 'track-status' }, heading, body, alerts, controls, extra);
+  const status = h('div', { class: 'track-status' }, heading, body, alerts, controls, weatherLine, extra);
   const share = h('div', { class: 'track-share' });
   const el = h('section', { class: 'card track', 'aria-labelledby': 'h-track' },
     h('h2', { id: 'h-track' }, '即時進度'), sync, noticeBox, queueBox, status, share);
@@ -438,6 +440,33 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
         })) : null);
   }
 
+  // ---- 天氣 ----
+  let weatherKey = null;
+  /** 這一棒與下一棒的天氣：依該棒中段的位置與預計時間查預報。 */
+  async function updateWeather({ main }) {
+    if (store.practice) return; // 預演用的是假時間，查預報沒有意義
+    const first = Math.max(main.current, 1); // 起跑前看第 1、2 棒
+    const wanted = (main.current > LEGS ? [] : [first, first + 1]).filter((n) => n <= LEGS).map((n) => {
+      const { start, end } = main.rows[n - 1];
+      // 進行中的棒次用現在的時間；還沒開始的用預計起跑到交棒的中間
+      const time = main.current === n ? Date.now() : start === null ? null : end === null ? start : (start + end) / 2;
+      return { leg: n, point: positionOnLeg(n, 0.5), time };
+    }).filter((r) => r.time !== null);
+    const key = wanted.map((r) => `${r.leg}@${Math.round(r.time / 3600000)}`).join('|');
+    if (key === weatherKey) return;
+    weatherKey = key;
+    const results = await weatherFor(wanted);
+    if (key !== weatherKey) return; // 等待期間已換棒
+    if (results === null) weatherKey = null; // 沒查到（例如離線）：下次更新時再試
+    const parts = (results || []).map((w, i) => (w.temperature === null ? null
+      : `第 ${wanted[i].leg} 棒 ${Math.round(w.temperature)}°C、濕度 ${Math.round(w.humidity)}%${w.rainChance === null ? '' : `、降雨機率 ${Math.round(w.rainChance)}%`}`));
+    const text = !wanted.length || results === null ? ''
+      : parts.some(Boolean) ? `天氣預報｜${parts.filter(Boolean).join('｜')}`
+        : '天氣預報：比賽前 16 天內才會有資料。';
+    weatherLine.textContent = text;
+    weatherLine.hidden = !text;
+  }
+
   // ---- 狀態內容 ----
   function facts(view, state) {
     const { data } = store;
@@ -549,6 +578,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
       current > 0 ? h('progress', { max: LEGS, value: Math.min(LEGS, current - 1), 'aria-label': '全隊進度' }) : null,
     ]));
     drawShare(state, legs);
+    updateWeather(view);
   }
 
   // ---- 真實位置分享 ----

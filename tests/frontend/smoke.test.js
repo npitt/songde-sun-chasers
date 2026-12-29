@@ -172,6 +172,8 @@ describe('互動狀態（390px）', () => {
       await card.getByText('尚未起跑').waitFor();
       await card.getByRole('button', { name: '第 1 棒出發', exact: true }).click();
       await card.getByRole('heading', { name: /^第 1 棒・/ }).waitFor();
+      // 這一棒與下一棒的天氣（示範模式用假資料，不連外）
+      await card.locator('.track-weather', { hasText: /天氣預報｜第 1 棒 24°C、濕度 78%、降雨機率 20%｜第 2 棒 23°C、濕度 79%/ }).waitFor();
       const hrefs = await card.locator('.track-status a').evaluateAll((links) => links.map((a) => a.href));
       assert.equal(hrefs.length, 2);
       assert.match(hrefs[0], /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=2[2-4]\.\d{5},121\.\d{5}$/);
@@ -205,6 +207,77 @@ describe('互動狀態（390px）', () => {
       await card.locator('.track-links a[href="https://maps.app.goo.gl/MyOwnLink999"]').waitFor();
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
+  });
+
+  test('首頁跑者：點一下會加油；下雨時撐傘、沒下雨時不撐', async () => {
+    const { page, context, errors, external } = await visit('index', 'none', VIEWPORTS.mobile);
+    try {
+      assert.equal(await page.locator('.hero').getAttribute('data-rain'), null);
+      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), false);
+      await page.locator('#runner').dispatchEvent('click'); // 跑者一直在移動，剛載入時還在畫面外，所以直接送出點擊事件
+      assert.match(await page.locator('#cheer').textContent(), /！$/);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&rain=1`);
+      await page.locator('.hero[data-rain]').waitFor();
+      assert.equal(await page.locator('.hero-runner .umbrella').isVisible(), true);
+      await noOverflow(page, 'index 下雨');
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external.filter((u) => !u.startsWith('data:')), []);
+    } finally { await context.close(); }
+  });
+
+  test('路線與地點：找附近、新增／修改／刪除地點、導航連結、XSS 字串只顯示為文字', async () => {
+    const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
+    try {
+      const nearby = await page.locator('#nearby a').evaluateAll((links) => links.map((a) => [a.textContent, a.href]));
+      assert.deepEqual(nearby.map(([text]) => text), ['加油站', '便利商店', '公共廁所', '停車場', '藥局']);
+      assert.equal(nearby[0][1], `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('加油站')}`);
+      // 有連結的用連結，沒有的用名稱搜尋
+      const links = await page.locator('.place a.btn').evaluateAll((list) => list.map((a) => a.href));
+      assert.deepEqual(links, ['https://maps.app.goo.gl/DemoFood12345', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('示範麵店')}`]);
+      assert.match(await page.locator('#places').innerText(), /住宿[\s\S]*還沒填/);
+
+      const xss = '<img src=x onerror="window.__xss=1">';
+      await page.locator('.place-form summary').click();
+      await page.locator('.place-form select').selectOption('stay');
+      await page.locator('.place-form input').nth(0).fill(xss);
+      await page.locator('.place-form input').nth(1).fill('https://evil.example.com/maps');
+      await page.getByRole('button', { name: '新增', exact: true }).click();
+      await page.getByText('地圖連結請貼上 Google 地圖的分享連結').waitFor();
+      await page.locator('.place-form input').nth(1).fill('');
+      await page.getByRole('button', { name: '新增', exact: true }).click();
+      await page.getByText('已新增。').waitFor();
+      const added = page.locator('.place', { hasText: '<img src=x' });
+      assert.equal(await added.locator('strong').textContent(), xss);
+      assert.equal(await page.evaluate(() => window.__xss), undefined);
+      assert.equal(await page.locator('main img').count(), 0);
+      await noOverflow(page, 'route 地點');
+      assert.deepEqual(await smallTargets(page), []);
+
+      await added.getByRole('button', { name: '修改' }).click();
+      await page.locator('.place-form input').nth(0).fill('台東的飯店');
+      await page.getByRole('button', { name: '儲存修改' }).click();
+      await page.locator('.place', { hasText: '台東的飯店' }).waitFor();
+      // 別人新增的不能改
+      assert.equal(await page.locator('.place', { hasText: '示範麵店' }).getByRole('button').count(), 0);
+      await page.locator('.place', { hasText: '台東的飯店' }).getByRole('button', { name: '刪除' }).click();
+      await page.getByText('已刪除。').waitFor();
+      assert.equal(await page.locator('.place', { hasText: '台東的飯店' }).count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('路線與地點：親友只能看美食，不能新增；未登入只看到找附近', async () => {
+    const guest = await visit('route', 'guest', VIEWPORTS.mobile);
+    assert.equal(await guest.page.locator('.place').count(), 2);
+    assert.equal(await guest.page.locator('.place-form').count(), 0);
+    assert.equal(await guest.page.locator('.place button').count(), 0);
+    assert.doesNotMatch(await guest.page.locator('#places').innerText(), /住宿|去程/);
+    await guest.context.close();
+    const anon = await visit('route', 'none', VIEWPORTS.mobile);
+    assert.equal(await anon.page.locator('#nearby a').count(), 5);
+    assert.equal(await anon.page.locator('.place').count(), 0);
+    assert.match(await anon.page.locator('#places').innerText(), /登入並經核准後/);
+    await anon.context.close();
   });
 
   test('即時進度：親友只能看進度，沒有打卡按鈕與分享連結', async () => {

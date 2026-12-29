@@ -19,6 +19,48 @@
         <path d="M0 92 L60 66 L110 90 L170 100 L250 96 L310 58 L360 84 L400 70 V120 H0 Z" fill="#141b3c"/>
         <path d="M0 108 Q100 96 200 108 T400 106 V120 H0 Z" fill="#0b1028"/>
       </svg>
+      <!-- 沿著海岸線跑的跑者：兩個跑姿交替；白天中途停下來喝水；晚上有頭燈、尾燈、反光條；點一下幫他加油 -->
+      <button type="button" class="hero-runner" id="runner" aria-label="幫跑者加油">
+      <span class="cheer" id="cheer" aria-live="polite"></span>
+      <svg viewBox="-4 -8 34 32" aria-hidden="true" focusable="false">
+        <g class="running">
+          <g class="umbrella">
+            <path class="canopy" d="M4.5 0.5 Q14.5 -11.5 24.5 0.5 Z"/>
+            <path d="M14.5 -0.5 L15.6 9"/>
+          </g>
+          <path class="beam night-gear" d="M16.5 3.4 L30 0.5 L30 9 Z"/>
+          <circle class="body-fill" cx="14.5" cy="3.6" r="2.1"/>
+          <g class="pose pose-a">
+            <path d="M13.5 7 L10.5 14"/>
+            <path d="M13 8.5 L16.2 10.2 L18.2 8"/>
+            <path d="M13 8.5 L9.6 9.2 L7.4 11.6"/>
+            <path d="M10.5 14 L14.4 16 L15.2 21"/>
+            <path d="M10.5 14 L7.4 17 L3.4 17.4"/>
+          </g>
+          <g class="pose pose-b">
+            <path d="M13.5 7 L10.5 14"/>
+            <path d="M13 8.5 L13.6 12 L16 12.6"/>
+            <path d="M13 8.5 L11 11.4 L9.4 13"/>
+            <path d="M10.5 14 L12 17.6 L10.4 21.4"/>
+            <path d="M10.5 14 L9.4 17.6 L6.8 19"/>
+          </g>
+          <g class="night-gear">
+            <path class="reflect" d="M13.1 8 L12.4 9.6 M12 10.6 L11.3 12.2"/>
+            <circle class="headlamp" cx="16.4" cy="3.3" r="0.9"/>
+            <circle class="taillight" cx="9.9" cy="12.6" r="1.1"/>
+          </g>
+        </g>
+        <g class="drinking">
+          <circle class="body-fill" cx="12.6" cy="3.9" r="2.1"/>
+          <path d="M12 7.2 L12 14.2"/>
+          <path d="M12 8.6 L15.4 9.8 L15.6 6.2"/>
+          <path d="M12 8.6 L10.6 13"/>
+          <path d="M12 14.2 L10.8 21.4"/>
+          <path d="M12 14.2 L13.6 21.4"/>
+          <path class="bottle" d="M15.7 5.6 L15.9 2.6"/>
+        </g>
+      </svg>
+      </button>
       <div class="hero-text">
         <h1 id="team">松德追日小隊</h1>
         <p>2027 CRUFU RUN 7th 夸父追日跨夜接力賽－東臺灣站</p>
@@ -30,7 +72,7 @@
     <p class="lead">從台東達魯瑪克部落大草原出發，沿台11線、台30線玉長公路，跑向花蓮七星潭，全程約 220 km、30 個接力區。</p>
     <ul class="entries">
       <li><a href="./info.html"><strong>賽事資訊</strong><span>日期、規則、官方連結</span></a></li>
-      <li><a href="./route.html"><strong>路線</strong><span>地圖與路線摘要</span></a></li>
+      <li><a href="./route.html"><strong>路線與地點</strong><span>找加油站、美食、住宿、路線地圖</span></a></li>
       <li><a href="./prep.html"><strong>行前準備</strong><span>裝備清單與期限</span></a></li>
       <li><a href="./relay.html"><strong>棒次表</strong><span>30 棒分配與預估時間（需登入）</span></a></li>
       <li><a href="./gallery.html"><strong>相簿</strong><span>照片與影片（需登入）</span></a></li>

@@ -25,6 +25,11 @@ function getSheet_(name) {
     openedSpreadsheet_ = SpreadsheetApp.openById(requireProp_(PROP_SPREADSHEET_ID));
   }
   var sheet = openedSpreadsheet_.getSheetByName(name);
+  // 後來才新增的工作表（例如 Places）：第一次用到時自動建立，不必請擁有者重跑 setup()
+  if (!sheet && SHEET_HEADERS[name]) {
+    ensureSheet_(openedSpreadsheet_, name);
+    sheet = openedSpreadsheet_.getSheetByName(name);
+  }
   if (!sheet) throw new Error('找不到工作表：' + name + '，請重新執行 setup()');
   return sheet;
 }

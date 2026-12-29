@@ -57,9 +57,10 @@ describe('ID token 驗證', () => {
 
 // 契約第 4 節的最低角色
 const MIN = {
-  me: null, listMedia: 'guest', initUpload: 'member', uploadChunk: 'member', uploadStatus: 'member',
+  me: null, signIn: null, listMedia: 'guest', initUpload: 'member', uploadChunk: 'member', uploadStatus: 'member',
   completeUpload: 'member', cancelUpload: 'member', updateMedia: 'member', deleteMedia: 'member', setMediaHidden: 'admin',
   getLegs: 'guest', saveLegs: 'member', listUsers: 'admin', setUser: 'admin', setRoster: 'admin', adminStats: 'admin',
+  listPlaces: 'guest', savePlace: 'member', deletePlace: 'member',
   getTrack: 'guest', checkIn: 'member', setShareLink: 'member', resetTrack: 'admin',
   // 棒次表 v2 新增（設計 3.4、3.5、3.9）
   setPace: 'member', applyCalibration: 'member', listRelayLog: 'admin',

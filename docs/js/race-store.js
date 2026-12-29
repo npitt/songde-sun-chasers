@@ -1,7 +1,7 @@
 // 比賽資料的唯一來源：載入棒次與進度、裝置快取、交棒事件的離線佇列與重送、輪詢、同步狀態。
 // 棒次頁與首頁各建立一個；畫面只負責顯示 store 的內容。
-import { api, errorText } from './api.js';
-import { isMock, getToken, tokenBelongsTo, verifyToken } from './session.js';
+import { api, ApiError, errorText } from './api.js';
+import { isMock, getToken, tokenBelongsTo } from './session.js';
 import { toast } from './ui.js';
 import { LEGS, normalizeConfig, effectiveLegs, deriveSlots, outlook, project, planProjection, currentLeg, actualTimes } from './relay-calc.js';
 import { overlay, reduceTrack, outcomeOf } from './track-core.js';
@@ -250,12 +250,14 @@ export function createRaceStore(me, { practice = false } = {}) {
   async function readyToSend() {
     if (!getToken()) { problem = 'expired'; return false; }
     if (tokenBelongsTo(me.email) === null) {
-      const token = getToken();
       try {
-        verifyToken(token, (await api('me', {}, { silent: true, timeout: POLL_TIMEOUT_MS })).email);
+        await api('me', {}, { silent: true, timeout: POLL_TIMEOUT_MS }); // 成功時會記下這張憑證屬於誰
       } catch (error) { noteError(error); return false; }
     }
-    if (tokenBelongsTo(me.email) !== true) return false;
+    if (tokenBelongsTo(me.email) !== true) {
+      if (tokenBelongsTo(me.email) === false) noteError(new ApiError('ACCOUNT_CHANGED'));
+      return false;
+    }
     if (confirmed !== 'v2') await loadTrack();
     return confirmed === 'v2';
   }

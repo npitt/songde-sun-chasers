@@ -31,8 +31,12 @@ async function open(file, email = 'm@example.com') {
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${site.origin}/docs/${file}`);
-  await page.getByText('FAKE-GOOGLE-LOGIN').click();
-  await page.getByRole('button', { name: '登出' }).first().waitFor();
+  // 登入憑證存在 localStorage，同一個 context 的其他分頁已登入時不會再出現登入按鈕
+  const login = page.getByText('FAKE-GOOGLE-LOGIN');
+  const logout = page.getByRole('button', { name: '登出' }).first();
+  await login.or(logout).first().waitFor();
+  if (await login.isVisible()) await login.click();
+  await logout.waitFor();
   return page;
 }
 const calls = (action) => shim.requests.filter((r) => r.request.action === action);
@@ -55,6 +59,7 @@ async function until(check) {
 }
 function expireTokens() {
   backend.state.tokens.clear();
+  backend.state.props.delete('SESSION_SECRET'); // 簽章金鑰換掉，已發出的網站憑證全部失效
   backend.adminToken = null;
   for (const k of [...backend.state.cache.keys()]) if (k.startsWith('token:')) backend.state.cache.delete(k);
 }

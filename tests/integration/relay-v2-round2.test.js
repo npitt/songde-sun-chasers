@@ -30,7 +30,11 @@ const track = () => api(ADMIN, 'getTrack');
 const events = () => backend.table('TrackEvents');
 const trackLog = () => String(backend.table('Settings').find((r) => r.key === 'trackLog')?.value || '[]');
 const sent = (action, from = 0) => shim.requests.slice(from).filter((r) => r.request.action === action);
-const emailOf = (request) => JSON.parse(Buffer.from(request.idToken.split('.')[1], 'base64url')).email;
+/** 請求是以誰的身分送出：網站憑證（s1.<內容>.<簽章>）的 e，或 Google ID token 的 email。 */
+const emailOf = (request) => {
+  const claims = JSON.parse(Buffer.from((request.sessionToken || request.idToken).split('.')[1], 'base64url'));
+  return claims.e || claims.email;
+};
 /** 以另一支手機的身分回報。 */
 function report(email, count, minutesAgo = 0) {
   const now = new Date().toISOString();
@@ -197,6 +201,7 @@ test('A 留下的佇列不會以 B 的憑證送出（重新登入換人、確認
   const page = await open('r1@example.com');
   await editReady(page);
   backend.state.tokens.clear();
+  backend.state.props.delete('SESSION_SECRET'); // 已發出的網站憑證全部失效
   backend.state.cache.clear();
   delete backend.adminToken;
   await mainButton(page).click();

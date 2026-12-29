@@ -104,11 +104,15 @@ test('API POST 與跨來源請求不經 Service Worker；本站檔案由快取�
   await page.reload();
   await page.locator('table.legs tbody tr').nth(29).waitFor();
   await page.getByText(/已同步/).waitFor();
+  const forecast = await page.evaluate(async () => (await import('./js/weather.js')).weatherFor([{ point: [22.76, 121.04], time: Date.now() }]));
+  assert.equal(forecast[0].temperature, 23.4);
   page.off('response', listener);
   assert.ok(shim.requests.length > from, 'API 有送到後端');
   const api = seen.filter((r) => r.url.startsWith(shim.origin));
   assert.ok(api.some((r) => r.method === 'POST'));
   assert.ok(api.every((r) => !r.fromSw), JSON.stringify(api));
+  const weather = seen.filter((r) => r.url.startsWith('https://api.open-meteo.com/'));
+  assert.ok(weather.length > 0 && weather.every((r) => !r.fromSw), '天氣查詢不經 Service Worker');
   const own = seen.filter((r) => r.url.startsWith(`${origin}${BASE}`));
   assert.ok(own.length > 5 && own.every((r) => r.fromSw), JSON.stringify(own.filter((r) => !r.fromSw)));
   const all = Object.values(await cacheState()).flat();
@@ -133,15 +137,24 @@ test('離線重新開頁：仍看得到棒次表、標示離線、可下載離�
   await until(() => backend.table('TrackEvents').length === 1, '重送');
 });
 
-test('離線且是全新分頁（登入憑證不在了）：以快取顯示並提示重新登入', async () => {
+test('離線且是全新分頁：仍是登入狀態；登入憑證過期後以快取顯示並提示重新登入', async () => {
   const other = await context.newPage();
   other.setDefaultTimeout(10000);
   await context.setOffline(true);
+  await other.goto(`${origin}${BASE}relay.html`);
+  await other.locator('.track').getByText(/^離線/).waitFor();
+  assert.equal(await other.getByText('登入已過期', { exact: false }).count(), 0);
+  const session = await other.evaluate(() => {
+    const saved = localStorage.getItem('session');
+    localStorage.setItem('session', JSON.stringify({ ...JSON.parse(saved), expiresAt: new Date(Date.now() - 1000).toISOString() }));
+    return saved;
+  });
   await other.goto(`${origin}${BASE}relay.html`);
   await other.locator('table.legs tbody tr').nth(29).waitFor();
   await other.getByText('登入已過期', { exact: false }).first().waitFor();
   const stored = await other.evaluate(() => JSON.stringify({ ...localStorage }));
   assert.doesNotMatch(stored, /idToken|eyJhbGciOi|shareLinks|myLink/);
+  await other.evaluate((saved) => localStorage.setItem('session', saved), session); // 還給後面的測試
   await other.close();
   await context.setOffline(false);
 });

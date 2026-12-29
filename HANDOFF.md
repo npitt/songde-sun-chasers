@@ -19,7 +19,7 @@
 10 人跑步隊伍「松德追日小隊」參加 2027/04/10–11「CRUFU RUN 夸父追日跨夜接力賽 東臺灣站」（台東→花蓮，220 km，10 人接力挑戰組）的隊內活動網站。隊員主要用手機、從 LINE 群組點連結進站。
 
 - `docs/`：純靜態前端（原生 HTML/CSS/ES modules，無建置、無依賴），用 GitHub Pages 從 `main` 分支的 `/docs` 發布，預定網址 `https://npitt.github.io/songde-sun-chasers/`
-- `apps-script/`：Google Apps Script Web App 後端（14 個 `.gs` 加 `appsscript.json`），以擁有者身分執行；Google 試算表當資料庫，擁有者個人雲端硬碟存照片與影片
+- `apps-script/`：Google Apps Script Web App 後端（16 個 `.gs` 加 `appsscript.json`），以擁有者身分執行；Google 試算表當資料庫，擁有者個人雲端硬碟存照片與影片
 - `tests/`：自動測試（`npm test`，不需安裝依賴，需要 Node 22 以上與 Playwright）。推送前必須全數通過
 - `SETUP.md`：給非工程師的逐步部署說明，名稱都與程式碼核對過。**部署細節以它為準**，本文件只講順序、分工與注意事項
 - `README.md`：專案概觀與本機預覽方式
@@ -113,8 +113,11 @@
 
 ## 6. 行為規則摘要（修改程式時必須維持）
 
-- 所有授權在後端判斷。每個請求都驗證 Google ID token（`aud`、`iss`、`exp`、`email_verified`），再查 Users 表。未核准與已撤銷者只能呼叫 `me`
+- 所有授權在後端判斷。登入時驗證 Google ID token（`aud`、`iss`、`exp`、`email_verified`），換成網站自己簽發的登入憑證（HMAC 簽章、3 天有效、開站時延長、距 Google 登入最多 30 天）；之後每個請求都驗證這張憑證（或 Google ID token），再查 Users 表，所以撤銷立刻生效。簽章金鑰只存在指令碼屬性 `SESSION_SECRET`，不可回給前端或寫進記錄。未核准與已撤銷者只能呼叫 `me`（這條規則在 2026-12-29 由網站管理員同意後修改，原本是每個請求都驗證 Google ID token）
 - 角色：`guest` 看相簿與棒次；`member` 另可上傳、編輯自己的媒體、改棒次表的區段、備註、車輛說明與自己的配速；車長（`member` 以上，由 `admin` 指定，每車最多兩位）另可交棒、補登、延誤、到場勾選、套用配速建議；`admin` 另可管理使用者與所有媒體、改路段資料、跑者、車別、起跑時間、係數、關門時間、車長，以及裁決交棒衝突與清除預演紀錄。`ADMIN_EMAILS` 內的帳號每次請求動態視為 admin，不可被降級或撤銷，也不寫回 Users 表
+- 登入憑證存在 `localStorage`、由所有分頁共用。離線佇列送出前要確認憑證屬於原帳號（`session.js` 的 `tokenBelongsTo`）；別的分頁換了帳號時，舊分頁的請求一律擋下（`ACCOUNT_CHANGED`）
+- 地點清單（`Places.gs`）：隊員可新增，只能改刪自己的；住宿與去程不回給親友。只有 `Places` 工作表會在第一次使用時自動建立，其他工作表缺少時必須報錯
+- 所有 `.gs` 共用同一個全域範圍，最上層的名稱不可重複；每個檔尾的版本常數要一致
 - 核准時暱稱必填（1–30 字），已核准者之間不可重複；改暱稱會同步棒次表並遞增版本
 - 上傳：`initUpload` 建立續傳 session 並在 `Uploads` 表登記（計入配額）→ 瀏覽器直傳，失敗改用 `uploadChunk` 中繼 → `completeUpload` 由後端自行向 session 確認並取得檔案 id（不信任前端）。另有 `cancelUpload`、`uploadStatus`
 - 上限（試算表 `Settings` 可調）：照片 20MB、影片 200MB、總量 5GB、每人同時進行中的上傳 5 個

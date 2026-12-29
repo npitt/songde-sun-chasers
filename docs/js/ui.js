@@ -70,7 +70,7 @@ export const LEG_OPTIONS = Array.from({ length: 30 }, (_, i) => [String(i + 1), 
 const NAV = [
   ['index.html', '首頁', null, '首頁', 'home'],
   ['info.html', '賽事資訊', null, '資訊', 'info'],
-  ['route.html', '路線', null, '路線', 'route'],
+  ['route.html', '路線與地點', null, '地點', 'route'],
   ['prep.html', '行前準備', null, '準備', 'prep'],
   ['relay.html', '棒次表', null, '棒次', 'relay'],
   ['gallery.html', '相簿', null, '相簿', 'gallery'],

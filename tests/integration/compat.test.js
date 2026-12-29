@@ -29,6 +29,11 @@ async function oldBackendPage(file, role) {
     const body = JSON.parse(route.request().postData());
     state.requests.push(body);
     const reply = (data) => route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ ok: true, data }) });
+    // 線上舊版（main）已有網站憑證
+    if (body.action === 'signIn') {
+      const claims = Buffer.from(JSON.stringify({ e: me.email })).toString('base64url');
+      return reply({ sessionToken: `s1.${claims}.sig`, expiresAt: new Date(Date.now() + 3 * 86400000).toISOString(), me });
+    }
     if (body.action === 'me') return reply(me);
     if (body.action === 'getLegs') return reply({ version: 3, startTime: new Date().toISOString(), cars: { A: '', B: '' }, legs, runners: ['隊員一', '隊員二'] });
     if (body.action === 'getTrack') return reply({ log: state.log, now: new Date().toISOString(), myLink: '', links: [] });

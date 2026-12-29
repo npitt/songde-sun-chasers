@@ -4,6 +4,8 @@ import { h } from './ui.js';
 import { createRaceStore } from './race-store.js';
 import { createTrack, nextTurn, relayName } from './track.js';
 import { num, dateClock, span, finishCutoff } from './relay-calc.js';
+import { weatherFor } from './weather.js';
+import { ROUTE } from './route-data.js';
 
 initPage();
 
@@ -70,6 +72,27 @@ if (hero && sun) {
   paintSky();
   setInterval(paintSky, 60000);
 }
+
+// 賽道起點（台東）正在下雨時，橫幅飄雨、跑者撐傘
+if (hero) {
+  weatherFor([{ point: ROUTE.line[0], time: Date.now() }]).then((result) => {
+    if (result?.[0]?.rainingNow) hero.dataset.rain = '1';
+  });
+}
+
+// 點跑者幫他加油：跳一下並冒出一句話
+const runner = document.getElementById('runner');
+const cheer = document.getElementById('cheer');
+const CHEERS = ['加油！', '衝啊！', '追日成功！', '你最棒！', '記得補水！', '快到了！', '穩穩跑！'];
+let cheerTimer = 0;
+runner?.addEventListener('click', () => {
+  cheer.textContent = CHEERS[Math.floor(Math.random() * CHEERS.length)];
+  runner.classList.remove('cheered');
+  void runner.offsetWidth; // 重新觸發動畫
+  runner.classList.add('cheered');
+  clearTimeout(cheerTimer);
+  cheerTimer = setTimeout(() => { runner.classList.remove('cheered'); cheer.textContent = ''; }, 1500);
+});
 
 const panel = document.getElementById('login');
 let content = panel; // 登入過期時，上方先放登入提示，內容改放在下面

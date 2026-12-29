@@ -1,0 +1,130 @@
+// 路線頁：找附近（加油站、便利商店…）與隊上的地點清單（美食、住宿、去程）。
+// 所有導航都交給 Google 地圖；網站不讀取任何人的定位。
+import { api, errorText } from './api.js';
+import { initPage, fetchMe, hasRole } from './auth.js';
+import { h, select, toast, withBusy } from './ui.js';
+
+initPage();
+
+const NEARBY = ['加油站', '便利商店', '公共廁所', '停車場', '藥局'];
+const CATEGORIES = [
+  ['food', '美食', '還沒有人推薦。'],
+  ['stay', '住宿', '還沒填。訂好飯店後加在這裡，大家就能直接導航過去。'],
+  ['trip', '去程路線與休息點', '還沒填。從台北開車過去的集合點、休息站可以加在這裡。'],
+  ['other', '其他', ''],
+];
+const LIMITS = { name: 60, note: 200 }; // 與後端相同
+// 與後端相同；不符合的連結一律不做成超連結，改用名稱搜尋
+const MAP_URL = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|maps\.google\.com)(\/[^\s<>"'`\\]*)?$/;
+const searchUrl = (text) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`;
+const outLink = (href, label, cls) => h('a', { class: cls, href, target: '_blank', rel: 'noopener noreferrer' }, label);
+
+// 找附近：Google 地圖會用當下的位置找最近的，不需要登入
+document.getElementById('nearby').replaceChildren(
+  ...NEARBY.map((word) => outLink(searchUrl(word), word, 'btn btn-ghost')));
+
+const root = document.getElementById('places');
+
+async function start() {
+  let me = null;
+  try { me = await fetchMe(); } catch { /* 首頁會顯示錯誤，這裡當作未登入 */ }
+  if (!me || !hasRole(me, 'guest')) {
+    root.replaceChildren(h('p', { class: 'muted' }, '登入並經核准後，可以看到隊上整理的美食、住宿與去程地點。 ',
+      h('a', { href: './index.html#login' }, '前往登入')));
+    return;
+  }
+  const canWrite = hasRole(me, 'member');
+  let places = [];
+  let editing = null; // 正在修改的那一筆
+
+  async function load() {
+    root.replaceChildren(h('p', { class: 'loading', role: 'status' }, '載入中…'));
+    try {
+      places = (await api('listPlaces')).places;
+      render();
+    } catch (error) {
+      root.replaceChildren(
+        h('p', { role: 'alert' }, errorText(error)),
+        h('button', { type: 'button', class: 'btn', onclick: load }, '重試'));
+    }
+  }
+
+  function form() {
+    const item = editing;
+    const category = select({}, CATEGORIES.map(([value, label]) => [value, label]), item?.category || 'food');
+    const name = h('input', { type: 'text', maxlength: LIMITS.name, value: item?.name || '', placeholder: '例如：東河包子' });
+    const mapUrl = h('input', { type: 'url', inputmode: 'url', value: item?.mapUrl || '', placeholder: 'https://maps.app.goo.gl/…（可不填）' });
+    const note = h('input', { type: 'text', maxlength: LIMITS.note, value: item?.note || '', placeholder: '例如：第 9 棒附近，早上 6 點開' });
+    const save = (event) => withBusy(event.currentTarget, async () => {
+      const payload = { category: category.value, name: name.value.replace(/\s+/g, ' ').trim(), mapUrl: mapUrl.value.trim(), note: note.value.replace(/\s+/g, ' ').trim() };
+      if (!payload.name) { toast('請填寫名稱。', 'error'); name.focus(); return; }
+      if (payload.mapUrl && !MAP_URL.test(payload.mapUrl)) {
+        toast('地圖連結請貼上 Google 地圖的分享連結；不確定就留空，會用名稱搜尋。', 'error');
+        mapUrl.focus();
+        return;
+      }
+      try {
+        const saved = await api('savePlace', item ? { ...payload, id: item.id } : payload);
+        places = item ? places.map((p) => (p.id === saved.id ? saved : p)) : [...places, saved];
+        editing = null;
+        toast(item ? '已更新。' : '已新增。', 'success');
+        render();
+      } catch (error) {
+        toast(errorText(error), 'error');
+      }
+    });
+    const field = (label, control) => h('label', { class: 'field' }, label, control);
+    return h('details', { class: 'place-form', open: !!item },
+      h('summary', {}, item ? `修改：${item.name}` : '新增地點'),
+      h('div', { class: 'field-grid' },
+        field('分類', category), field('名稱', name),
+        field('Google 地圖連結（選填）', mapUrl), field('備註（選填）', note)),
+      h('p', { class: 'muted' }, '連結怎麼拿：在 Google 地圖 App 打開店家 → 分享 → 複製連結。沒填連結時，會用名稱在 Google 地圖搜尋。'),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn', onclick: save }, item ? '儲存修改' : '新增'),
+        item ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { editing = null; render(); } }, '取消') : null));
+  }
+
+  function row(place) {
+    const mine = place.mine || hasRole(me, 'admin');
+    const href = MAP_URL.test(place.mapUrl) ? place.mapUrl : searchUrl(place.name);
+    return h('li', { class: 'place' },
+      h('div', { class: 'place-text' },
+        h('strong', {}, place.name),
+        place.note ? h('span', {}, place.note) : null,
+        h('span', { class: 'muted' }, `${place.addedBy} 新增`)),
+      h('div', { class: 'btn-row' },
+        outLink(href, '導航', 'btn'),
+        mine && canWrite ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { editing = place; render(); document.querySelector('.place-form')?.scrollIntoView({ block: 'center' }); } }, '修改') : null,
+        mine && canWrite ? h('button', {
+          type: 'button', class: 'btn btn-ghost', onclick: (event) => {
+            if (!confirm(`刪除「${place.name}」？`)) return;
+            withBusy(event.currentTarget, async () => {
+              try {
+                await api('deletePlace', { id: place.id });
+                places = places.filter((p) => p.id !== place.id);
+                toast('已刪除。', 'success');
+                render();
+              } catch (error) {
+                toast(errorText(error), 'error');
+              }
+            });
+          },
+        }, '刪除') : null));
+  }
+
+  function render() {
+    const sections = CATEGORIES.map(([value, label, empty]) => {
+      const items = places.filter((p) => p.category === value);
+      // 親友看不到住宿與去程；沒有內容的「其他」不顯示
+      if (!items.length && (!empty || (!canWrite && value !== 'food'))) return null;
+      return h('section', { class: 'card', 'aria-label': label },
+        h('h2', {}, label),
+        items.length ? h('ul', { class: 'place-list' }, items.map(row)) : h('p', { class: 'muted' }, empty));
+    });
+    root.replaceChildren(...[canWrite ? form() : null, ...sections].filter(Boolean));
+  }
+
+  await load();
+}
+start();

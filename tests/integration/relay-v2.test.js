@@ -44,8 +44,12 @@ async function open(p, file, { login = true } = {}) {
   page.on('dialog', (d) => d.accept());
   await page.goto(`${site.origin}/docs/${file}`);
   if (login) {
-    await page.getByText('FAKE-GOOGLE-LOGIN').click();
-    await page.getByRole('button', { name: '登出' }).first().waitFor();
+    // 登入憑證存在 localStorage，同一個 context 的其他分頁已登入時不會再出現登入按鈕
+    const button = page.getByText('FAKE-GOOGLE-LOGIN');
+    const logout = page.getByRole('button', { name: '登出' }).first();
+    await button.or(logout).first().waitFor();
+    if (await button.isVisible()) await button.click();
+    await logout.waitFor();
   }
   return page;
 }
@@ -53,7 +57,7 @@ const card = (page) => page.locator('.track');
 const mainButton = (page) => card(page).locator('.track-main');
 const queueSize = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('relayQueue:')).length);
 const heading = (page, n) => card(page).getByRole('heading', { name: new RegExp(`^第 ${n} 棒・`) }).waitFor();
-/** 重新載入頁面（sessionStorage 保留登入），讓它拿到最新狀態。 */
+/** 重新載入頁面（localStorage 保留登入），讓它拿到最新狀態。 */
 async function reload(page) {
   await page.reload();
   await card(page).locator('.track-status').waitFor();
@@ -285,6 +289,7 @@ test('9. 登入過期：佇列保留、提示重新登入；重登後送出', as
   await until(async () => (await page.getByRole('button', { name: '編輯棒次表' }).isEnabled()), '載入完成');
   const before = events().length;
   backend.state.tokens.clear();
+  backend.state.props.delete('SESSION_SECRET'); // 已發出的網站憑證全部失效
   backend.state.cache.clear();
   delete backend.adminToken;
   await mainButton(page).click();

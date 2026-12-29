@@ -15,7 +15,8 @@ function ApiError(code, message) {
  */
 function getActions_() {
   return {
-    me: { minRole: null, handler: actionMe_ },
+    me: { minRole: null, handler: actionMeRenewing_ },
+    signIn: { minRole: null, handler: actionSignIn_ },
     listMedia: { minRole: 'guest', handler: actionListMedia_ },
     initUpload: { minRole: 'member', handler: actionInitUpload_ },
     uploadChunk: { minRole: 'member', handler: actionUploadChunk_ },
@@ -30,6 +31,9 @@ function getActions_() {
     setPace: { minRole: 'member', handler: actionSetPace_ },
     applyCalibration: { minRole: 'member', handler: actionApplyCalibration_ },
     listRelayLog: { minRole: 'admin', handler: actionListRelayLog_ },
+    listPlaces: { minRole: 'guest', handler: actionListPlaces_ },
+    savePlace: { minRole: 'member', handler: actionSavePlace_ },
+    deletePlace: { minRole: 'member', handler: actionDeletePlace_ },
     getTrack: { minRole: 'guest', handler: actionGetTrack_ },
     checkIn: { minRole: 'member', handler: actionCheckIn_ },
     setShareLink: { minRole: 'member', handler: actionSetShareLink_ },
@@ -82,7 +86,8 @@ function dispatch_(body) {
     throw new ApiError('BAD_REQUEST', '不支援的操作，請重新整理頁面');
   }
   var action = actions[body.action];
-  var identity = verifyIdToken_(body.idToken);
+  // 帶網站憑證就驗憑證，否則驗 Google ID token；兩者都只確認身分，權限一律再查 Users 表。
+  var identity = body.sessionToken !== undefined ? verifySession_(body.sessionToken) : verifyIdToken_(body.idToken);
   var user = resolveUser_(identity);
   if (action.minRole) requireRole_(user, action.minRole);
   return action.handler(user, body);

@@ -22,8 +22,11 @@ var SHEET_HEADERS = {
     'delayMin', 'reason', 'refId', 'field', 'value'],
   RelayLog: ['at', 'byEmail', 'action', 'target', 'field', 'oldValue', 'newValue'],
   Settings: ['key', 'value'],
+  Places: ['id', 'category', 'name', 'mapUrl', 'note', 'addedBy', 'createdAt', 'deleted'],
   Uploads: ['uploadId', 'email', 'size', 'mimeType', 'name', 'createdAt', 'expiresAt', 'status', 'lastActivityAt', 'progressBytes']
 };
+/** 缺少時在第一次使用時自動建立的工作表；其他工作表只由 setup() 或 upgradeRelayV2() 建立。 */
+var AUTO_CREATED_SHEETS = ['Places'];
 
 var DEFAULT_SETTINGS = {
   legsVersion: 1,
@@ -96,7 +99,10 @@ var LIMITS = {
   climbM: 5000,
   reason: 100,
   delayMin: 600,
-  relayLog: 200
+  relayLog: 200,
+  placeName: 60,
+  placeNote: 200,
+  places: 200
 };
 
 var CHUNK_UNIT = 256 * KB_;
