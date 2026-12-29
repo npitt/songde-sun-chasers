@@ -195,6 +195,43 @@ test('天氣：狀態卡顯示這一棒與下一棒；預演模式不查詢', as
   assert.equal(await card(page).locator('.track-weather').isVisible(), false);
 });
 
+test('AI 小幫手：以網站憑證走同一個入口；登出後同一個分頁換人，看不到前一個人的對話', async () => {
+  backend.state.props.set('ANTHROPIC_API_KEY', 'test-key');
+  const payloads = [];
+  backend.state.fault = (url, options) => {
+    if (url !== 'https://api.anthropic.com/v1/messages') return undefined;
+    payloads.push(options.payload);
+    const body = JSON.stringify({ content: [{ type: 'text', text: '你跑第 3 棒。' }], stop_reason: 'end_turn' });
+    return { getResponseCode: () => 200, getContentText: () => body, getAllHeaders: () => ({}), getHeaders: () => ({}) };
+  };
+  const page = await newTab();
+  await signIn(page, A);
+  await page.locator('#chat-open').click();
+  await page.locator('#chat textarea').fill('我跑哪一棒？');
+  await page.locator('#chat').getByRole('button', { name: '送出' }).click();
+  await page.locator('#chat .chat-assistant', { hasText: '你跑第 3 棒。' }).waitFor();
+  assert.deepEqual(senders('chat'), [A]);
+  assert.doesNotMatch(payloads[0], /@example\.com/);
+  await page.locator('#chat').getByRole('button', { name: '關閉' }).click();
+
+  // 編輯棒次表時按鈕收起來，不會蓋住底部的「取消／儲存」
+  await until(() => page.getByRole('button', { name: '編輯棒次表' }).isEnabled(), '載入完成');
+  await page.getByRole('button', { name: '編輯棒次表' }).click();
+  await page.locator('.save-bar').waitFor();
+  assert.equal(await page.locator('#chat-open').isVisible(), false);
+  await page.locator('.save-bar').getByRole('button', { name: '取消' }).click();
+  await page.locator('#chat-open').waitFor();
+
+  await page.getByRole('button', { name: '登出' }).first().click();
+  await page.getByText('FAKE-GOOGLE-LOGIN').waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('chatLog')), null);
+  // 沒有按登出就換人（例如登入過期後改用別的帳號）也一樣
+  await page.evaluate(() => sessionStorage.setItem('chatLog', JSON.stringify([{ role: 'user', text: '前一個人的問題' }])));
+  await signIn(page, B);
+  await page.locator('#chat-open').click();
+  assert.equal(await page.locator('#chat .chat-msg').count(), 0);
+});
+
 test('全程沒有頁面例外與非預期外部請求', () => {
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(external, []);

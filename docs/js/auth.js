@@ -27,6 +27,7 @@ export function logout() {
   if (warnings.length && !confirm(`${warnings.join('\n')}\n確定要登出？`)) return;
   unsent.forEach((item) => discard(item.event.eventId));
   clearLegsCache();
+  store.remove('chatLog');
   if (isMock) store.set('mockRole', 'none');
   else {
     clearToken();
@@ -35,12 +36,26 @@ export function logout() {
   location.reload();
 }
 
+let chatMounted = false;
+/** 核准的隊員才載入 AI 小幫手；其他人連程式都不下載。 */
+function syncChat(me) {
+  if (chatMounted || !hasRole(me, 'member')) return;
+  chatMounted = true;
+  import('./chat.js').then((chat) => chat.mountChat()).catch(() => { chatMounted = false; });
+}
+
 function setMe(me) {
   currentMe = me;
   if (me) {
     lastMe = me;
     setAccount(me.email);
+    // 小幫手的對話留在這個分頁，屬於提問的人：同一個分頁換了帳號就清掉
+    if (store.get('chatOwner') !== me.email) {
+      store.remove('chatLog');
+      store.set('chatOwner', me.email);
+    }
   }
+  syncChat(me);
   if (!chrome) return;
   chrome.account.replaceChildren();
   if (me) {

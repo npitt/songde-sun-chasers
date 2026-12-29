@@ -317,7 +317,8 @@ test('admin 更正會造成順序衝突：送出前先警告，取消就不送',
   await page.getByText('更正某一次的交接時間').click();
   const box = page.locator('details[open]', { hasText: '更正某一次' });
   await box.locator('select').selectOption('1');
-  const local = (min) => new Date(Date.now() - min * 60000 + 8 * 3600e3).toISOString().slice(0, 19);
+  // 秒數剛好是 00 時，瀏覽器會把欄位值正規化成不含秒，Playwright 的 fill 就報 Malformed value；所以先去掉 :00
+  const local = (min) => new Date(Date.now() - min * 60000 + 8 * 3600e3).toISOString().slice(0, 19).replace(/(T\d\d:\d\d):00$/, '$1');
   await box.locator('input[type=datetime-local]').fill(local(200));
   const from = shim.requests.length;
   await box.getByRole('button', { name: '更正時間' }).click();

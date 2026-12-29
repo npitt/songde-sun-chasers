@@ -131,6 +131,7 @@
 |---|---|---|
 | `Code.gs` | `Code` | 已存在，覆蓋內容 |
 | `Auth.gs` | `Auth` | 新增 |
+| `Chat.gs` | `Chat` | 新增 |
 | `Config.gs` | `Config` | 新增 |
 | `Drive.gs` | `Drive` | 新增 |
 | `Legs.gs` | `Legs` | 新增 |
@@ -155,7 +156,7 @@
 4. 貼上。
 5. 按 `Ctrl+S`（Mac 按 `Command+S`）儲存。
 
-成功時：左側共有 16 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
+成功時：左側共有 17 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
 
 ## 4. 設定指令碼屬性
 
@@ -311,7 +312,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 
 只有 `apps-script` 資料夾的檔案有改時才需要做。網站（`docs`）的修改在 GitHub 上合併後會自動發布，但合併前要先更新 `docs/sw.js` 的 `VERSION` 並跑 `npm test`（[UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)）。從舊版升級到棒次表 v2 請照 [UPGRADE-V2.md](UPGRADE-V2.md)，不要只做本節。
 
-1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。若這次更新換了檔尾的版本字串（例如 `relay-v2-20270104`），16 個 `.gs` 要全部一起重貼。
+1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。若這次更新換了檔尾的版本字串（例如 `relay-v2-20270105`），17 個 `.gs` 要全部一起重貼。
 2. 按 `部署` → `管理部署作業`。
 3. 選目前的部署作業，按鉛筆圖示 `編輯`。
 4. `版本` 選 `建立新版本`。
@@ -334,6 +335,8 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `maxTotalBytes` | 相簿總容量上限（位元組） | `5368709120`（5 GB） |
 | `maxActiveUploads` | 每人同時進行中的上傳數 | `5` |
 | `allowedOrigins` | 允許上傳的網站來源，多個用逗號分隔 | `https://npitt.github.io` |
+| `chatPerUserDaily` | AI 小幫手每人每天可問幾則。表裡沒有這一列時自己加一列 | `30` |
+| `chatTotalDaily` | AI 小幫手全隊每天合計可問幾則。同上 | `300` |
 
 棒次表 v2 另外用到下列 key。**不要手動改**，請在網站上操作。全新安裝或剛升級時，有些 key 要用到才會出現。
 
@@ -366,6 +369,18 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `Settings` | `key`, `value` |
 | `Places` | `id`, `category`, `name`, `mapUrl`, `note`, `addedBy`, `createdAt`, `deleted` |
 | `Uploads` | `uploadId`, `email`, `size`, `mimeType`, `name`, `createdAt`, `expiresAt`, `status`, `lastActivityAt`, `progressBytes` |
+
+## 11.1 開通 AI 小幫手
+
+小幫手由後端呼叫 Claude API 回答。沒有設定金鑰時，隊員會看到「小幫手還沒開通」，其他功能不受影響。
+
+1. 到 [Claude Console](https://platform.claude.com/) 建一個專用的 workspace（例如「追日小隊網站」），在 `Spend limits` 替它設每月花費上限。
+2. 在這個 workspace 建一把 API 金鑰。**金鑰只貼進下一步的指令碼屬性，不要貼到聊天、信件或 repo。**
+3. 回到 Apps Script 的 `專案設定` → `指令碼屬性`，新增 `ANTHROPIC_API_KEY`，值是剛才的金鑰。不必重新部署。
+4. 想換模型時新增指令碼屬性 `CHAT_MODEL`（例如 `claude-sonnet-5-6`）；沒設就用 `claude-haiku-5-5`。
+5. 想立刻停用：刪掉 `ANTHROPIC_API_KEY` 這個屬性，或在 Console 停用那把金鑰。
+
+小幫手拿得到的資料只有棒次表、起跑時間與目前進度、車輛分配、地點清單與提問者的暱稱。它不推算預計時間，被問到時會請隊員看「棒次表」頁。它不能直接改資料：提議的地點要隊員在畫面上按「加入」才會寫入。
 
 ## 12. 上線前實機驗證清單
 

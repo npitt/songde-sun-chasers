@@ -132,7 +132,7 @@ describe('upgradeRelayV2()', () => {
     assert.deepEqual(track.links, [{ nickname: '隊員一', url: 'https://maps.app.goo.gl/AbCdEf12345' }]);
   });
 
-  test('重跑完全不變；setup() 重跑也不變', () => {
+  test('重跑完全不變；setup() 只補上小幫手的兩個預設值，重跑也不變', () => {
     const b = makeV1();
     b.context.upgradeRelayV2();
     const once = JSON.stringify(dump(b));
@@ -141,8 +141,13 @@ describe('upgradeRelayV2()', () => {
     b.context.upgradeRelayV2();
     assert.equal(writes, 0, '第二次升級沒有任何寫入');
     b.context.setup();
+    const afterSetup = dump(b);
+    const added = afterSetup.Settings.splice(JSON.parse(once).Settings.length); // 線上的 Settings 還沒有這兩列
+    assert.deepEqual(added.map(([key, value]) => [key, Number(value)]), [['chatPerUserDaily', 30], ['chatTotalDaily', 300]]);
+    assert.equal(JSON.stringify(afterSetup), once);
+    const twice = JSON.stringify(dump(b));
     b.context.setup();
-    assert.equal(JSON.stringify(dump(b)), once);
+    assert.equal(JSON.stringify(dump(b)), twice);
   });
 
   test('對 v1 資料庫直接跑 setup() 也會先備份、不改既有值', () => {

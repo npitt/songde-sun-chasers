@@ -60,7 +60,7 @@ const MIN = {
   me: null, signIn: null, listMedia: 'guest', initUpload: 'member', uploadChunk: 'member', uploadStatus: 'member',
   completeUpload: 'member', cancelUpload: 'member', updateMedia: 'member', deleteMedia: 'member', setMediaHidden: 'admin',
   getLegs: 'guest', saveLegs: 'member', listUsers: 'admin', setUser: 'admin', setRoster: 'admin', adminStats: 'admin',
-  listPlaces: 'guest', savePlace: 'member', deletePlace: 'member',
+  listPlaces: 'guest', savePlace: 'member', deletePlace: 'member', chat: 'member',
   getTrack: 'guest', checkIn: 'member', setShareLink: 'member', resetTrack: 'admin',
   // 棒次表 v2 新增（設計 3.4、3.5、3.9）
   setPace: 'member', applyCalibration: 'member', listRelayLog: 'admin',
@@ -165,7 +165,7 @@ describe('setup()', () => {
     assert.deepEqual(header('Uploads'), ['uploadId', 'email', 'size', 'mimeType', 'name', 'createdAt', 'expiresAt', 'status', 'lastActivityAt', 'progressBytes']);
     assert.equal(b.table('Legs').length, 30);
     const s = Object.fromEntries(b.table('Settings').map((r) => [r.key, r.value]));
-    assert.deepEqual(Object.keys(s).sort(), ['allowedOrigins', 'legsVersion', 'maxActiveUploads', 'maxImageBytes', 'maxTotalBytes', 'maxVideoBytes', 'relaySchema', 'startTime']);
+    assert.deepEqual(Object.keys(s).sort(), ['allowedOrigins', 'chatPerUserDaily', 'chatTotalDaily', 'legsVersion', 'maxActiveUploads', 'maxImageBytes', 'maxTotalBytes', 'maxVideoBytes', 'relaySchema', 'startTime']);
     assert.equal(Number(s.relaySchema), 2);
     assert.equal(b.sheet('備份_Legs_v1'), null, '全新安裝沒有東西需要備份');
     assert.equal(Number(s.maxImageBytes), 20 * 2 ** 20);

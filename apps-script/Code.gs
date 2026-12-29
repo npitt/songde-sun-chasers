@@ -34,6 +34,7 @@ function getActions_() {
     listPlaces: { minRole: 'guest', handler: actionListPlaces_ },
     savePlace: { minRole: 'member', handler: actionSavePlace_ },
     deletePlace: { minRole: 'member', handler: actionDeletePlace_ },
+    chat: { minRole: 'member', handler: actionChat_ },
     getTrack: { minRole: 'guest', handler: actionGetTrack_ },
     checkIn: { minRole: 'member', handler: actionCheckIn_ },
     setShareLink: { minRole: 'member', handler: actionSetShareLink_ },
@@ -114,4 +115,4 @@ function jsonOutput_(payload) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_CODE = 'relay-v2-20270104';
+var FILE_VERSION_CODE = 'relay-v2-20270105';

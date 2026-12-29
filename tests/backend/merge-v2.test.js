@@ -29,14 +29,14 @@ describe('.gs 檔案', () => {
     for (const file of files) {
       for (const [, name] of source(file).matchAll(/^(?:async\s+function|function|var|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)) (seen[name] ||= []).push(file);
     }
-    assert.equal(files.length, 16, files.join()); // 新增 .gs 檔時要一併確認版本常數與此清單
+    assert.equal(files.length, 17, files.join()); // 新增 .gs 檔時要一併確認版本常數與此清單
     assert.deepEqual(Object.entries(seen).filter(([, where]) => where.length > 1), []);
   });
   test('每個檔案都有相同的版本常數；少貼任何一個，預檢都會指名並停下', () => {
     const versions = files.map((file) => source(file).match(/^var FILE_VERSION_\w+ = '([^']+)';\s*$/m)?.[1]);
     assert.deepEqual([...new Set(versions)].length, 1, JSON.stringify(versions));
-    assert.ok(files.includes('Session.gs') && files.includes('Places.gs'));
-    for (const file of ['Session.gs', 'Places.gs']) {
+    assert.ok(files.includes('Session.gs') && files.includes('Places.gs') && files.includes('Chat.gs'));
+    for (const file of ['Session.gs', 'Places.gs', 'Chat.gs']) {
       const { b } = live();
       b.deploy('v2', { omit: [file] });
       assert.throws(() => b.context.previewRelayV2(), (e) => e.message.includes(file), file);
@@ -91,5 +91,84 @@ describe('線上資料升級到 v2', () => {
     b.context.upgradeRelayV2();
     assert.equal(member('getTrack').data.handoffs.length, 1);
     assert.equal(member('listPlaces').data.places.length, 1);
+  });
+});
+
+describe('AI 小幫手讀到的隊伍資料（v2）', () => {
+  const API = 'https://api.anthropic.com/v1/messages';
+  function chatWorld() {
+    const w = live();
+    w.b.state.props.set('ANTHROPIC_API_KEY', 'test-key');
+    w.sent = [];
+    w.b.state.fault = (url, options) => {
+      if (url !== API) return undefined;
+      w.sent.push(options.payload);
+      const body = JSON.stringify({ content: [{ type: 'text', text: '好' }], stop_reason: 'end_turn' });
+      return { getResponseCode: () => 200, getContentText: () => body, getAllHeaders: () => ({}), getHeaders: () => ({}) };
+    };
+    w.system = () => {
+      const r = w.member('chat', { messages: [{ role: 'user', text: '嗨' }] });
+      assert.equal(code(r), 'OK', JSON.stringify(r));
+      return JSON.parse(w.sent.at(-1)).system[0].text;
+    };
+    w.upgrade = () => { w.b.deploy('v2'); w.b.context.upgradeRelayV2(); };
+    w.save = (params) => {
+      const r = w.admin('saveLegs', { version: w.admin('getLegs').data.version, ...params });
+      assert.equal(code(r), 'OK', JSON.stringify(r));
+    };
+    return w;
+  }
+  const line = (text, leg) => text.split('\n').find((l) => l.startsWith(`第${leg}棒｜`));
+
+  test('跑者、車別、配速是棒位帶出的生效值，單棒換人優先；和 getLegs 一致', () => {
+    const w = chatWorld();
+    w.upgrade();
+    w.b.user('m2@example.com', 'member', { nickname: '隊員乙' });
+    w.save({ slots: [{ slot: 'C', runner: '隊員甲', car: 'A', paceMinPerKm: 5.833 }] });
+    w.save({ legs: [{ leg: 13, runner: '隊員乙', distanceKm: 8, ascentM: 345, descentM: 20 }] });
+    // 儲存格留白、只靠棒位顯示的棒次也要正確
+    for (const row of w.b.sheet('Legs').rows.slice(1)) if (String(row[0]) === '23') { row[3] = ''; row[4] = ''; row[5] = ''; }
+    const text = w.system();
+    const shown = w.admin('getLegs').data.legs;
+    assert.deepEqual([3, 13, 23].map((n) => shown[n - 1].runner), ['隊員甲', '隊員乙', '隊員甲']);
+    for (const leg of shown) assert.ok(line(text, leg.leg).includes(`跑者：${leg.runner || '未定'}`), `第 ${leg.leg} 棒`);
+    assert.match(line(text, 23), /A 車.*每公里 5 分 50 秒/);
+    assert.match(line(text, 13), /8 km.*上坡 345 m.*下坡 20 m/);
+    assert.ok(text.includes('隊員甲：第 3、23 棒'));
+    assert.ok(text.includes('上坡最多的前三名：第13棒（345 m）'));
+    assert.match(text, /不要自己推算各棒的預計起跑/);
+  });
+  test('進度和狀態卡一致：起跑不算完成一棒；有漏報時看目前棒次', () => {
+    const w = chatWorld();
+    w.upgrade();
+    assert.ok(w.system().includes('目前進度：尚未起跑'));
+    const report = (count, minutesAgo) => {
+      const now = new Date().toISOString();
+      const r = w.admin('checkIn', { eventId: `chat-${count}`, run: w.admin('getTrack').data.run, kind: 'handoff', count, at: new Date(Date.now() - minutesAgo * 60000).toISOString(), deviceAt: now, sentAt: now });
+      assert.equal(code(r), 'OK', JSON.stringify(r));
+    };
+    report(0, 90);
+    assert.ok(w.system().includes('目前進度：第 1 棒正在跑，已完成 0 棒'));
+    report(2, 10); // 第 1 棒交接漏報
+    assert.ok(w.system().includes('目前進度：第 3 棒正在跑，已完成 2 棒'));
+  });
+  test('備註或車輛說明裡寫了信箱也不送出；沒有 Google 姓名與地圖連結', () => {
+    const w = chatWorld();
+    w.upgrade();
+    w.save({ cars: { A: '駕駛 隊員甲 driver.one@mail.example.com', B: '' }, legs: [{ leg: 1, note: '聯絡 someone@example.com', mapUrl: 'https://maps.app.goo.gl/RouteLink123' }] });
+    w.system();
+    assert.doesNotMatch(w.sent.at(-1), /@[A-Za-z0-9-]+\.|RouteLink123/);
+    assert.match(w.sent.at(-1), /信箱已略過/);
+  });
+  test('換版後、升級前也能用，不會建立 v2 的工作表；升級保留當天用量', () => {
+    const w = chatWorld();
+    w.system(); // 線上舊版已用掉一則
+    w.b.deploy('v2');
+    assert.ok(w.system().includes('目前進度：尚未起跑'));
+    assert.equal(w.b.sheet('Slots'), null);
+    w.b.context.upgradeRelayV2();
+    const r = w.member('chat', { messages: [{ role: 'user', text: '嗨' }] });
+    assert.equal(r.data.remaining, 27);
+    assert.equal(code(w.guest('chat', { messages: [{ role: 'user', text: '嗨' }] })), 'FORBIDDEN');
   });
 });

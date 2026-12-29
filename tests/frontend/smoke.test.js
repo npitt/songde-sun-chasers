@@ -81,6 +81,9 @@ async function checkGate(page, name, role) {
     if (role === 'none') assert.match(text, /隊員與親友登入/);
   }
   assert.equal(await page.locator('nav a[href="./admin.html"]').isVisible(), role === 'admin' || name === 'admin', `${name}/${role} 管理連結`);
+  // AI 小幫手只給核准的隊員；其他身分連按鈕都沒有
+  if (canWrite) await page.locator('#chat-open').waitFor();
+  else assert.equal(await page.locator('#chat-open').count(), 0, `${name}/${role} 小幫手按鈕`);
 }
 
 for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
@@ -262,6 +265,57 @@ describe('互動狀態（390px）', () => {
       await page.locator('.place', { hasText: '台東的飯店' }).getByRole('button', { name: '刪除' }).click();
       await page.getByText('已刪除。').waitFor();
       assert.equal(await page.locator('.place', { hasText: '台東的飯店' }).count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('AI 小幫手：提問、提議地點要按加入才寫入、換頁保留對話、XSS 字串只顯示為文字', async () => {
+    const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
+    try {
+      await page.locator('#chat-open').click();
+      const chat = page.locator('#chat');
+      await chat.getByRole('button', { name: '哪一棒最長？' }).click();
+      await chat.locator('.chat-assistant', { hasText: '示範回答' }).waitFor();
+      assert.equal(await chat.locator('.chat-user').textContent(), '哪一棒最長？');
+
+      const xss = '<img src=x onerror="window.__xss=1">';
+      await chat.locator('textarea').fill(`幫我加 ${xss}`);
+      await chat.getByRole('button', { name: '送出' }).click();
+      const card = chat.locator('.chat-card');
+      await card.waitFor();
+      assert.equal(await card.locator('strong').textContent(), xss);
+      assert.doesNotMatch(await chat.innerText(), /\[object |^\s*(false|undefined|null)\s*$/m, '小幫手畫面出現未轉換的值');
+      assert.equal(await page.locator('#chat img').count(), 0);
+      assert.equal(await page.evaluate(() => window.__xss), undefined);
+      // 還沒按加入之前，清單不會多出這一筆
+      assert.equal(await page.locator('.place', { hasText: '<img src=x' }).count(), 0);
+      await noOverflow(page, '小幫手');
+      assert.deepEqual(await smallTargets(page), []);
+      await card.getByRole('button', { name: '加入' }).click();
+      await card.getByText('已加入美食').waitFor();
+      await chat.getByRole('button', { name: '關閉' }).click();
+      await page.locator('.place', { hasText: '<img src=x' }).waitFor();
+      assert.equal(await page.locator('main img').count(), 0);
+
+      // 換到別頁，對話還在；清除後回到範例問題
+      await page.goto(`${site.origin}/docs/prep.html?mock=1&role=member`);
+      await page.locator('#chat-open').click();
+      assert.equal(await page.locator('#chat .chat-user').count(), 2);
+      await page.locator('#chat').getByRole('button', { name: '清除對話' }).click();
+      assert.equal(await page.locator('#chat .chat-msg').count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('AI 小幫手：後端回錯誤時顯示訊息、問題留在輸入框、不留在對話紀錄', async () => {
+    const mockPatch = "actions.chat = () => fail('QUOTA_EXCEEDED', '你今天問小幫手的次數已達上限（30 則），明天再來');";
+    const { page, context, errors } = await visit('index', 'member', VIEWPORTS.desktop, { mockPatch });
+    try {
+      await page.locator('#chat-open').click();
+      await page.locator('#chat textarea').fill('第 3 棒誰跑？');
+      await page.locator('#chat textarea').press('Enter');
+      await page.locator('#chat .chat-error', { hasText: '已達上限' }).waitFor();
+      assert.equal(await page.locator('#chat textarea').inputValue(), '第 3 棒誰跑？');
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('chatLog')), '[]');
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });

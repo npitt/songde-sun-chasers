@@ -12,6 +12,7 @@ var RELAY_SHEETS = ['Slots', 'TrackEvents', 'RelayLog'];
 function checkFilesComplete_() {
   var files = [
     ['Auth.gs', function () { return FILE_VERSION_AUTH; }],
+    ['Chat.gs', function () { return FILE_VERSION_CHAT; }],
     ['Code.gs', function () { return FILE_VERSION_CODE; }],
     ['Config.gs', function () { return FILE_VERSION_CONFIG; }],
     ['Drive.gs', function () { return FILE_VERSION_DRIVE; }],
@@ -265,4 +266,4 @@ function legsSnapshot_() {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_UPGRADE = 'relay-v2-20270104';
+var FILE_VERSION_UPGRADE = 'relay-v2-20270105';

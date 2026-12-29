@@ -28,7 +28,7 @@
 - `apps-script/`：後端（Google Apps Script）。照片與影片存在擁有者的 Google 雲端硬碟，資料存在 Google 試算表
 - `tests/`：自動測試
 
-後端檔案是 `apps-script/` 的 16 個 `.gs` 加 `appsscript.json`。v2 新增 `Upgrade.gs`（就地升級）與 `RelayLog.gs`（修改紀錄），以及前端的離線快取 `docs/sw.js`。
+後端檔案是 `apps-script/` 的 17 個 `.gs` 加 `appsscript.json`。v2 新增 `Upgrade.gs`（就地升級）與 `RelayLog.gs`（修改紀錄），以及前端的離線快取 `docs/sw.js`。
 試算表工作表：`Users`、`Media`、`Legs`、`Slots`、`TrackEvents`、`RelayLog`、`Settings`、`Places`、`Uploads`。
 
 ## 目前狀態

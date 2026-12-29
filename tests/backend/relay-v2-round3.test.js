@@ -184,9 +184,9 @@ describe('N2：任一檔案是舊版或沒貼完整', () => {
     [f, '拿掉版本常數', noVersion(f)],
     ...(fs.existsSync(path.join(V1_DIR, f)) ? [[f, '換成 main 版', source(V1_DIR, f)]] : []),
   ]);
-  test('涵蓋 16 個檔案（含 Users、Places、Session）', () => {
-    assert.equal(files.length, 16);
-    for (const f of ['Users.gs', 'Places.gs', 'Session.gs']) assert.ok(variants.some((v) => v[0] === f && v[1] === '換成 main 版'), f);
+  test('涵蓋 17 個檔案（含 Users、Places、Session、Chat）', () => {
+    assert.equal(files.length, 17);
+    for (const f of ['Users.gs', 'Places.gs', 'Session.gs', 'Chat.gs']) assert.ok(variants.some((v) => v[0] === f && v[1] === '換成 main 版'), f);
   });
   for (const [file, how, content] of variants) {
     test(`${file} ${how}：preview／upgrade／setup 指名並零寫入`, () => {
