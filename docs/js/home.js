@@ -6,9 +6,27 @@ import { createTrack } from './track.js';
 import { weatherFor } from './weather.js';
 import { ROUTE } from './route-data.js';
 import { moonPhase, moonPath, lunarDay } from './moon.js';
+import { racePhase } from './phase.js';
 import { estimate, toNumber, readLegsCache, writeLegsCache } from './legs.js';
 
 initPage();
+
+// 首頁下方的入口依賽事階段排序：賽前先看準備，比賽期間先看棒次與地點，賽後先看相簿
+const ENTRY_ORDER = {
+  before: ['prep', 'relay', 'route', 'info', 'gallery'],
+  race: ['relay', 'route', 'gallery', 'prep', 'info'],
+  after: ['gallery', 'relay', 'route', 'info', 'prep'],
+};
+const entries = document.querySelector('.entries');
+if (entries) {
+  const rank = (li) => {
+    const name = (li.querySelector('a')?.getAttribute('href') || '').replace(/^\.\/|\.html$/g, '');
+    const at = ENTRY_ORDER[racePhase()].indexOf(name);
+    return at === -1 ? 99 : at;
+  };
+  entries.append(...[...entries.children].sort((a, b) => rank(a) - rank(b)));
+}
+
 
 const START = Date.parse('2027-04-10T06:00:00+08:00');
 const CLOSE = Date.parse('2027-04-11T13:00:00+08:00');

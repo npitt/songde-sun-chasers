@@ -305,6 +305,9 @@ dialog::backdrop { background: #000c; }
 
 /* 手機：頂端固定標題列，主選單改成底部分頁列（圖示加短名稱），拇指好按。 */
 .nav-short { display: none; }
+/* 「更多」：電腦版攤平成一般的選單項目；手機版是分頁列最右邊的按鈕，點了往上展開 */
+.nav-more, .nav-more-list { display: contents; }
+.nav-more-btn { display: none; }
 @media (max-width: 699px) {
   body { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
   .site-header { position: sticky; top: 0; z-index: 20; border-bottom-width: 3px; padding-top: env(safe-area-inset-top); }
@@ -324,6 +327,17 @@ dialog::backdrop { background: #000c; }
   .site-header nav a[data-icon="relay"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M4 4h16v3H4zm0 5h16v3H4zm0 5h16v3H4zm0 5h10v2H4z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M4 4h16v3H4zm0 5h16v3H4zm0 5h16v3H4zm0 5h10v2H4z'/%3E%3C/svg%3E"); }
   .site-header nav a[data-icon="gallery"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 13h14l-4.5-6-3.5 4.5-2.5-3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 13h14l-4.5-6-3.5 4.5-2.5-3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z'/%3E%3C/svg%3E"); }
   .site-header nav a[data-icon="admin"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5zm-1.2 13.6L7.4 12.2l1.4-1.4 2 2 4.4-4.4 1.4 1.4z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5zm-1.2 13.6L7.4 12.2l1.4-1.4 2 2 4.4-4.4 1.4 1.4z'/%3E%3C/svg%3E"); }
+  .site-header nav li.nav-more { display: block; position: relative; }
+  .nav-more-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: 60px; padding: 6px 0 4px; border: 0; border-top: 3px solid transparent; background: none; color: #aeb4dc; font: inherit; font-size: 0.72rem; line-height: 1.2; cursor: pointer; }
+  .nav-more-btn::before { content: ""; width: 24px; height: 24px; background: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5' cy='12' r='2.2'/%3E%3Ccircle cx='12' cy='12' r='2.2'/%3E%3Ccircle cx='19' cy='12' r='2.2'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5' cy='12' r='2.2'/%3E%3Ccircle cx='12' cy='12' r='2.2'/%3E%3Ccircle cx='19' cy='12' r='2.2'/%3E%3C/svg%3E"); }
+  .nav-more-btn[data-current], .nav-more.open .nav-more-btn { color: #ffb27a; border-top-color: #f58a3c; font-weight: 700; }
+  .site-header nav ul.nav-more-list { display: none; position: absolute; right: 4px; bottom: calc(100% + 6px); flex-direction: column; min-width: 11rem; padding: 6px; margin: 0; background: #0b1028; border: 1px solid #2a3166; border-radius: 12px; box-shadow: 0 -6px 20px #0008; }
+  .site-header nav .nav-more.open ul.nav-more-list { display: flex; }
+  .site-header nav .nav-more-list li { flex: none; }
+  .site-header nav .nav-more-list a { flex-direction: row; justify-content: flex-start; gap: 0.75rem; min-height: 48px; padding: 0 0.9rem; border-top: 0; border-radius: 8px; font-size: 1rem; }
+  .site-header nav .nav-more-list a[aria-current="page"] { background: #222a55; }
+  .nav-more-list .nav-full { display: block; }
+  .nav-more-list .nav-short { display: none; }
   .site-footer { padding-bottom: 1.5rem; }
   main { padding-block: 0.75rem 1.5rem; }
   .skip-link:focus { top: calc(8px + env(safe-area-inset-top)); }
@@ -443,3 +457,5 @@ dialog::backdrop { background: #000c; }
 /* 行前準備：共用清單的標示與「誰勾的」 */
 .tag-shared { font-size: 0.75rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; }
 .checklist label .checked-by { margin-left: auto; padding-left: 0.5rem; font-size: 0.8rem; color: var(--ok); white-space: nowrap; text-decoration: none; }
+/* 「更多」選單打開時，右下角的小幫手按鈕先讓開，才不會蓋住選單 */
+body:has(.nav-more.open) .chat-open { display: none; }

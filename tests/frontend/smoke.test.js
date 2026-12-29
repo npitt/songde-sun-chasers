@@ -80,7 +80,8 @@ async function checkGate(page, name, role) {
     if (role === 'revoked') assert.match(text, /已被撤銷/);
     if (role === 'none') assert.match(text, /隊員與親友登入/);
   }
-  assert.equal(await page.locator('nav a[href="./admin.html"]').isVisible(), role === 'admin' || name === 'admin', `${name}/${role} 管理連結`);
+  // 管理連結只給管理員；手機版收在「更多」裡，所以看的是選單項目有沒有被隱藏
+  assert.equal(await page.locator('nav li:has(> a[href="./admin.html"])').evaluate((li) => !li.hidden), role === 'admin' || name === 'admin', `${name}/${role} 管理連結`);
   // AI 小幫手只給核准的隊員；其他身分連按鈕都沒有
   if (canWrite) await page.locator('#chat-open').waitFor();
   else assert.equal(await page.locator('#chat-open').count(), 0, `${name}/${role} 小幫手按鈕`);
@@ -266,6 +267,7 @@ describe('互動狀態（390px）', () => {
       await page.clock.install({ time: new Date(time) });
       await page.goto(`${site.origin}/docs/index.html?mock=1&role=none${query || ''}`);
       await page.locator('main .hero[data-cloud]').waitFor();
+      await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' }); // 星星是淡入的，直接看最後的樣子
       const state = await page.evaluate(() => {
         const hero = document.querySelector('main .hero');
         return {
@@ -491,6 +493,49 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
       await context.close();
     }
+  });
+
+  test('分頁列依賽事階段切換：手機只放四個常用的，其餘收進「更多」；電腦版全部列出；首頁入口跟著排序', async () => {
+    const want = {
+      before: [['首頁', '準備', '棒次', '地點'], ['賽事資訊', '相簿'], '行前準備'],
+      race: [['首頁', '棒次', '地點', '相簿'], ['賽事資訊', '行前準備'], '棒次表'],
+      after: [['首頁', '相簿', '棒次', '地點'], ['賽事資訊', '行前準備'], '相簿'],
+    };
+    for (const [phase, [bar, extra, firstEntry]] of Object.entries(want)) {
+      const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=${phase}`);
+      await page.locator('.nav-more-btn').waitFor();
+      const shown = await page.locator('nav > ul > li > a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-short').textContent));
+      assert.deepEqual(shown, bar, phase);
+      assert.equal(await page.locator('.nav-more-list a').first().isVisible(), false);
+      await page.locator('.nav-more-btn').click();
+      assert.equal(await page.locator('.nav-more-btn').getAttribute('aria-expanded'), 'true');
+      assert.equal(await page.locator('#chat-open').isVisible(), false, '選單打開時小幫手按鈕要讓開');
+      const menu = await page.locator('.nav-more-list li:not([hidden]) a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-full').textContent));
+      assert.deepEqual(menu, extra, phase);
+      assert.deepEqual(await smallTargets(page), []);
+      await noOverflow(page, `分頁列 ${phase}`);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.nav-more-list a').first().isVisible(), false);
+      assert.equal(await page.locator('#chat-open').isVisible(), true);
+      assert.equal(await page.locator('.entries strong').first().textContent(), firstEntry);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    // 管理員的「更多」多一項管理；目前頁面在「更多」裡時按鈕會亮起來
+    const admin = await visit('admin', 'admin', VIEWPORTS.mobile);
+    assert.equal(await admin.page.locator('.nav-more-btn').getAttribute('data-current'), '');
+    await admin.page.locator('.nav-more-btn').click();
+    assert.equal(await admin.page.locator('.nav-more-list a[href="./admin.html"]').isVisible(), true);
+    await admin.context.close();
+    // 電腦版：沒有「更多」按鈕，全部攤開，只是順序跟著階段
+    const desk = await visit('index', 'member', VIEWPORTS.desktop);
+    await desk.page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=race`);
+    await desk.page.locator('.site-header nav').waitFor();
+    assert.equal(await desk.page.locator('.nav-more-btn').isVisible(), false);
+    const all = await desk.page.locator('nav a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-full').textContent));
+    assert.deepEqual(all, ['首頁', '棒次表', '路線與地點', '相簿', '賽事資訊', '行前準備']);
+    await desk.context.close();
   });
 
   test('路線與地點：親友只能看美食，不能新增；未登入只看到找附近', async () => {
