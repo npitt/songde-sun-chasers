@@ -18,7 +18,7 @@ afterEach(async () => { await context?.close(); await shim.close(); });
 
 async function open(email, file, name) {
   await context?.close();
-  context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' }); // Service Worker 會繞過 page.route 對 config.js 的攔截（設計 1.5）
   await routeContext(context, { shim, backend, staticOrigin: site.origin, external });
   await context.addInitScript((who) => localStorage.setItem('__who', who), JSON.stringify({ email, name: name || email.split('@')[0] }));
   const page = await context.newPage();

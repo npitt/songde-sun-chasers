@@ -163,9 +163,11 @@ describe('互動狀態（390px）', () => {
     });
   }
 
+  // 需求 11／設計 5.3：按鈕文案改為「確認交棒（第 N 棒 → 下一位）」，按下後 30 秒內換成復原列
   test('即時進度：打卡、推估位置連結、復原、分享連結', async () => {
     const { page, context, errors } = await visit('relay', 'member', VIEWPORTS.mobile);
     try {
+      await page.clock.install();
       const card = page.locator('.track');
       await card.getByText('尚未起跑').waitFor();
       await card.getByRole('button', { name: '第 1 棒出發', exact: true }).click();
@@ -177,10 +179,16 @@ describe('互動狀態（390px）', () => {
       // 已打卡的棒次，棒次表顯示實際時間（今天），不是示範資料的 2027 出發時間
       const today = await page.evaluate(() => new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit' }).format(new Date()));
       assert.ok((await page.locator('table.legs tbody tr').first().innerText()).includes(today));
-      await card.getByRole('button', { name: '交棒：第 2 棒出發', exact: true }).click();
+      // 復原列出現期間沒有下一顆交棒按鈕（避免連按跳棒），30 秒後換回大按鈕
+      await card.locator('.track-undo').waitFor();
+      assert.equal(await card.locator('.track-main').count(), 0);
+      await page.clock.fastForward(31000);
+      await card.locator('.track-undo').waitFor({ state: 'detached' });
+      await card.getByRole('button', { name: /^確認交棒（第 1 棒 → .+）$/ }).click();
       await card.getByRole('heading', { name: /^第 2 棒・/ }).waitFor();
-      await card.getByRole('button', { name: '復原上一次打卡' }).click();
+      await card.locator('.track-undo').click();
       await card.getByRole('heading', { name: /^第 1 棒・/ }).waitFor();
+      await card.getByRole('button', { name: /^確認交棒（第 1 棒 → .+）$/ }).waitFor();
       await noOverflow(page, 'relay 進度');
       assert.deepEqual(await smallTargets(page), []);
 

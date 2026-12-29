@@ -4,14 +4,19 @@ const assert = require('node:assert');
 const { createBackend } = require('../helpers/fake-google');
 
 const code = (r) => (r.ok ? 'OK' : r.error.code);
+// 需求 11：只有 admin 與車長能打卡，所以這裡把兩位隊員指定為 A、B 車車長。
+// 這些案例都走舊格式請求（沒有 eventId），同時驗證舊前端相容（設計 3.7、3.10）。
 function world() {
   const b = createBackend();
-  return {
+  const w = {
     b, a: b.admin(),
     g: b.user('g@example.com', 'guest'),
     m: b.user('m@example.com', 'member', { nickname: '隊員甲' }),
     m2: b.user('m2@example.com', 'member', { nickname: '隊員乙' }),
   };
+  const r = b.call('saveLegs', w.a, { version: b.call('getLegs', w.a).data.version, slots: [], captains: { A: ['隊員甲'], B: ['隊員乙'] } });
+  assert.equal(code(r), 'OK');
+  return w;
 }
 const log = (b, t) => b.call('getTrack', t).data.log;
 const LINK = 'https://maps.app.goo.gl/AbCdEf12345';
@@ -23,9 +28,10 @@ describe('交棒打卡 getTrack / checkIn / resetTrack', () => {
     assert.deepEqual(r.log, []);
     assert.ok(!Number.isNaN(Date.parse(r.now)));
   });
-  test('隊員依序打卡，時間遞增；親友不可打卡', () => {
+  test('車長依序打卡，時間遞增；親友與一般隊員不可打卡', () => {
     const { b, g, m, m2 } = world();
     assert.equal(code(b.call('checkIn', g, { count: 0 })), 'FORBIDDEN');
+    assert.equal(code(b.call('checkIn', b.user('m3@example.com', 'member'), { count: 0 })), 'FORBIDDEN');
     const first = b.call('checkIn', m, { count: 0 }).data.log;
     assert.equal(first.length, 1);
     b.advance(40 * 60000);

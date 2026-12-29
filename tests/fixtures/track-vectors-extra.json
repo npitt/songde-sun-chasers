@@ -1,0 +1,634 @@
+{
+ "vectors": [
+  {
+   "name": "x1 首報被復原、另一車 60 秒內的回報遞補，無衝突",
+   "run": "r1",
+   "events": [
+    {
+     "id": "a0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:00:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "b0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:00:30.000Z",
+     "by": "乙",
+     "car": "B",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "u",
+     "run": "r1",
+     "kind": "undo",
+     "count": 0,
+     "at": "2027-04-10T00:00:05.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "a0",
+     "field": "",
+     "value": false,
+     "manual": false
+    }
+   ],
+   "outcomes": [
+    "accepted",
+    "duplicate",
+    "accepted"
+   ],
+   "expected": {
+    "log": [
+     "2027-04-10T00:00:30.000Z"
+    ],
+    "handoffs": [
+     {
+      "count": 0,
+      "at": "2027-04-10T00:00:30.000Z",
+      "eventId": "b0",
+      "by": "乙",
+      "car": "B",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     }
+    ],
+    "missing": [],
+    "conflicts": [],
+    "ready": {},
+    "current": 1
+   }
+  },
+  {
+   "name": "x2 三筆回報（相差 60.001 秒即衝突）：conflicts 列出全部三筆",
+   "run": "r1",
+   "events": [
+    {
+     "id": "a0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:00:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "b0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:00:30.000Z",
+     "by": "乙",
+     "car": "B",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "c0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:01:00.001Z",
+     "by": "丙",
+     "car": "B",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    }
+   ],
+   "outcomes": [
+    "accepted",
+    "duplicate",
+    "conflict"
+   ],
+   "expected": {
+    "log": [
+     "2027-04-10T00:00:00.000Z"
+    ],
+    "handoffs": [
+     {
+      "count": 0,
+      "at": "2027-04-10T00:00:00.000Z",
+      "eventId": "a0",
+      "by": "甲",
+      "car": "A",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     }
+    ],
+    "missing": [],
+    "conflicts": [
+     {
+      "count": 0,
+      "reason": "time",
+      "reports": [
+       {
+        "eventId": "a0",
+        "at": "2027-04-10T00:00:00.000Z",
+        "by": "甲",
+        "car": "A",
+        "delayMin": 0
+       },
+       {
+        "eventId": "b0",
+        "at": "2027-04-10T00:00:30.000Z",
+        "by": "乙",
+        "car": "B",
+        "delayMin": 0
+       },
+       {
+        "eventId": "c0",
+        "at": "2027-04-10T00:01:00.001Z",
+        "by": "丙",
+        "car": "B",
+        "delayMin": 0
+       }
+      ]
+     }
+    ],
+    "ready": {},
+    "current": 1
+   }
+  },
+  {
+   "name": "x3 復原中間的交接：列入 missing、log 截到缺口前",
+   "run": "r1",
+   "events": [
+    {
+     "id": "a0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:00:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "a1",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 1,
+     "at": "2027-04-10T00:42:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "a2",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 2,
+     "at": "2027-04-10T01:20:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "u",
+     "run": "r1",
+     "kind": "undo",
+     "count": 1,
+     "at": "2027-04-10T01:21:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "a1",
+     "field": "",
+     "value": false,
+     "manual": false
+    }
+   ],
+   "outcomes": [
+    "accepted",
+    "accepted",
+    "accepted",
+    "accepted"
+   ],
+   "expected": {
+    "log": [
+     "2027-04-10T00:00:00.000Z"
+    ],
+    "handoffs": [
+     {
+      "count": 0,
+      "at": "2027-04-10T00:00:00.000Z",
+      "eventId": "a0",
+      "by": "甲",
+      "car": "A",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     },
+     {
+      "count": 2,
+      "at": "2027-04-10T01:20:00.000Z",
+      "eventId": "a2",
+      "by": "甲",
+      "car": "A",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     }
+    ],
+    "missing": [
+     1
+    ],
+    "conflicts": [],
+    "ready": {},
+    "current": 3
+   }
+  },
+  {
+   "name": "x4 fix 作廢中間的交接：missing",
+   "run": "r1",
+   "events": [
+    {
+     "id": "a0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:00:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "a1",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 1,
+     "at": "2027-04-10T00:42:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "a2",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 2,
+     "at": "2027-04-10T01:20:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "f",
+     "run": "r1",
+     "kind": "fix",
+     "count": 1,
+     "at": null,
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    }
+   ],
+   "outcomes": [
+    "accepted",
+    "accepted",
+    "accepted",
+    "accepted"
+   ],
+   "expected": {
+    "log": [
+     "2027-04-10T00:00:00.000Z"
+    ],
+    "handoffs": [
+     {
+      "count": 0,
+      "at": "2027-04-10T00:00:00.000Z",
+      "eventId": "a0",
+      "by": "甲",
+      "car": "A",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     },
+     {
+      "count": 2,
+      "at": "2027-04-10T01:20:00.000Z",
+      "eventId": "a2",
+      "by": "甲",
+      "car": "A",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     }
+    ],
+    "missing": [
+     1
+    ],
+    "conflicts": [],
+    "ready": {},
+    "current": 3
+   }
+  },
+  {
+   "name": "x5 fix 的時間早於前一次交接：order 衝突、不採用、outcome conflict",
+   "run": "r1",
+   "events": [
+    {
+     "id": "a0",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 0,
+     "at": "2027-04-10T00:00:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "a1",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 1,
+     "at": "2027-04-10T00:42:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "f",
+     "run": "r1",
+     "kind": "fix",
+     "count": 1,
+     "at": "2027-04-09T23:00:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    }
+   ],
+   "outcomes": [
+    "accepted",
+    "accepted",
+    "conflict"
+   ],
+   "expected": {
+    "log": [
+     "2027-04-10T00:00:00.000Z"
+    ],
+    "handoffs": [
+     {
+      "count": 0,
+      "at": "2027-04-10T00:00:00.000Z",
+      "eventId": "a0",
+      "by": "甲",
+      "car": "A",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     }
+    ],
+    "missing": [],
+    "conflicts": [
+     {
+      "count": 1,
+      "reason": "order",
+      "reports": [
+       {
+        "eventId": "f",
+        "at": "2027-04-09T23:00:00.000Z",
+        "by": "甲",
+        "car": "A",
+        "delayMin": 0
+       }
+      ]
+     }
+    ],
+    "ready": {},
+    "current": 1
+   }
+  },
+  {
+   "name": "x6 ready 在交接作廢後仍保留；取消 B 車不影響 A 車；ready 不影響進度",
+   "run": "r1",
+   "events": [
+    {
+     "id": "r1",
+     "run": "r1",
+     "kind": "ready",
+     "count": 1,
+     "at": "2027-04-10T00:30:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "arrived",
+     "value": true,
+     "manual": false
+    },
+    {
+     "id": "r2",
+     "run": "r1",
+     "kind": "ready",
+     "count": 1,
+     "at": "2027-04-10T00:31:00.000Z",
+     "by": "乙",
+     "car": "B",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "arrived",
+     "value": true,
+     "manual": false
+    },
+    {
+     "id": "r3",
+     "run": "r1",
+     "kind": "ready",
+     "count": 1,
+     "at": "2027-04-10T00:32:00.000Z",
+     "by": "乙",
+     "car": "B",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "arrived",
+     "value": false,
+     "manual": false
+    },
+    {
+     "id": "f",
+     "run": "r1",
+     "kind": "fix",
+     "count": 1,
+     "at": null,
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    }
+   ],
+   "outcomes": [
+    "accepted",
+    "accepted",
+    "accepted",
+    "accepted"
+   ],
+   "expected": {
+    "log": [],
+    "handoffs": [],
+    "missing": [],
+    "conflicts": [],
+    "ready": {
+     "1": {
+      "arrived": {
+       "A": {
+        "by": "甲",
+        "at": "2027-04-10T00:30:00.000Z"
+       }
+      },
+      "ready": null
+     }
+    },
+    "current": 0
+   }
+  },
+  {
+   "name": "x7 只有第 5 次交接（漏報 0–4）：log 空、missing 0–4",
+   "run": "r1",
+   "events": [
+    {
+     "id": "z",
+     "run": "r1",
+     "kind": "handoff",
+     "count": 5,
+     "at": "2027-04-10T03:00:00.000Z",
+     "by": "甲",
+     "car": "A",
+     "delayMin": null,
+     "reason": "",
+     "refId": "",
+     "field": "",
+     "value": false,
+     "manual": false
+    }
+   ],
+   "outcomes": [
+    "accepted"
+   ],
+   "expected": {
+    "log": [],
+    "handoffs": [
+     {
+      "count": 5,
+      "at": "2027-04-10T03:00:00.000Z",
+      "eventId": "z",
+      "by": "甲",
+      "car": "A",
+      "delayMin": 0,
+      "reason": "",
+      "manual": false,
+      "fixed": false
+     }
+    ],
+    "missing": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "conflicts": [],
+    "ready": {},
+    "current": 6
+   }
+  }
+ ]
+}

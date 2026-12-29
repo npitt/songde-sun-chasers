@@ -15,7 +15,25 @@ const UPLOAD_PREFIX = 'https://www.googleapis.com/upload/drive/v3/files';
 
 class FakeSheet {
   constructor(name) { this.name = name; this.rows = []; this.maxRows = 1000; this.maxCols = 26; }
-  setName(n) { this.name = n; return this; }
+  setName(n) {
+    if (this.parent?.sheets.some((s) => s !== this && s.name === n)) throw new Error(`sheet name exists: ${n}`);
+    this.mutate('setName');
+    this.name = n;
+    return this;
+  }
+  /** 每次變更前呼叫；測試可用 state.onWrite 注入寫入失敗。 */
+  mutate(op) { this.hook?.onWrite?.(op, this.name); }
+  getMaxColumns() { return this.maxCols; }
+  insertColumnsAfter(_after, n) { this.mutate('insertColumns'); this.maxCols += n; return this; }
+  copyTo(spreadsheet) {
+    this.mutate('copyTo');
+    const copy = spreadsheet.make(`${this.name} 的副本`);
+    copy.rows = this.rows.map((r) => (r ? r.slice() : r));
+    copy.maxRows = this.maxRows;
+    copy.maxCols = this.maxCols;
+    spreadsheet.sheets.push(copy);
+    return copy;
+  }
   getName() { return this.name; }
   getMaxRows() { return this.maxRows; }
   getLastRow() {
@@ -31,7 +49,7 @@ class FakeSheet {
       return Math.max(m, c);
     }, 0);
   }
-  insertRowsAfter(_after, n) { this.maxRows += n; return this; }
+  insertRowsAfter(_after, n) { this.mutate('insertRows'); this.maxRows += n; return this; }
   setFrozenRows() { return this; }
   cell(r, c) { const v = (this.rows[r] || [])[c]; return v === undefined ? '' : v; }
   getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
@@ -47,6 +65,7 @@ class FakeSheet {
       setValues(values) {
         if (values.length !== numRows || values.some((v) => v.length !== numCols)) throw new Error('setValues dimension mismatch');
         sheet.hook?.onSetValues?.(sheet.name);
+        sheet.mutate('setValues');
         values.forEach((line, r) => line.forEach((value, c) => {
           const target = (sheet.rows[row - 1 + r] ||= []);
           sheet.written.push(value);
@@ -61,14 +80,14 @@ class FakeSheet {
 }
 
 class FakeSpreadsheet {
-  constructor(id, written, hook) { this.id = id; this.written = written; this.hook = hook; this.sheets = [this.make('工作表1')]; this.timeZone = ''; }
-  make(name) { const s = new FakeSheet(name); s.written = this.written; s.hook = this.hook; return s; }
+  constructor(id, written, hook) { this.id = id; this.written = written; this.hook = hook; this.sheets = []; this.sheets.push(this.make('工作表1')); this.timeZone = ''; }
+  make(name) { const s = new FakeSheet(name); s.written = this.written; s.hook = this.hook; s.parent = this; return s; }
   getId() { return this.id; }
   getUrl() { return `https://docs.google.com/spreadsheets/d/${this.id}`; }
   setSpreadsheetTimeZone(tz) { this.timeZone = tz; }
   getSheets() { return this.sheets; }
   getSheetByName(name) { return this.sheets.find((s) => s.name === name) || null; }
-  insertSheet(name) { const s = this.make(name); this.sheets.push(s); return s; }
+  insertSheet(name) { this.hook?.onWrite?.('insertSheet', name); const s = this.make(name); this.sheets.push(s); return s; }
 }
 
 function response(status, body, headers = {}) {
@@ -93,6 +112,7 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
     fault: null, // (url, options) => response | undefined，可注入故障
     beforeLock: null, // 一次性：在下一次取得鎖之前插入另一個請求，模擬交錯
     onSetValues: null, // (sheetName) => void，寫入前呼叫
+    onWrite: null, // (操作, sheetName) => void，任何試算表變更前呼叫；丟錯即模擬寫入失敗
     nextId: 1,
   };
   if (clientId !== null) state.props.set('GOOGLE_CLIENT_ID', clientId);

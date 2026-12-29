@@ -34,7 +34,7 @@ after(async () => {
 });
 
 async function persona(email, name, viewport = { width: 390, height: 844 }) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block' }); // Service Worker 會繞過 page.route 對 config.js 的攔截（設計 1.5）
   contexts.push(context);
   await routeContext(context, { shim, backend, staticOrigin: site.origin, external });
   await context.addInitScript((who) => localStorage.setItem('__who', who), JSON.stringify({ email, name }));
@@ -251,9 +251,9 @@ test('10. 親友：只能看，沒有上傳、編輯、刪除；棒次表無編�
   await relay.close();
 });
 
-test('11. 隊員編輯棒次表並儲存；另一分頁舊版本 → CONFLICT → 重新載入', async () => {
-  const first = await open(people.runner, 'relay.html');
-  const second = await open(people.runner, 'relay.html');
+test('11. admin 編輯棒次表並儲存（距離、跑者依需求 9 僅隊長可改）；另一分頁舊版本 → CONFLICT → 重新載入', async () => {
+  const first = await open(people.admin, 'relay.html');
+  const second = await open(people.admin, 'relay.html');
   for (const p of [first, second]) await p.getByRole('button', { name: '編輯棒次表' }).click();
   const fill = async (page, leg, values) => {
     const box = page.locator(`details[data-leg="${leg}"]`);
@@ -272,7 +272,7 @@ test('11. 隊員編輯棒次表並儲存；另一分頁舊版本 → CONFLICT �
   await first.getByText('棒次表已儲存。').waitFor();
   const saved = calls('getLegs').at(-1).response.data;
   assert.equal(saved.startTime, '2027-04-10T06:00:00+08:00');
-  assert.deepEqual(saved.legs[0], { leg: 1, section: '起點段', distanceKm: 7.2, runner: '隊員甲', car: 'A', paceMinPerKm: 6.5, note: '' });
+  assert.deepEqual(saved.legs[0], { leg: 1, section: '起點段', distanceKm: 7.2, runner: '隊員甲', car: 'A', paceMinPerKm: 6.5, note: '', ascentM: null, descentM: null, start: '', end: '', mapUrl: '' });
   assert.equal(saved.legs[1].distanceKm, null);
   const firstRow = first.locator('table.legs tbody tr').first();
   await firstRow.filter({ hasText: '6:30' }).waitFor();
@@ -289,7 +289,7 @@ test('11. 隊員編輯棒次表並儲存；另一分頁舊版本 → CONFLICT �
 });
 
 test('12. 超出範圍的距離／配速：前端標示欄位、不送出、不改資料', async () => {
-  const page = await open(people.runner, 'relay.html');
+  const page = await open(people.admin, 'relay.html');
   await page.getByRole('button', { name: '編輯棒次表' }).click();
   const box = page.locator('details[data-leg="5"]');
   await box.locator('summary').click();
