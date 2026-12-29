@@ -28,6 +28,8 @@ var DEFAULT_SETTINGS = {
   maxVideoBytes: 200 * MB_,
   maxTotalBytes: 5 * 1024 * MB_,
   maxActiveUploads: 5, // 每人同時進行中的上傳數
+  chatPerUserDaily: 30, // AI 小幫手：每人每天可問幾則
+  chatTotalDaily: 300, // AI 小幫手：全隊每天合計
   allowedOrigins: 'https://npitt.github.io'
 };
 
@@ -52,7 +54,10 @@ var LIMITS = {
   carInfo: 200,
   placeName: 60,
   placeNote: 200,
-  places: 200
+  places: 200,
+  chatTurns: 12, // 一次帶上來的對話則數
+  chatQuestion: 500,
+  chatAnswer: 4000
 };
 
 var CHUNK_UNIT = 256 * KB_;

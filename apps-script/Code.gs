@@ -31,6 +31,7 @@ function getActions_() {
     listPlaces: { minRole: 'guest', handler: actionListPlaces_ },
     savePlace: { minRole: 'member', handler: actionSavePlace_ },
     deletePlace: { minRole: 'member', handler: actionDeletePlace_ },
+    chat: { minRole: 'member', handler: actionChat_ },
     getTrack: { minRole: 'guest', handler: actionGetTrack_ },
     checkIn: { minRole: 'member', handler: actionCheckIn_ },
     setShareLink: { minRole: 'member', handler: actionSetShareLink_ },

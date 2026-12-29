@@ -100,6 +100,7 @@
 ## 6. 行為規則摘要（修改程式時必須維持）
 
 - 所有授權在後端判斷。登入時驗證 Google ID token（`aud`、`iss`、`exp`、`email_verified`），換成網站自己簽發的登入憑證（HMAC 簽章、3 天有效、開站時延長、距 Google 登入最多 30 天）；之後每個請求都驗證這張憑證（或 Google ID token），再查 Users 表，所以撤銷立刻生效。簽章金鑰只存在指令碼屬性 `SESSION_SECRET`，不可回給前端或寫進記錄。未核准與已撤銷者只能呼叫 `me`（這條規則在 2026-12-29 由網站管理員同意後修改，原本是每個請求都驗證 Google ID token）
+- AI 小幫手的 Claude API 金鑰只存在指令碼屬性 `ANTHROPIC_API_KEY`，不可回給前端、寫進記錄或 repo。交給模型的資料只有暱稱，不含信箱、真實姓名與位置分享連結。模型不可直接寫入資料，只能提議，由隊員按確認後走 `savePlace`
 - 角色：`guest` 看相簿與棒次；`member` 另可上傳、編輯自己的媒體、編輯棒次表；`admin` 另可管理使用者與所有媒體。`ADMIN_EMAILS` 內的帳號每次請求動態視為 admin，不可被降級或撤銷，也不寫回 Users 表
 - 核准時暱稱必填（1–30 字），已核准者之間不可重複；改暱稱會同步棒次表並遞增版本
 - 上傳：`initUpload` 建立續傳 session 並在 `Uploads` 表登記（計入配額）→ 瀏覽器直傳，失敗改用 `uploadChunk` 中繼 → `completeUpload` 由後端自行向 session 確認並取得檔案 id（不信任前端）。另有 `cancelUpload`、`uploadStatus`

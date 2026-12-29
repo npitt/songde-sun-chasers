@@ -1,0 +1,148 @@
+// AI 小幫手：右下角的聊天視窗，只有核准的隊員會載入。
+// 回答來自後端（後端再去問 Claude）；所有文字一律以文字節點顯示。
+// 小幫手不能直接改資料：它提議的地點要按「加入」才會寫入。
+import { api, errorText } from './api.js';
+import { h, toast, withBusy } from './ui.js';
+
+const MAX_QUESTION = 500; // 與後端相同
+const MAX_TURNS = 12; // 一次帶給後端的對話則數，與後端相同
+const STORE_KEY = 'chatLog';
+const CATEGORY = { food: '美食', stay: '住宿', trip: '去程路線與休息點', other: '其他' };
+const EXAMPLES = ['我跑哪幾棒？', '哪一棒最長？', '幫我加東河包子'];
+
+/** 對話留在這個分頁，換頁還在，關掉分頁就清掉。 */
+function readLog() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORE_KEY));
+    if (!Array.isArray(saved)) return [];
+    return saved.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string').slice(-40);
+  } catch {
+    return [];
+  }
+}
+function writeLog(log) {
+  try { sessionStorage.setItem(STORE_KEY, JSON.stringify(log.slice(-40))); } catch { /* 存不了就只留在記憶體 */ }
+}
+
+export function mountChat() {
+  if (document.getElementById('chat-open')) return;
+  let log = readLog();
+  let busy = false;
+
+  const list = h('div', { class: 'chat-log', role: 'log', 'aria-live': 'polite', 'aria-label': '對話' });
+  const input = h('textarea', { rows: 1, maxlength: MAX_QUESTION, placeholder: '問棒次、車輛、地點，或請我加一家店', 'aria-label': '訊息' });
+  const send = h('button', { type: 'submit', class: 'btn' }, '送出');
+  const left = h('span', { class: 'muted chat-left' });
+  const form = h('form', { class: 'chat-form' }, input, send);
+  const dialog = h('dialog', { id: 'chat', class: 'chat', 'aria-labelledby': 'chat-title' },
+    h('div', { class: 'chat-head' },
+      h('h2', { id: 'chat-title' }, '小幫手'),
+      h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: () => { if (!busy) clear(); } }, '清除對話'),
+      h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: () => dialog.close() }, '關閉')),
+    list, form,
+    h('p', { class: 'muted chat-foot' }, 'AI 的回答可能有錯，賽事規定以大會公告為準。對話會送到 Anthropic 處理，請不要輸入個人資料。 ', left));
+  const opener = h('button', { type: 'button', id: 'chat-open', class: 'chat-open', 'aria-haspopup': 'dialog', onclick: open }, '問小幫手');
+  document.body.append(opener, dialog);
+
+  function bubble(role, text) {
+    return h('div', { class: `chat-msg chat-${role}` }, text);
+  }
+  function scrollDown() { list.scrollTop = list.scrollHeight; }
+
+  function proposalCard(proposal) {
+    const card = h('div', { class: 'chat-card' });
+    const add = h('button', {
+      type: 'button', class: 'btn', onclick: (event) => withBusy(event.currentTarget, async () => {
+        try {
+          await api('savePlace', { category: proposal.category, name: proposal.name, mapUrl: '', note: proposal.note });
+          card.replaceChildren(h('p', {}, `已加入${CATEGORY[proposal.category]}：${proposal.name}。 `, h('a', { href: './route.html' }, '到地點頁看看')));
+          window.dispatchEvent(new CustomEvent('places:changed'));
+        } catch (error) {
+          toast(errorText(error), 'error');
+        }
+      }),
+    }, '加入');
+    // 原生的 append 會把 null 印成文字，所以先濾掉
+    card.append(...[
+      h('p', {}, h('strong', {}, proposal.name), h('span', { class: 'muted' }, `　${CATEGORY[proposal.category] || '其他'}`)),
+      proposal.note ? h('p', { class: 'muted' }, proposal.note) : null,
+      h('div', { class: 'btn-row' }, add,
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => card.replaceChildren(h('p', { class: 'muted' }, '好，沒有加入。')) }, '不用')),
+    ].filter(Boolean));
+    return card;
+  }
+
+  function draw() {
+    list.replaceChildren();
+    if (!log.length) {
+      list.append(
+        h('p', { class: 'muted' }, '我知道棒次表、車輛分配和地點清單。可以這樣問：'),
+        h('div', { class: 'btn-row' }, EXAMPLES.map((text) => h('button', {
+          type: 'button', class: 'btn btn-ghost btn-small', onclick: () => ask(text),
+        }, text))));
+      return;
+    }
+    for (const message of log) list.append(bubble(message.role, message.text));
+    scrollDown();
+  }
+
+  function clear() {
+    log = [];
+    writeLog(log);
+    draw();
+    input.focus();
+  }
+
+  async function ask(question) {
+    const text = String(question).trim();
+    if (!text || busy) return;
+    if (!log.length) list.replaceChildren();
+    busy = true;
+    send.disabled = true;
+    log.push({ role: 'user', text });
+    list.append(bubble('user', text));
+    const waiting = h('div', { class: 'chat-msg chat-assistant chat-wait', role: 'status' }, '想一下…');
+    list.append(waiting);
+    scrollDown();
+    try {
+      // 最後一則一定是剛問的問題；太舊的對話不帶
+      const result = await api('chat', { messages: log.slice(-MAX_TURNS + 1) });
+      log.push({ role: 'assistant', text: result.reply });
+      waiting.replaceWith(bubble('assistant', result.reply), ...(result.proposals || []).map(proposalCard));
+      left.textContent = Number.isInteger(result.remaining) && result.remaining <= 5 ? `今天還能問 ${result.remaining} 則。` : '';
+    } catch (error) {
+      log.pop(); // 沒問成功的不留在紀錄裡，免得下一次帶著沒有回答的問題
+      waiting.replaceWith(h('div', { class: 'chat-msg chat-error', role: 'alert' }, errorText(error)));
+      if (!input.value) input.value = text;
+    } finally {
+      busy = false;
+      send.disabled = false;
+      writeLog(log);
+      scrollDown();
+    }
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = input.value;
+    if (!text.trim() || busy) return;
+    input.value = '';
+    ask(text);
+  });
+  // 電腦上 Enter 送出、Shift+Enter 換行；手機鍵盤的換行鍵維持換行
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && matchMedia('(pointer: fine)').matches) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  dialog.addEventListener('close', () => opener.focus());
+  // 點視窗外面的暗色區域也能關
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+
+  function open() {
+    draw();
+    dialog.showModal();
+    input.focus();
+  }
+}

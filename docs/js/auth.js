@@ -24,9 +24,18 @@ export function logout() {
   location.reload();
 }
 
+let chatMounted = false;
+/** 核准的隊員才載入 AI 小幫手；其他人連程式都不下載。 */
+function syncChat(me) {
+  if (chatMounted || !hasRole(me, 'member')) return;
+  chatMounted = true;
+  import('./chat.js').then((chat) => chat.mountChat()).catch(() => { chatMounted = false; });
+}
+
 function setMe(me) {
   currentMe = me;
   if (me) lastMe = me;
+  syncChat(me);
   if (!chrome) return;
   chrome.account.replaceChildren();
   if (me) {

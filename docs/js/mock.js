@@ -63,6 +63,7 @@ const placeDto = (p, me) => ({
   addedBy: users.find((u) => u.email === p.ownerEmail)?.nickname || '未設定暱稱', mine: p.ownerEmail === me.email,
 });
 
+let chatCount = 0;
 const sessions = new Map();
 const localUrls = new Map();
 let uploadCount = 0;
@@ -245,6 +246,21 @@ const actions = {
     if (place && me.role !== 'admin' && place.ownerEmail !== me.email) fail('FORBIDDEN', '只能刪除自己新增的地點');
     if (place) place.deleted = true;
     return {};
+  },
+  // 示範模式不連 Claude：訊息裡有「加」就回一筆提議，其餘回固定的話
+  chat(me, { messages }) {
+    requireRole(me, 'member');
+    const last = Array.isArray(messages) ? messages[messages.length - 1] : null;
+    if (!last || last.role !== 'user' || !String(last.text || '').trim()) fail('BAD_REQUEST', '請輸入想問的內容');
+    chatCount += 1;
+    if (chatCount > 30) fail('QUOTA_EXCEEDED', '你今天問小幫手的次數已達上限（30 則），明天再來');
+    const remaining = 30 - chatCount;
+    const wanted = /加(?:入|上)?\s*(.+)/.exec(last.text);
+    if (wanted) {
+      const name = wanted[1].replace(/[。.!！?？]+$/, '').trim().slice(0, 60);
+      return { reply: `要把「${name}」加進美食清單嗎？`, proposals: [{ category: 'food', name, note: '' }], remaining };
+    }
+    return { reply: `（示範回答）你問的是：${last.text}`, proposals: [], remaining };
   },
   listUsers(me) {
     requireRole(me, 'admin');

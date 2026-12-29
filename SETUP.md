@@ -323,6 +323,8 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `maxTotalBytes` | 相簿總容量上限（位元組） | `5368709120`（5 GB） |
 | `maxActiveUploads` | 每人同時進行中的上傳數 | `5` |
 | `allowedOrigins` | 允許上傳的網站來源，多個用逗號分隔 | `https://npitt.github.io` |
+| `chatPerUserDaily` | AI 小幫手每人每天可問幾則。表裡沒有這一列時自己加一列 | `30` |
+| `chatTotalDaily` | AI 小幫手全隊每天合計可問幾則。同上 | `300` |
 
 - 1 MB = 1048576 位元組。
 - 上傳區的說明文字「照片 20MB、影片 200MB 以內」是寫在網站裡的，改了設定不會跟著變。
@@ -337,6 +339,18 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `Legs` | `leg`, `section`, `distanceKm`, `runner`, `car`, `paceMinPerKm`, `note` |
 | `Settings` | `key`, `value` |
 | `Uploads` | `uploadId`, `email`, `size`, `mimeType`, `name`, `createdAt`, `expiresAt`, `status`, `lastActivityAt`, `progressBytes` |
+
+## 11.1 開通 AI 小幫手
+
+小幫手由後端呼叫 Claude API 回答。沒有設定金鑰時，隊員會看到「小幫手還沒開通」，其他功能不受影響。
+
+1. 到 [Claude Console](https://platform.claude.com/) 建一個專用的 workspace（例如「追日小隊網站」），在 `Spend limits` 替它設每月花費上限。
+2. 在這個 workspace 建一把 API 金鑰。**金鑰只貼進下一步的指令碼屬性，不要貼到聊天、信件或 repo。**
+3. 回到 Apps Script 的 `專案設定` → `指令碼屬性`，新增 `ANTHROPIC_API_KEY`，值是剛才的金鑰。不必重新部署。
+4. 想換模型時新增指令碼屬性 `CHAT_MODEL`（例如 `claude-sonnet-5-6`）；沒設就用 `claude-haiku-5-5`。
+5. 想立刻停用：刪掉 `ANTHROPIC_API_KEY` 這個屬性，或在 Console 停用那把金鑰。
+
+小幫手拿得到的資料只有棒次表、車輛分配、地點清單與提問者的暱稱。它不能直接改資料：提議的地點要隊員在畫面上按「加入」才會寫入。
 
 ## 12. 上線前實機驗證清單
 

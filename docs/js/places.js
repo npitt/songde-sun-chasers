@@ -125,6 +125,8 @@ async function start() {
     root.replaceChildren(...[canWrite ? form() : null, ...sections].filter(Boolean));
   }
 
+  // AI 小幫手加了地點之後，清單跟著更新
+  window.addEventListener('places:changed', load);
   await load();
 }
 start();
