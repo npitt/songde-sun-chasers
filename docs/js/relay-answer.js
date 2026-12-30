@@ -31,7 +31,7 @@ export function resolveLookup(lookup, { view, data, nickname }) {
 
 /**
  * 交接點 count 的紀錄狀態：'pending' 只記在這台裝置、'conflict' 回報不一致待確認、'confirmed' 全隊已確認。
- * pendingIds：這台裝置尚未送出的事件 id。
+ * pendingIds：這台裝置尚未送出的交棒事件 id。
  */
 function recordState(track, count, pendingIds) {
   const used = track.handoffs.find((x) => x.count === count);
@@ -46,11 +46,12 @@ const RECORD_TEXT = {
 };
 
 /**
- * view：store.view()；data：store.data；pendingIds：Set；status：{ practice, problem, lastSync, legsBehind }。
+ * view：store.view()；data：store.data；pending：[{ id, kind, count }]（store.pendingEvents()）；status：{ practice, problem, lastSync, legsBehind }。
  * 回傳 { leg, title, scenario, rows: [{ key, label, time, source, asked }], plan, notes }。
  * time 為 null 表示無法預估；source：'actual'、'pending'、'conflict'、'estimate'、'overdue'、'unknown'。
  */
-export function timeAnswer(lookup, { view, data, pendingIds = new Set(), status = {} }) {
+export function timeAnswer(lookup, { view, data, pending = [], status = {} }) {
+  const pendingIds = new Set(pending.map((event) => event.id));
   const { leg, what } = lookup;
   const row = view.main.rows[leg - 1];
   const info = data.legs[leg - 1];
@@ -88,6 +89,10 @@ export function timeAnswer(lookup, { view, data, pendingIds = new Set(), status 
     for (const c of view.track.conflicts) if (c.count < leg && !unsettled.conflict.includes(c.count)) unsettled.conflict.push(c.count);
   }
   const handoffName = (count) => (count === 0 ? '第 1 棒出發' : `第 ${count} 棒交棒`);
+  // 還沒同步的復原與更正不會留在已採用的交棒裡（被復原的那一筆直接消失），要另外從佇列看
+  const CHANGE = { undo: '的復原', fix: '的時間更正' };
+  const changes = pending.filter((event) => CHANGE[event.kind] && event.count <= leg)
+    .map((event) => `${handoffName(event.count)}${CHANGE[event.kind]}`);
 
   // 起跑後才有「原計畫」可比；起跑前原計畫就是預估本身
   const planRow = started ? view.plan.rows[leg - 1] : null;
@@ -99,7 +104,8 @@ export function timeAnswer(lookup, { view, data, pendingIds = new Set(), status 
   if (status.hasTrack === false) notes.push('還沒取得交棒進度，下面只是照表定時間的預估。');
   else if (status.problem === 'offline') notes.push(`目前離線，用的是${status.lastSync ? ` ${dateClock(status.lastSync)} ` : '先前'}取得的進度，不一定是最新的。`);
   else if (status.problem) notes.push(`剛才沒有連上後端，用的是${status.lastSync ? ` ${dateClock(status.lastSync)} ` : '先前'}取得的進度，不一定是最新的。`);
-  if (unsettled.pending.length) notes.push(`預估是依這台手機還沒同步的紀錄（${unsettled.pending.map(handoffName).join('、')}）往後推的，同步後可能改變。`);
+  const local = [...unsettled.pending.map(handoffName), ...new Set(changes)];
+  if (local.length) notes.push(`這些時間是依這台手機還沒同步的紀錄（${local.join('、')}）算的，同步後可能改變。`);
   if (unsettled.conflict.length) notes.push(`${unsettled.conflict.map(handoffName).join('、')}的回報不一致，等隊長確認；預估可能改變。`);
   if (toMs(data.startTime) === null && !started) notes.push('還沒設定起跑時間，所以算不出預估。');
   else if (rows.some((item) => item.source === 'unknown')) notes.push('前面有棒次還沒填配速或距離，或缺少交棒紀錄，所以算不出來，不猜。');

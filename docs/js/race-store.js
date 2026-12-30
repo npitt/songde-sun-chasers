@@ -94,10 +94,15 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     setIssue(kind, error.code === 'UNAUTHENTICATED' ? 'expired' : error.code === 'NETWORK' ? 'offline' : 'error',
       LOST_ACCESS.includes(error.code) ? '這個帳號目前無法讀取資料，請重新開啟這一頁' : errorText(error));
   }
-  /** 這一項讀成功了：連線與登入確定沒問題，但另一項的失敗要留著。只有進度成功才算「已同步」。 */
+  /**
+   * 這一項讀成功了：只清自己的失敗，另一項的要留著。只有進度成功才算「已同步」。
+   * 「其他」裡的離線可以順便清（有回應就是連得上）；登入過期、送出失敗不可以——
+   * 憑證被清掉之前發出的舊請求可能晚到才成功，那不代表現在還登入著。
+   */
   function noteOk(kind) {
     setIssue(kind, '');
-    setIssue('other', '');
+    const other = issues.other?.problem;
+    if (other === 'offline' || (other === 'expired' && getToken() && tokenBelongsTo(me.email) !== false)) setIssue('other', '');
     if (kind === 'track') lastSync = Date.now();
   }
 
@@ -279,6 +284,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
       if (tokenBelongsTo(me.email) === false) noteError(new ApiError('ACCOUNT_CHANGED'));
       return false;
     }
+    setIssue('other', ''); // 登入與帳號都確認過了
     if (confirmed !== 'v2') await loadTrack();
     return confirmed === 'v2';
   }
@@ -435,8 +441,9 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
       flush();
     },
     outcomeFor: (eventId) => outcomes.get(eventId) || '',
-    /** 這台裝置尚未送出的事件 id：用來標示「只記在這台手機」的時間。 */
-    pendingIds: () => new Set(mine().filter((item) => item.state !== 'blocked').map((item) => item.event.eventId)),
+    /** 這台裝置尚未送出、會改變時間的事件（交棒、復原、更正）：用來標示時間是依本機紀錄算的。 */
+    pendingEvents: () => mine().filter((item) => item.state !== 'blocked' && ['handoff', 'undo', 'fix'].includes(item.event.kind))
+      .map(({ event }) => ({ id: event.eventId, kind: event.kind, count: event.count })),
     now, track, view, scenario, send, flush, legacyCheckIn, loadLegs, loadTrack, refresh, restore, start, applyTrack,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** 預演用的假時間。 */

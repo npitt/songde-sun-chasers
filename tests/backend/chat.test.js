@@ -166,22 +166,54 @@ describe('AI 小幫手 chat', () => {
     const bad = world(() => answer([text('第 31 棒大概 13:00。'), lookup({ which: 'number', leg: 31, what: 'start' })], 'tool_use'));
     assert.doesNotMatch(bad.b.call('chat', bad.m, ask('第 31 棒幾點')).data.reply, /13:00/);
   });
-  test('模型沒呼叫工具卻自己寫出某一棒的時刻：整段換成請看棒次表；不是在講棒次時間的回答不受影響', () => {
-    const said = (t, stop = 'end_turn') => { const w = world(() => answer([text(t)], stop)); return w.b.call('chat', w.m, ask('問')).data.reply; };
-    const guesses = [
+  test('模型沒呼叫工具卻自己寫出時刻：看回答也看隊員問的是什麼，整段換成請看棒次表', () => {
+    const said = (question, t, stop = 'end_turn', history = []) => {
+      const w = world(() => answer([text(t)], stop));
+      return w.b.call('chat', w.m, { messages: [...history, { role: 'user', text: question }] }).data.reply;
+    };
+    const blocked = (reply, label) => {
+      assert.match(reply, /沒辦法給你可靠的時間[\s\S]*「棒次表」頁/, label);
+      assert.doesNotMatch(reply, /\d{1,2}\s*[:：]\s*\d{1,2}|點半|\d\s*點|十二點/, label);
+    };
+    // 回答自己提到棒次
+    for (const guess of [
       '第 10 棒大約 12:30 起跑。', '第 3 棒應該是下午 2 點 15 分交棒', '第 5 棒 9：05 出發', '第 7 棒晚上 8 點半左右',
       '第十棒大概十二點半起跑', '你的下一棒大約 23:50 要到', '第二十一棒會跨午夜，凌晨三點左右交棒', '這一棒 00:15 起跑', '最後一棒早上 5 點多到',
-      '第 1 棒 08:00 起跑，照配速第 2 棒 08:42 接。',
+      '第 1 棒 08:00 起跑，照配速第 2 棒 08:42 接。', '10 棒預計 12:30 起跑', '第十棒十二點起跑',
+    ]) blocked(said('問', guess), guess);
+    // 回答沒提棒次，但隊員問的是棒次時間（dot 複驗 46a4be9 第 1 點）
+    blocked(said('第10棒幾點起跑', '預計 12:30 起跑。'), '問句有棒次');
+    blocked(said('我下一次幾點跑', '你大約 12:30 出發。'), '下一次');
+    blocked(said('第十棒何時交棒？', '大概十二點。'), '中文數字');
+    blocked(said('我幾點要去待命', '晚上 11 點前到就好。'), '待命');
+    blocked(said('那下一棒呢？', '預計 00:15。', 'end_turn', [{ role: 'user', text: '第 20 棒幾點起跑' }, { role: 'assistant', text: '第 20 棒的時間在下面，是網站照棒次表算的。' }]), '跨午夜的追問');
+    blocked(said('那他呢', '大約 13:05 接棒。', 'end_turn', [{ role: 'user', text: '第 9 棒幾點交棒' }, { role: 'assistant', text: '第 9 棒的時間在下面。' }]), '上一則問句是棒次時間');
+    // 被截斷：時刻可能寫到一半
+    blocked(said('第10棒幾點起跑', '預計 12:3', 'max_tokens'), '截斷');
+    blocked(said('問', '第 10 棒 12:3', 'max_tokens'), '截斷且回答有棒次');
+    // 不該擋的
+    const fine = [
+      ['問', '第 3 棒是隊員乙。'], ['東河包子幾點開', '東河包子早上 6:30 開。'], ['哪一棒最長', '第 10 棒最長，8.9 km。'],
+      ['問', '起跑時間是 2027-04-10 08:00。'], ['第 13 棒要注意什麼', '第 13 棒有兩點要注意：連續上坡、交棒點腹地小。'],
+      ['A 車誰開', 'A 車由馬克杯開，跑第 1 到 5 棒。'], ['我跑哪幾棒', '你跑第 3、13、23 棒，共 21.1 km。'],
+      ['第10棒幾點起跑', '這個我查不到，請到棒次表看。'],
     ];
-    for (const guess of guesses) {
-      const reply = said(guess);
-      assert.match(reply, /沒辦法給你可靠的時間[\s\S]*「棒次表」頁/, guess);
-      assert.doesNotMatch(reply, /\d{1,2}\s*[:：]\s*\d{2}|點半|\d\s*點/, guess);
-    }
-    assert.match(said('第 10 棒 12:3', 'max_tokens'), /沒辦法給你可靠的時間/, '被截斷的時刻一樣擋');
-    for (const fine of ['第 3 棒是隊員乙。', '東河包子早上 6:30 開。', '第 10 棒最長，8.9 km。', '起跑時間是 2027-04-10 08:00。', '第 13 棒有兩點要注意：連續上坡、交棒點腹地小。', 'A 車由馬克杯開，跑第 1 到 5 棒。']) {
-      assert.equal(said(fine), fine);
-    }
+    for (const [question, reply] of fine) assert.equal(said(question, reply), reply, question);
+  });
+  test('隊伍的起跑時間是資料裡有的：沒有指名哪一棒時可以回答，指名了就不行', () => {
+    const { b, a } = world();
+    const legs = b.call('getLegs', a).data;
+    const setup = (t) => {
+      const w = world(() => answer([text(t)]));
+      const l = w.b.call('getLegs', w.a).data;
+      assert.equal(code(w.b.call('saveLegs', w.a, { version: l.version, startTime: '2027-04-10T08:00:00+08:00', cars: l.cars, legs: l.legs })), 'OK');
+      return (q) => w.b.call('chat', w.m, ask(q)).data.reply;
+    };
+    assert.ok(legs);
+    assert.equal(setup('我們 04/10 08:00 起跑。')('我們幾點起跑'), '我們 04/10 08:00 起跑。');
+    assert.equal(setup('起跑時間是 2027-04-10 08:00。')('比賽幾點開跑'), '起跑時間是 2027-04-10 08:00。');
+    assert.match(setup('我們 08:00 起跑，你大約 09:10 接棒。')('我們幾點起跑'), /沒辦法給你可靠的時間/);
+    assert.match(setup('第 1 棒 08:00 起跑。')('第 1 棒幾點起跑'), /沒辦法給你可靠的時間/);
   });
   test('我的下一棒：只回 my_next，由畫面依進度決定是哪一棒', () => {
     const lookup = (input) => ({ type: 'tool_use', id: 't', name: 'lookup_relay_time', input });
@@ -190,6 +222,9 @@ describe('AI 小幫手 chat', () => {
     assert.deepEqual(r.lookups, [{ leg: 'my_next', what: 'standby' }]);
     assert.match(r.reply, /^你的下一棒的時間在下面/);
     assert.match(sent[0].body.system[0].text, /which 用 my_next、leg 給 0/);
+    // 契約是 leg 給 0：帶了棒號就不收，免得被當成指定那一棒
+    const odd = world(() => answer([lookup({ which: 'my_next', leg: 31, what: 'all' })], 'tool_use'));
+    assert.deepEqual(odd.b.call('chat', odd.m, ask('我的下一棒')).data.lookups, []);
   });
   test('親友、未核准、未登入都不能用，而且不會呼叫 Claude', () => {
     const { b, sent, g } = world();

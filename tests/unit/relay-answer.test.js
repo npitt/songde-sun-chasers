@@ -91,7 +91,7 @@ describe('時間答案卡：dot 的固定案例', () => {
     const pending = { id: 'h2', run: 'test-run', kind: 'handoff', count: 2, at: at('09:20'), by: '我', car: 'A', delayMin: 0, reason: '', refId: '', field: '', value: false, manual: false };
     const track = K.overlay(base, [pending]);
     const w = world({ track, now: Date.parse(at('09:20')) });
-    const local = { pendingIds: new Set(['h2']) };
+    const local = { pending: [{ id: 'h2', kind: 'handoff', count: 2 }] };
     assert.equal(show(card(2, w, local), 'end'), '04/10 09:20｜pending');
     assert.equal(show(card(3, w, local), 'start'), '04/10 09:20｜pending');
     assert.match(row(card(3, w, local), 'start').sourceText, /還沒同步/);
@@ -137,7 +137,7 @@ describe('時間答案卡：dot 的固定案例', () => {
     const base = { ...EMPTY, handoffs: [hand(0, at('08:05')), hand(1, at('08:42'))] };
     const pending = { id: 'h2', run: 'test-run', kind: 'handoff', count: 2, at: at('09:20'), by: '我', car: 'A', delayMin: 0, reason: '', refId: '', field: '', value: false, manual: false };
     const w = world({ track: K.overlay(base, [pending]), now: Date.parse(at('09:20')) });
-    const fourth = card(4, w, { pendingIds: new Set(['h2']) });
+    const fourth = card(4, w, { pending: [{ id: 'h2', kind: 'handoff', count: 2 }] });
     assert.equal(show(fourth, 'start'), '04/10 09:50｜estimate');
     assert.equal(show(fourth, 'standby'), '04/10 09:30｜estimate');
     assert.equal(show(fourth, 'end'), '04/10 10:20｜estimate');
@@ -145,7 +145,7 @@ describe('時間答案卡：dot 的固定案例', () => {
     // 同步後就不再加註
     assert.doesNotMatch(card(4, w).notes.join(), /還沒同步/);
     // 已經過去的棒次全是實際紀錄，不受後面的未同步影響
-    assert.doesNotMatch(card(1, w, { pendingIds: new Set(['h2']) }).notes.join(), /還沒同步/);
+    assert.doesNotMatch(card(1, w, { pending: [{ id: 'h2', kind: 'handoff', count: 2 }] }).notes.join(), /還沒同步/);
 
     const conflict = world({ track: { ...base, conflicts: [{ count: 1, reason: 'time', reports: [] }] }, now: Date.parse(at('08:45')) });
     assert.match(card(5, conflict).notes.join(), /第 1 棒交棒的回報不一致，等隊長確認；預估可能改變/);
@@ -154,9 +154,29 @@ describe('時間答案卡：dot 的固定案例', () => {
     assert.match(card(3, unadopted).notes.join(), /第 1 棒交棒的回報不一致/);
     // 兩種可以同時標示
     const both = world({ track: { ...K.overlay(base, [pending]), conflicts: [{ count: 1, reason: 'time', reports: [] }] }, now: Date.parse(at('09:20')) });
-    const notes = card(6, both, { pendingIds: new Set(['h2']) }).notes.join();
+    const notes = card(6, both, { pending: [{ id: 'h2', kind: 'handoff', count: 2 }] }).notes.join();
     assert.match(notes, /還沒同步的紀錄（第 2 棒交棒）/);
     assert.match(notes, /第 1 棒交棒的回報不一致/);
+  });
+  test('還沒同步的復原與更正：被復原的交棒已經不在紀錄裡，仍要標明時間是依本機紀錄算的（dot 複驗 46a4be9 第 3 點）', () => {
+    // 後端已有第 1 棒出發 08:00、第 1 棒交棒 08:30、第 2 棒交棒 09:20；09:21 在這台手機按了復原第 2 棒交棒，還沒送出
+    const server = { ...EMPTY, handoffs: [hand(0, at('08:00')), hand(1, at('08:30')), hand(2, at('09:20'))] };
+    const undo = { id: 'u1', run: 'test-run', kind: 'undo', count: 2, at: at('09:21'), by: '我', car: 'A', delayMin: 0, reason: '', refId: 'h2', field: '', value: false, manual: false };
+    const w = world({ track: K.overlay(server, [undo]), now: Date.parse(at('09:21')) });
+    const local = { pending: [{ id: 'u1', kind: 'undo', count: 2 }] };
+    const fourth = card(4, w, local);
+    assert.equal(show(fourth, 'start'), '04/10 09:51｜estimate');
+    assert.equal(show(fourth, 'standby'), '04/10 09:31｜estimate');
+    assert.equal(show(fourth, 'end'), '04/10 10:21｜estimate');
+    assert.match(fourth.notes.join(), /這台手機還沒同步的紀錄（第 2 棒交棒的復原）/);
+    assert.match(card(2, w, local).notes.join(), /第 2 棒交棒的復原/, '被復原的那一棒自己也要標');
+    assert.match(card(3, w, local).notes.join(), /第 2 棒交棒的復原/);
+    assert.doesNotMatch(card(1, w, local).notes.join(), /復原/, '更早、已經完成的棒次不受影響');
+    assert.deepEqual(card(4, w).notes, [], '同步之後不再標');
+    const fix = { pending: [{ id: 'f1', kind: 'fix', count: 1 }, { id: 'f1', kind: 'fix', count: 1 }] };
+    assert.match(card(3, w, fix).notes.join(), /（第 1 棒交棒的時間更正）/);
+    // 其他種類的未送出事件（到場、延誤）不影響時間
+    assert.deepEqual(card(4, w, { pending: [{ id: 'r1', kind: 'ready', count: 2 }, { id: 'd1', kind: 'delay', count: 2 }] }).notes, []);
   });
   test('待命固定用試算表算法：標示寫清楚，不讓人以為是保守情境起跑前 20 分（dot 複驗第 5 點）', () => {
     const safe = world({ legs: legsOf({ 1: { ascentM: 100, descentM: 200 } }), startTime: at('16:40'), scenario: 'conservative' });

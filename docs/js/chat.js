@@ -133,7 +133,7 @@ export function mountChat(me) {
       }
       const sync = store.sync;
       const answer = timeAnswer(found, {
-        view, data: store.data, pendingIds: store.pendingIds(),
+        view, data: store.data, pending: store.pendingEvents(),
         status: { practice: store.practice, problem: sync.problem, lastSync: sync.lastSync, legsBehind: sync.legsBehind, hasTrack: sync.hasTrack },
       });
       card.dataset.leg = String(answer.leg);

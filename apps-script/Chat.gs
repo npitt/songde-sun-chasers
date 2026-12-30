@@ -324,27 +324,48 @@ function checkProposal_(input) {
 /** 查時間的參數一律重新檢查：模型只能指定第幾棒與種類，時間由前端的棒次表計算。 */
 function checkLookup_(input) {
   if (!isPlainObject_(input) || CHAT_LOOKUP_KINDS.indexOf(input.what) === -1) return null;
-  if (input.which === 'my_next') return { leg: 'my_next', what: input.what };
+  if (input.which === 'my_next') return input.leg === 0 ? { leg: 'my_next', what: input.what } : null;
   if (input.which !== 'number' || !isInteger_(input.leg, 1, LEG_COUNT)) return null;
   return { leg: input.leg, what: input.what };
 }
 
 /**
- * 模型沒有用查時間的工具，卻在回答裡同時提到棒次和「幾點幾分」：那不是網站算的。
- * 整段換成請對方看棒次表，不在後面加提醒——半夜掃一眼只會看到時刻，不會讀到提醒。
- * 寧可誤擋（例如「第 9 棒附近的包子店 6:30 開」），也不讓猜的時間出去；這只是防漏，不保證擋得住每一種寫法。
+ * 防漏：模型沒有用查時間的工具，卻自己寫出時刻。那不是網站算的，整段換成請對方看棒次表，
+ * 不在後面加提醒——半夜掃一眼只會看到時刻，不會讀到提醒。
+ *
+ * 判斷看兩邊：回答提到棒次，或隊員最近問的是棒次、起跑、交棒、待命這類事（模型常只回「預計 12:30 起跑」，
+ * 不重複棒次）。符合時，回答裡有時刻、或回答被截斷，就不採用。
+ * 隊伍的起跑時間是資料裡本來就有的；沒有指名哪一棒時，回答這個時間不算猜。
+ * 寧可誤擋，也不讓猜的時間出去；這只是防漏，不保證擋得住每一種寫法。
  */
-var CHAT_LEG_PATTERN = /第\s*[0-9０-９一二三四五六七八九十廿卅兩]{1,3}\s*棒|[下這那上前後]\s*一?\s*棒|最後一棒/;
+var CHAT_LEG_PATTERN = /第\s*[0-9０-９一二三四五六七八九十廿卅兩]{1,3}\s*棒|[0-9０-９]{1,2}\s*棒|[下這那上前後]\s*一?\s*棒|最後一棒/;
+var CHAT_RUN_PATTERN = /棒|起跑|出發|開跑|交棒|接棒|待命|跑完|輪到|幾點.{0,3}跑|幾點.{0,3}到|何時.{0,3}跑|什麼時候.{0,3}跑|下一次/;
 var CHAT_CLOCK_PATTERN = new RegExp([
-  '[0-9０-９]{1,2}\\s*[:：]\\s*[0-9０-９]{2}',
+  '[0-9０-９]{1,2}\\s*[:：]\\s*[0-9０-９]{1,2}',
   '[0-9０-９]{1,2}\\s*[點時]',
-  // 「有兩點要注意」不是時刻：國字的幾點要帶「半、整、幾分」或前面有時段才算
-  '[一二三四五六七八九十兩]{1,3}\\s*點\\s*(半|整|[0-9０-９一二三四五六七八九十]{1,3}\\s*分)',
-  '(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|午夜)\\s*[0-9０-９一二三四五六七八九十兩]{1,3}\\s*點?'
+  // 「有兩點要注意」不是時刻
+  '[一二三四五六七八九十兩]{1,3}\\s*點(?!\\s*(要|需|該|注意|事|建議|原因|提醒|理由|重點|可以))',
+  '(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|午夜)\\s*[0-9０-９一二三四五六七八九十兩]{1,3}'
 ].join('|'));
 var CHAT_TIME_FALLBACK = '這一題我沒辦法給你可靠的時間。各棒的起跑、交棒與待命時間請看「棒次表」頁，或直接問我「第幾棒幾點起跑」。';
-function guardChatTimes_(reply) {
-  return CHAT_LEG_PATTERN.test(reply) && CHAT_CLOCK_PATTERN.test(reply) ? CHAT_TIME_FALLBACK : reply;
+
+/** 隊員最近兩則問句（不含系統代記的「（我按了…）」）。 */
+function chatRecentQuestions_(messages) {
+  return messages.filter(function (m) { return m.role === 'user' && m.content.charAt(0) !== '（'; })
+    .slice(-2).map(function (m) { return m.content; }).join('\n');
+}
+
+function guardChatTimes_(reply, messages, truncated, startTime) {
+  var asked = chatRecentQuestions_(messages || []);
+  var namesLeg = CHAT_LEG_PATTERN.test(reply) || CHAT_LEG_PATTERN.test(asked);
+  if (!namesLeg && !CHAT_RUN_PATTERN.test(asked)) return reply;
+  if (truncated) return CHAT_TIME_FALLBACK;
+  var text = reply;
+  var start = cellText_(startTime);
+  if (!namesLeg && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(start)) {
+    text = text.split(start).join('').split(start.slice(0, 10) + ' ' + start.slice(11, 16)).join('').split(start.slice(11, 16)).join('');
+  }
+  return CHAT_CLOCK_PATTERN.test(text) ? CHAT_TIME_FALLBACK : reply;
 }
 
 function actionChat_(user, params) {
@@ -389,8 +410,7 @@ function actionChat_(user, params) {
       ? '只有第 1 到第 ' + LEG_COUNT + ' 棒，請告訴我是第幾棒。'
       : '這次沒有查成功，請再問一次，或直接到「棒次表」頁看各棒的時間。';
   } else {
-    // 沒說完的回答裡提到棒次：時刻可能寫到一半，同樣不採用
-    reply = body.stop_reason === 'max_tokens' && CHAT_LEG_PATTERN.test(reply) ? CHAT_TIME_FALLBACK : guardChatTimes_(reply);
+    reply = guardChatTimes_(reply, messages, body.stop_reason === 'max_tokens', readSettings_().startTime);
   }
   if (!reply) {
     reply = proposals.length
