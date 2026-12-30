@@ -377,12 +377,13 @@ describe('互動狀態（390px）', () => {
             inHeader: box.top >= head.top && box.bottom <= head.bottom, wide: box.width > 60, low: box.height <= 40,
             // 晚上：路燈亮著，小橫幅就不放路邊風景；補給車開大燈
             road: small.dataset.road, lamp: small.querySelector('.lamp:last-child').checkVisibility(), scenery: gear('.hero-road'),
-            beam: gear('.hero-car .car-beam'), buddy: gear('.hero-runner .buddy'), aid: gear('.hero-aid'), // 晚上有人陪跑，補給車不停靠
+            beam: gear('.hero-car .car-beam'), buddy: gear('.hero-runner .buddy'), aid: gear('.hero-aid'), // 晚上有人陪跑；這幾頁帶 rain=1，下雨時補給車不停靠
+            buddyGear: ['.beam', '.headlamp', '.taillight', '.reflect'].map((sel) => small.querySelector(`.hero-runner .buddy ${sel}`)?.checkVisibility() === true).join(), // 陪跑的人也是全套裝備
             carIn: small.querySelector('.hero-car').getBoundingClientRect().height <= box.height,
           };
         });
         assert.deepEqual(seen, {
-          road: 'palm', lamp: true, scenery: 'none', beam: 'inline', buddy: 'inline', aid: 'none', carIn: true,
+          road: 'palm', lamp: true, scenery: 'none', beam: 'inline', buddy: 'inline', buddyGear: 'true,true,true,true', aid: 'none', carIn: true,
           count: 1, sky: 'night', rain: '1', moon: true, moonShown: true, night: 'inline', umbrella: 'inline',
           running: 'runner-cross', stop: true, hidden: 'true', buttons: 0, inHeader: true, wide: true, low: true,
         }, name);
@@ -440,6 +441,23 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(await stopAt('stop=aid&extra=buddy'), { ...common, stop: 'aid', drinking: 'runner-show-at-stop', photo: 'none', flash: 'none', aid: 'flex', aidMove: 'aid-visit', crew: 'aid-crew', fan: false });
       await page.waitForFunction(() => getComputedStyle(document.querySelector('main .hero .hero-fan')).opacity === '0');
       await noOverflow(page, '補給車停靠');
+      // 晚上平常不停，補給車停靠的那一圈才停：車開大燈，停下來喝水的姿勢一樣有頭燈、尾燈、反光條
+      await page.clock.setFixedTime(new Date('2026-12-29T22:00:00+08:00'));
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=aid&extra=none&cloud=5`);
+      await page.locator('main .hero[data-sky="night"] .hero-aid[data-on]').waitFor();
+      const night = await page.evaluate(() => {
+        const hero = document.querySelector('main .hero'); const css = (sel) => getComputedStyle(hero.querySelector(sel));
+        return {
+          cross: css('.hero-runner').animationName, drinking: css('.hero-runner .drinking').animationName, aid: css('.hero-aid').display,
+          beam: css('.hero-aid .car-beam').display, gear: css('.hero-runner .drinking .night-gear').display, photoGear: css('.hero-runner .photo .night-gear').display,
+          buddy: hero.querySelector('.hero-runner').hasAttribute('data-buddy'),
+        };
+      });
+      assert.deepEqual(night, { cross: 'runner-cross-day', drinking: 'runner-show-at-stop', aid: 'flex', beam: 'inline', gear: 'inline', photoGear: 'inline', buddy: false });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&cloud=5`);
+      await page.locator('main .hero[data-sky="night"] .hero-runner[data-stop="drink"]').waitFor();
+      assert.equal(await page.locator('main .hero .hero-runner').evaluate((el) => getComputedStyle(el).animationName), 'runner-cross', '晚上沒有補給車的那一圈不停');
+      await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
       // 補給車開過跑者身邊時喊一句話
       await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&car=5`);
       const said = page.locator('main .hero .hero-car .car-say.saying');

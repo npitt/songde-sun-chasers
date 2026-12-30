@@ -231,10 +231,17 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .hero-runner .buddy { display: none; color: #9fe1ff; }
 .hero-runner .buddy .body-fill { fill: currentColor; }
 .hero-runner .buddy path { stroke: currentColor; }
+/* 陪跑的人也是全套夜間裝備：頭燈與光束、尾燈、反光條，顏色照主角的 */
+.hero-runner .buddy path.beam { fill: #fff6b0; stroke: none; opacity: 0.32; }
+.hero-runner .buddy path.reflect { stroke: #f4ff5a; stroke-width: 1.5; }
 .hero:not([data-sky="day"]) .hero-runner[data-buddy] .buddy { display: inline; }
-/* 補給車停靠遞水：和跑者同一個 22 秒的節奏，車在跑者到之前先停好，隊友下車，跑者離開後車再開走 */
+/* 補給車停靠遞水（白天晚上都有，下雨沒有）：和跑者同一個 22 秒的節奏，車在跑者到之前先停好，隊友下車，跑者離開後車再開走 */
 .hero-aid { position: absolute; left: -9rem; bottom: var(--road-bottom, 0.6rem); height: calc(var(--road-h, 2.6rem) * 0.6); display: none; align-items: flex-end; gap: 0.1em; pointer-events: none; }
-.hero[data-sky="day"]:not([data-rain]) .hero-aid[data-on] { display: flex; animation: aid-visit 22s linear infinite; }
+.hero:not([data-rain]) .hero-aid[data-on] { display: flex; animation: aid-visit 22s linear infinite; }
+/* 晚上平常不停，抽到補給車停靠的那一圈才停下來喝水（白天的停法見 runner-cross-day） */
+.hero:not([data-rain]) .hero-runner[data-stop="aid"] { animation-name: runner-cross-day; }
+.hero:not([data-rain]) .hero-runner[data-stop="aid"] .running { animation: runner-hide-at-stop 22s steps(1) infinite; }
+.hero:not([data-rain]) .hero-runner[data-stop="aid"] .drinking { animation: runner-show-at-stop 22s steps(1) infinite; }
 .aid-car { height: 100%; aspect-ratio: 44 / 20; }
 .aid-crew { height: 118%; aspect-ratio: 14 / 24; opacity: 0; color: #ffe08a; }
 .hero-aid[data-on] .aid-crew { animation: aid-crew 22s steps(1) infinite; }

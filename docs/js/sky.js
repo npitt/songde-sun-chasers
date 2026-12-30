@@ -71,7 +71,7 @@ function addMoon(sun) {
 const clouds = () => h('div', { class: 'hero-clouds', 'aria-hidden': 'true' },
   h('span', { class: 'cloud cloud-cover' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }));
 
-// 跑者：兩個跑姿交替；白天中途停下來喝水或拍照；晚上有頭燈、尾燈、反光條，偶爾多一位陪跑的隊友；下雨撐傘。
+// 跑者：兩個跑姿交替；白天中途停下來喝水或拍照；晚上有頭燈、尾燈、反光條，偶爾多一位陪跑的隊友（同樣的全套裝備）；下雨撐傘。
 const RUNNER_ART = `<svg xmlns="${SVG_NS}" viewBox="-4 -8 34 32" aria-hidden="true" focusable="false">
   <g class="running">
     <g class="umbrella"><path class="canopy" d="M4.5 0.5 Q14.5 -11.5 24.5 0.5 Z"/><path d="M14.5 -0.5 L15.6 9"/></g>
@@ -80,9 +80,11 @@ const RUNNER_ART = `<svg xmlns="${SVG_NS}" viewBox="-4 -8 34 32" aria-hidden="tr
     <g class="pose pose-a"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L16.2 10.2 L18.2 8"/><path d="M13 8.5 L9.6 9.2 L7.4 11.6"/><path d="M10.5 14 L14.4 16 L15.2 21"/><path d="M10.5 14 L7.4 17 L3.4 17.4"/></g>
     <g class="pose pose-b"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L13.6 12 L16 12.6"/><path d="M13 8.5 L11 11.4 L9.4 13"/><path d="M10.5 14 L12 17.6 L10.4 21.4"/><path d="M10.5 14 L9.4 17.6 L6.8 19"/></g>
     <g class="buddy" transform="translate(-13 0.6) scale(0.94)">
-      <circle class="body-fill" cx="14.5" cy="3.6" r="2.1"/><circle class="headlamp" cx="16.4" cy="3.3" r="0.9"/>
+      <path class="beam" d="M16.5 3.4 L30 0.5 L30 9 Z"/>
+      <circle class="body-fill" cx="14.5" cy="3.6" r="2.1"/>
       <g class="pose pose-b"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L16.2 10.2 L18.2 8"/><path d="M13 8.5 L9.6 9.2 L7.4 11.6"/><path d="M10.5 14 L14.4 16 L15.2 21"/><path d="M10.5 14 L7.4 17 L3.4 17.4"/></g>
       <g class="pose pose-a"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L13.6 12 L16 12.6"/><path d="M13 8.5 L11 11.4 L9.4 13"/><path d="M10.5 14 L12 17.6 L10.4 21.4"/><path d="M10.5 14 L9.4 17.6 L6.8 19"/></g>
+      <path class="reflect" d="M13.1 8 L12.4 9.6 M12 10.6 L11.3 12.2"/><circle class="headlamp" cx="16.4" cy="3.3" r="0.9"/><circle class="taillight" cx="9.9" cy="12.6" r="1.1"/>
     </g>
     <g class="night-gear"><path class="reflect" d="M13.1 8 L12.4 9.6 M12 10.6 L11.3 12.2"/><circle class="headlamp" cx="16.4" cy="3.3" r="0.9"/><circle class="taillight" cx="9.9" cy="12.6" r="1.1"/></g>
   </g>
@@ -90,11 +92,13 @@ const RUNNER_ART = `<svg xmlns="${SVG_NS}" viewBox="-4 -8 34 32" aria-hidden="tr
     <circle class="body-fill" cx="12.6" cy="3.9" r="2.1"/>
     <path d="M12 7.2 L12 14.2"/><path d="M12 8.6 L15.4 9.8 L15.6 6.2"/><path d="M12 8.6 L10.6 13"/><path d="M12 14.2 L10.8 21.4"/><path d="M12 14.2 L13.6 21.4"/>
     <path class="bottle" d="M15.7 5.6 L15.9 2.6"/>
+    <g class="night-gear"><path class="reflect" d="M12 8.4 L12 9.8 M12 10.8 L12 12.2"/><circle class="headlamp" cx="14.5" cy="3.6" r="0.9"/><circle class="taillight" cx="11" cy="12.6" r="1.1"/></g>
   </g>
   <g class="photo">
     <circle class="body-fill" cx="12.6" cy="3.9" r="2.1"/>
     <path d="M12 7.2 L12 14.2"/><path d="M12 8.6 L15.4 8.2 L17.6 6"/><path d="M12 8.6 L15 10 L17.6 7"/><path d="M12 14.2 L10.8 21.4"/><path d="M12 14.2 L13.6 21.4"/>
     <path class="phone" d="M17.3 4.2 H19.1 V7.6 H17.3 Z"/><circle class="flash" cx="19.8" cy="4.6" r="2.2"/>
+    <g class="night-gear"><path class="reflect" d="M12 8.4 L12 9.8 M12 10.8 L12 12.2"/><circle class="headlamp" cx="14.5" cy="3.6" r="0.9"/><circle class="taillight" cx="11" cy="12.6" r="1.1"/></g>
   </g>
 </svg>`;
 const art = (markup) => document.importNode(new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement, true);
@@ -174,7 +178,8 @@ const pickRoad = (not) => {
 };
 
 // 每跑一圈換一次情境，都在一圈剛開始、跑者還在畫面外時換，才不會跳一下：
-// ・白天中途停下來的位置（畫面 14% 到 62% 之間，右邊留位置給補給車）和做的事：喝水、拍照、補給車停靠遞水
+// ・中途停下來的位置（畫面 14% 到 62% 之間，右邊留位置給補給車）和做的事：喝水、拍照、補給車停靠遞水。
+//   白天每圈都停；晚上只有抽到補給車停靠的那一圈才停（車開著大燈在路邊等）；下雨不停
 // ・小驚喜：路邊有隊友揮手加油；晚上偶爾多一位隊友陪跑
 // 示範模式可用 ?stop=photo、?extra=fan 指定
 const STOPS = ['drink', 'photo', 'aid'];
@@ -185,7 +190,8 @@ function newLap(scene, runner) {
   const extra = params.get('extra');
   runner.style.setProperty('--stop-x', x);
   runner.dataset.stop = stop;
-  runner.toggleAttribute('data-buddy', extra ? extra === 'buddy' : chance(0.3));
+  // 補給車停靠的那一圈跑者會停下來，陪跑的人就不出現（示範模式指定 extra=buddy 時例外，方便檢查）
+  runner.toggleAttribute('data-buddy', extra ? extra === 'buddy' : stop !== 'aid' && chance(0.3));
   const aidEl = scene.querySelector('.hero-aid');
   aidEl?.style.setProperty('--stop-x', x);
   aidEl?.toggleAttribute('data-on', stop === 'aid');
