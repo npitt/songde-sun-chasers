@@ -417,7 +417,7 @@ describe('互動狀態（390px）', () => {
         assert.deepEqual(seen, { shown: 1, lamps: 'none', beam: 'none', same: true, carOut: true, behind: '1' }, road);
         await noOverflow(page, `風景 ${road}`);
       }
-      // 停下來做的事每圈不同：喝水、拍照、補給車停靠遞水；路邊有隊友揮手
+      // 停下來做的事每圈不同：喝水、拍照、補給車停靠遞水（路邊站著揮手加油的人已拿掉，fan 應為 0）
       const stopAt = async (query) => {
         await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=palm&${query}`);
         await page.locator('main .hero[data-road] .hero-runner[data-stop]').waitFor();
@@ -430,16 +430,15 @@ describe('互動狀態（390px）', () => {
             flash: anim(hero, '.hero-runner .flash'), aid: getComputedStyle(aid).display, aidMove: getComputedStyle(aid).animationName, crew: anim(hero, '.aid-crew'),
             say: aid.querySelector('.car-say').textContent.length > 0, miniSay: mini.querySelector('.hero-aid .car-say').textContent.length <= 5,
             sameStop: mini.querySelector('.hero-runner').dataset.stop === hero.querySelector('.hero-runner').dataset.stop,
-            fan: hero.querySelector('.hero-fan').hasAttribute('data-on'), buddy: getComputedStyle(hero.querySelector('.hero-runner .buddy')).display,
+            fan: hero.querySelectorAll('.hero-fan').length, buddy: getComputedStyle(hero.querySelector('.hero-runner .buddy')).display,
             oneRunnerArt: hero.querySelectorAll('.hero-runner svg').length,
           };
         });
       };
       const common = { say: true, miniSay: true, sameStop: true, buddy: 'none', oneRunnerArt: 1 };
-      assert.deepEqual(await stopAt('stop=drink&extra=none'), { ...common, stop: 'drink', drinking: 'runner-show-at-stop', photo: 'none', flash: 'none', aid: 'none', aidMove: 'none', crew: 'none', fan: false });
-      assert.deepEqual(await stopAt('stop=photo&extra=fan'), { ...common, stop: 'photo', drinking: 'none', photo: 'runner-show-at-stop', flash: 'photo-flash', aid: 'none', aidMove: 'none', crew: 'none', fan: true });
-      assert.deepEqual(await stopAt('stop=aid&extra=buddy'), { ...common, stop: 'aid', drinking: 'runner-show-at-stop', photo: 'none', flash: 'none', aid: 'flex', aidMove: 'aid-visit', crew: 'aid-crew', fan: false });
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('main .hero .hero-fan')).opacity === '0');
+      assert.deepEqual(await stopAt('stop=drink&extra=none'), { ...common, stop: 'drink', drinking: 'runner-show-at-stop', photo: 'none', flash: 'none', aid: 'none', aidMove: 'none', crew: 'none', fan: 0 });
+      assert.deepEqual(await stopAt('stop=photo&extra=none'), { ...common, stop: 'photo', drinking: 'none', photo: 'runner-show-at-stop', flash: 'photo-flash', aid: 'none', aidMove: 'none', crew: 'none', fan: 0 });
+      assert.deepEqual(await stopAt('stop=aid&extra=buddy'), { ...common, stop: 'aid', drinking: 'runner-show-at-stop', photo: 'none', flash: 'none', aid: 'flex', aidMove: 'aid-visit', crew: 'aid-crew', fan: 0 });
       await noOverflow(page, '補給車停靠');
       // 晚上平常不停，補給車停靠的那一圈才停：車開大燈，停下來喝水的姿勢一樣有頭燈、尾燈、反光條
       await page.clock.setFixedTime(new Date('2026-12-29T22:00:00+08:00'));

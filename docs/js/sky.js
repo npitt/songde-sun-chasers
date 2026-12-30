@@ -176,9 +176,6 @@ const dogReply = (text, scene) => sayFor(scene, DOG_REPLIES);
 // 補給車停靠：車先開到跑者要停的地方等，隊友下車遞水，跑者喝完車再開走
 const CREW = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 24"><circle class="body-fill" cx="8" cy="3.6" r="2.1"/><path d="M8 6.8 V14.2"/><path d="M8 8.4 L4.6 9.4 L2.2 7.6"/><path d="M8 8.4 L9.6 12.6"/><path d="M8 14.2 L6.6 22"/><path d="M8 14.2 L9.6 22"/><path class="bottle" d="M2 7.4 L1.6 4.6"/></svg>`;
 const aid = () => h('div', { class: 'hero-aid', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), h('span', { class: 'aid-crew' }, art(CREW)), h('span', { class: 'aid-car' }, art(CAR)));
-// 路邊幫忙加油的隊友：雙手揮舞，偶爾出現在某一圈
-const FAN = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 24"><circle class="body-fill" cx="7" cy="3.6" r="2.1"/><path d="M7 6.8 V14.2"/><path d="M7 14.2 L5.4 22"/><path d="M7 14.2 L8.6 22"/><g class="pose pose-a"><path d="M7 8.4 L3.4 5 L2.6 1.6"/><path d="M7 8.4 L10.6 5 L11.4 1.6"/></g><g class="pose pose-b"><path d="M7 8.4 L2.8 6.4 L0.8 3.6"/><path d="M7 8.4 L11.2 6.4 L13.2 3.6"/></g></svg>`;
-const fan = () => h('span', { class: 'hero-fan', 'aria-hidden': 'true' }, art(FAN));
 // 路邊的狗：追著跑者跑過去，邊跑邊叫（東部公路常見）
 const DOG = `<svg xmlns="${SVG_NS}" viewBox="0 0 26 16"><path d="M6 7.5 H17.5"/><path d="M17.5 7.5 L21.5 4.5 L24.5 5.5"/><path d="M20.6 5.2 L20 2"/><path d="M6 7.5 L2.5 3.5"/><g class="pose pose-a"><path d="M7.5 7.5 L4 13.5"/><path d="M16.5 7.5 L21 12.5"/></g><g class="pose pose-b"><path d="M7.5 7.5 L9 14"/><path d="M16.5 7.5 L15 14"/></g></svg>`;
 const dog = () => h('span', { class: 'hero-dog', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), art(DOG));
@@ -194,7 +191,7 @@ const posts = () => h('div', { class: 'hero-posts', 'aria-hidden': 'true' },
 const train = () => h('span', { class: 'hero-train', 'aria-hidden': 'true' });
 const BIRDS = `<svg xmlns="${SVG_NS}" viewBox="0 0 34 14"><path d="M1 6 Q4 2 7 6 Q10 2 13 6"/><path d="M15 11 Q17.5 8 20 11 Q22.5 8 25 11"/><path d="M22 4 Q24 1.5 26 4 Q28 1.5 30 4"/></svg>`;
 const birds = () => h('span', { class: 'hero-birds', 'aria-hidden': 'true' }, art(BIRDS));
-const extras = () => [train(), birds(), road(), posts(), lamps(), car(), dog(), aid(), fan()];
+const extras = () => [train(), birds(), road(), posts(), lamps(), car(), dog(), aid()];
 
 /** 讓補給車、狗或火車從畫面一邊跑到另一邊；lines 有給的話，經過跑者時會喊話。 */
 function pass(selector, lines, reply) {
@@ -223,8 +220,8 @@ const pickRoad = (not) => {
 // 每跑一圈換一次情境，都在一圈剛開始、跑者還在畫面外時換，才不會跳一下：
 // ・中途停下來的位置（畫面 14% 到 62% 之間，右邊留位置給補給車）和做的事：喝水、拍照、補給車停靠遞水。
 //   白天每圈都停；晚上只有抽到補給車停靠的那一圈才停（車開著大燈在路邊等）；下雨不停
-// ・小驚喜：路邊有隊友揮手加油；晚上偶爾多一位隊友陪跑
-// 示範模式可用 ?stop=photo、?extra=fan 指定
+// ・小驚喜：晚上偶爾多一位隊友陪跑
+// 示範模式可用 ?stop=photo、?extra=buddy 指定
 const STOPS = ['drink', 'photo', 'aid'];
 const chance = (p) => Math.random() < p;
 const lapState = new WeakMap(); // 每個橫幅這一圈的狀態：日出時要不要演「追到太陽」、演過了沒
@@ -241,9 +238,6 @@ function newLap(scene, runner) {
   aidEl?.toggleAttribute('data-on', stop === 'aid');
   if (aidEl) aidEl.querySelector('.car-say').textContent = sayFor(scene, AID_CHEERS);
   lapState.set(scene, { chase: extra ? extra === 'chase' : chance(0.6), caught: false });
-  const fanEl = scene.querySelector('.hero-fan');
-  fanEl?.style.setProperty('--fan-x', `${(12 + Math.random() * 74).toFixed(1)}%`);
-  fanEl?.toggleAttribute('data-on', extra ? extra === 'fan' : chance(0.35));
 }
 function laps(scene) {
   const runner = scene.querySelector('.hero-runner');

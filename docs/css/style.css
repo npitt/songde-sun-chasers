@@ -279,18 +279,12 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .aid-car { height: 100%; aspect-ratio: 44 / 20; }
 .aid-crew { height: 118%; aspect-ratio: 14 / 24; opacity: 0; color: #ffe08a; }
 .hero-aid[data-on] .aid-crew { animation: aid-crew 22s steps(1) infinite; }
-.hero-aid svg, .hero-fan svg { width: 100%; height: 100%; overflow: visible; }
-.aid-crew path, .hero-fan path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.aid-crew .body-fill, .hero-fan .body-fill { fill: currentColor; }
+.hero-aid svg { width: 100%; height: 100%; overflow: visible; }
+.aid-crew path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.aid-crew .body-fill { fill: currentColor; }
 .aid-crew path.bottle { stroke: #9fe1ff; stroke-width: 1.8; }
 @keyframes aid-visit { 0% { left: -9rem; } 30% { left: calc(var(--stop-x, 40%) + var(--runner-w, 3.1rem) * 0.72); } 62% { left: calc(var(--stop-x, 40%) + var(--runner-w, 3.1rem) * 0.72); } 92%, 100% { left: 105%; } }
 @keyframes aid-crew { 0% { opacity: 0; } 33% { opacity: 1; } 59% { opacity: 0; } }
-/* 路邊揮手加油的隊友 */
-.hero-fan { position: absolute; left: var(--fan-x, 70%); bottom: var(--road-bottom, 0.6rem); height: calc(var(--road-h, 2.6rem) * 0.72); aspect-ratio: 14 / 24; color: #ffe08a; opacity: 0; transition: opacity 0.8s; pointer-events: none; }
-.hero-fan[data-on] { opacity: 1; }
-.hero:not([data-sky="day"]) .hero-fan { color: #cfd6ff; }
-.hero-fan .pose { animation: runner-stride 0.7s steps(1) infinite; }
-.hero-fan .pose-b { animation-delay: -0.35s; }
 @media (prefers-reduced-motion: reduce) { .road-set { transition: none; } }
 @keyframes runner-cross { from { left: -3.5rem; } to { left: 100%; } }
 /* 白天停下來喝水的位置每一圈都不同：--stop-x 由 home.js 在每圈開始時隨機設定 */
