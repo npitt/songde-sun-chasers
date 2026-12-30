@@ -25,6 +25,15 @@ const events = () => backend.table('TrackEvents');
 const card = (page) => page.locator('.track');
 const queue = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('relayQueue:')).map((k) => JSON.parse(localStorage.getItem(k)).email));
 const wake = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
+/** 從現在起，這個分頁向後端發出的每一筆請求（action 名稱）。後端的紀錄分不出是哪個分頁發的，所以在分頁這一端記。 */
+function sentBy(page) {
+  const list = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'POST' || !request.url().startsWith(shim.execUrl)) return;
+    try { list.push(JSON.parse(request.postData()).action); } catch { list.push('（無法解析）'); }
+  });
+  return list;
+}
 
 before(async () => { site = await startStatic(); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); await site?.close(); });
@@ -75,10 +84,12 @@ test('別的分頁換成 B 登入：A 的分頁不送出 A 的佇列，也不以
   await second.getByText('這台裝置有 1 筆交棒紀錄尚未送出', { exact: false }).waitFor();
   await signIn(second, B);
   shim.hook = null;
-  const from = shim.requests.length;
+  // 只看 A 的分頁（棒次表，本來就不會讀相簿）：B 的分頁是相簿，登入後自己會讀相簿（listMedia），
+  // 電腦慢的時候那一筆會落在這段時間裡，不能算在 A 的分頁頭上
+  const fromFirst = sentBy(first);
   for (let i = 0; i < 3; i += 1) { await wake(first); await sleep(300); }
   await card(first).getByText(/已改用另一個帳號登入.*尚未同步 1 筆/).waitFor();
-  assert.deepEqual(shim.requests.slice(from).map((r) => r.request.action), [], 'A 的分頁沒有用 B 的憑證發出任何請求');
+  assert.deepEqual(fromFirst, [], 'A 的分頁沒有用 B 的憑證發出任何請求');
   assert.deepEqual(await queue(first), [A]);
   assert.equal(events().length, 0);
 

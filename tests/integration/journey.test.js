@@ -60,7 +60,8 @@ const calls = (action, from = 0) => shim.requests.slice(from).filter((r) => r.re
 const tiles = (page) => page.locator('.grid > li');
 
 async function upload(page, file, { caption, leg } = {}) {
-  await page.locator('#files').setInputFiles(file);
+  // 把檔案內容交給瀏覽器要花時間（20 MB 的那一個在電腦忙的時候超過 8 秒），這一步不是要測的行為，給足時間
+  await page.locator('#files').setInputFiles(file, { timeout: 120000 });
   const item = page.locator('.upload-item').last();
   if (caption !== undefined) await item.locator('input[type=text]').fill(caption);
   if (leg !== undefined) await item.locator('select').selectOption(String(leg));

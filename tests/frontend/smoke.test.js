@@ -651,12 +651,21 @@ describe('互動狀態（390px）', () => {
     try {
       await page.locator('#chat-open').click();
       const chat = page.locator('#chat');
+      // 等回答時有跳動的點點，回答出來後消失。點點只出現一下子，所以在頁面裡當場記下來，
+      // 不要等測試這一端回頭去問（電腦慢的時候回答已經出來、點點已經不在了）
+      await page.evaluate(() => {
+        const look = () => {
+          const dots = document.querySelectorAll('#chat .chat-wait .chat-dots i');
+          if (!dots.length || window.__dots) return;
+          window.__dots = { count: dots.length, animation: getComputedStyle(dots[0]).animationName };
+        };
+        new MutationObserver(look).observe(document.querySelector('#chat'), { childList: true, subtree: true });
+        look();
+      });
       await chat.getByRole('button', { name: '哪一棒最長？' }).click();
-      // 等回答時有跳動的點點，回答出來後消失
-      const dots = chat.locator('.chat-wait .chat-dots i');
-      await dots.first().waitFor();
-      assert.equal(await dots.count(), 3);
-      assert.match(await dots.first().evaluate((el) => getComputedStyle(el).animationName), /^chat-dot/);
+      const dots = await (await page.waitForFunction(() => window.__dots)).jsonValue();
+      assert.equal(dots.count, 3);
+      assert.match(dots.animation, /^chat-dot/);
       await chat.locator('.chat-assistant', { hasText: '示範回答' }).waitFor();
       assert.equal(await chat.locator('.chat-user').textContent(), '哪一棒最長？');
       assert.equal(await chat.locator('.chat-wait').count(), 0);
