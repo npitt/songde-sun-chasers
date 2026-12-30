@@ -7,14 +7,14 @@
 // 緊急停用：把整個檔案換成下面這段再發布，使用者下次開頁就會清掉快取並改回從網路載入。
 //   self.addEventListener('install', () => self.skipWaiting());
 //   self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.map((n) => caches.delete(n)))).then(() => self.registration.unregister())));
-const VERSION = '91541dff8c6e';
+const VERSION = '8394eaefa89b';
 const FILES = [
   'index.html', 'info.html', 'route.html', 'prep.html', 'relay.html', 'gallery.html', 'admin.html', 'privacy.html',
   'css/style.css',
   'js/admin.js', 'js/api.js', 'js/auth.js', 'js/car-view.js', 'js/chat.js', 'js/config.js', 'js/gallery.js', 'js/home.js', 'js/legs.js',
   'js/media.js', 'js/mock.js', 'js/moon.js', 'js/page.js', 'js/phase.js', 'js/places.js', 'js/prep.js', 'js/race-store.js', 'js/relay-answer.js', 'js/relay-calc.js', 'js/relay-edit.js',
   'js/relay-plan.js', 'js/relay-queue.js', 'js/relay-seed.js', 'js/relay-sheet.js', 'js/relay.js', 'js/route-data.js',
-  'js/session.js', 'js/sw-register.js', 'js/track-core.js', 'js/track.js', 'js/ui.js', 'js/upload.js',
+  'js/session.js', 'js/sky.js', 'js/sw-register.js', 'js/track-core.js', 'js/track.js', 'js/ui.js', 'js/upload.js',
   'js/weather.js',
 ];
 

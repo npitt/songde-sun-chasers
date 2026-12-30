@@ -350,6 +350,41 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
+  test('首頁以外的每一頁：頁首小橫幅一打開就在，天色、雨、跑者都有，不會撐出橫向捲動', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
+      for (const name of ['relay', 'prep', 'route', 'info', 'gallery', 'admin', 'privacy']) {
+        await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=admin&rain=1`);
+        await page.locator('.mini-hero.shown[data-rain]').waitFor();
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-hero')).opacity === '1');
+        const seen = await page.evaluate(() => {
+          const small = document.querySelector('.mini-hero');
+          const gear = (sel) => getComputedStyle(small.querySelector(sel)).display;
+          const box = small.getBoundingClientRect(); const head = document.querySelector('.site-header').getBoundingClientRect();
+          return {
+            count: document.querySelectorAll('.mini-hero').length, sky: small.dataset.sky, rain: small.dataset.rain,
+            moon: Boolean(small.querySelector('.moon-lit').getAttribute('d')), moonShown: small.querySelector('.moon').checkVisibility(),
+            night: gear('.hero-runner .night-gear'), umbrella: gear('.hero-runner .umbrella'),
+            running: getComputedStyle(small.querySelector('.hero-runner')).animationName,
+            stop: /^\d+(\.\d)?%$/.test(small.querySelector('.hero-runner').style.getPropertyValue('--stop-x')),
+            hidden: small.getAttribute('aria-hidden'), buttons: small.querySelectorAll('button, a, [id]').length,
+            inHeader: box.top >= head.top && box.bottom <= head.bottom, wide: box.width > 60, low: box.height <= 40,
+          };
+        });
+        assert.deepEqual(seen, {
+          count: 1, sky: 'night', rain: '1', moon: true, moonShown: true, night: 'inline', umbrella: 'inline',
+          running: 'runner-cross', stop: true, hidden: 'true', buttons: 0, inHeader: true, wide: true, low: true,
+        }, name);
+        await noOverflow(page, `${name} 頁首小橫幅`);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
   test('路線與地點：找附近、新增／修改／刪除地點、導航連結、XSS 字串只顯示為文字', async () => {
     const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
     try {

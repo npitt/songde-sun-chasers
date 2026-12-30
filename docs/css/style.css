@@ -553,7 +553,7 @@ body:has(.save-bar) .chat-open { display: none; }
 @media (max-width: 699px) { #sw-update { bottom: calc(8.6rem + env(safe-area-inset-bottom)); } }
 @media print { .chat-open { display: none; } }
 
-/* 頁首的小橫幅：捲過首頁大橫幅後出現，沿用 .hero 的天色、日月、雲、星星、雨與跑者，只是縮小 */
+/* 頁首的小橫幅：每一頁都有（首頁要捲過大橫幅後才出現），沿用 .hero 的天色、日月、雲、星星、雨與跑者，只是縮小 */
 .site-header.with-mini { position: sticky; top: 0; z-index: 20; }
 .mini-hero { flex: 1; min-width: 0; height: 2.25rem; padding: 0; border-radius: 999px; text-align: left; opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0.4s; }
 .mini-hero.shown { opacity: 1; visibility: visible; }

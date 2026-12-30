@@ -97,6 +97,8 @@ export function initPage() {
   if (isMock) document.querySelector('.site-header').after(mockBanner());
   else registerSw();
   window.addEventListener('auth:expired', showRelogin);
+  // 首頁以外的每一頁，頁首中間都有小橫幅；首頁有大橫幅，由 home.js 決定何時換成小的
+  if (!document.querySelector('main .hero')) import('./sky.js').then(({ mountMini }) => mountMini()?.classList.add('shown')).catch(() => {});
 }
 
 export async function fetchMe({ timeout = 0 } = {}) {

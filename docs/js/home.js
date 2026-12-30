@@ -1,14 +1,11 @@
 import { initPage, fetchMeOrCached, expiredNotice, loginControls, statusPanel, hasRole } from './auth.js';
 import { errorText } from './api.js';
-import { isMock } from './session.js';
 import { h } from './ui.js';
 import { createRaceStore } from './race-store.js';
 import { createTrack, nextTurn, relayName } from './track.js';
 import { num, dateClock, span, finishCutoff } from './relay-calc.js';
-import { weatherFor } from './weather.js';
-import { ROUTE } from './route-data.js';
-import { moonPhase, moonPath, lunarDay } from './moon.js';
 import { racePhase } from './phase.js';
+import { mountHero, mountMini } from './sky.js';
 
 initPage();
 
@@ -64,116 +61,23 @@ function useRaceTime({ startTime, config }) {
 tick();
 setInterval(tick, 1000);
 
-// 首頁天空：依台灣時間移動太陽（06–18 時）或月亮（18–06 時）。
-// 天色分六段：破曉（偏紅）、日出（偏黃）、白天、日落（橘紅）、黃昏（紫紅）、夜晚。
+// 首頁天空：大橫幅和頁首的小橫幅演同一幕（見 sky.js）。捲過大橫幅後，小橫幅才在頁首出現。
 const hero = document.querySelector('.hero');
 const sun = document.getElementById('sun');
-function skyAt(date) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    .formatToParts(date);
-  const get = (type) => Number(parts.find((p) => p.type === type).value);
-  const hour = get('hour') + get('minute') / 60;
-  const isDay = hour >= 6 && hour < 18;
-  const progress = ((hour - (isDay ? 6 : 18) + 24) % 24) / 12; // 0 = 東方升起，1 = 西方落下
-  const height = Math.sin(Math.PI * progress); // 0 = 地平線，1 = 最高點
-  const SKY = [[4.5, 'night'], [6, 'dawn'], [7.5, 'sunrise'], [16.5, 'day'], [18, 'sunset'], [19.5, 'dusk']];
-  const sky = (SKY.find(([until]) => hour < until) || [0, 'night'])[1];
-  return {
-    body: isDay ? 'sun' : 'moon',
-    sky,
-    x: 10 + 80 * progress,
-    y: 0.4 + 3.8 * height,
-    size: (isDay ? 7 : 4.2) - (isDay ? 2.6 : 1) * height,
-  };
-}
-// 月亮：淡黃色，依今天的月相畫出圓缺；示範模式可用 ?moon=0.25 指定月相
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const forcedMoon = isMock ? Number.parseFloat(new URLSearchParams(location.search).get('moon')) : NaN;
-// 大橫幅和頁首的小橫幅共用同一組狀態（天色、月相、雲量、下雨）
-const scenes = [];
-function setScene(key, value) {
-  for (const scene of scenes) scene.dataset[key] = value;
-}
-
-function paintSky() {
-  const now = new Date();
-  const s = skyAt(now);
-  setScene('sky', s.sky);
-  setScene('body', s.body);
-  const phase = forcedMoon >= 0 && forcedMoon < 1 ? forcedMoon : moonPhase(now);
-  setScene('lunarDay', String(lunarDay(phase)));
-  for (const scene of scenes) {
-    scene.querySelector('.moon-lit').setAttribute('d', moonPath(phase));
-    // 位置設在橫幅上，太陽與遮住它的那朵雲共用
-    scene.style.setProperty('--sun-x', `${s.x.toFixed(1)}%`);
-    scene.style.setProperty('--sun-y', `${s.y.toFixed(2)}rem`);
-    scene.style.setProperty('--sun-size', `${s.size.toFixed(2)}rem`);
-  }
-}
-
-/** 捲過大橫幅後，頁首中間的空白處接著演同一幕：天色、日月、雲、星星、雨和跑者都一樣，只是縮小。 */
-function buildMini() {
-  const top = document.querySelector('.header-top');
-  const brand = top?.querySelector('.brand');
-  const runnerArt = document.querySelector('#runner svg');
-  if (!brand || !runnerArt) return null;
-  const mini = h('div', { class: 'hero mini-hero', 'aria-hidden': 'true' },
-    sun.cloneNode(true), hero.querySelector('.hero-clouds').cloneNode(true),
-    h('span', { class: 'hero-runner' }, runnerArt.cloneNode(true)));
-  for (const node of mini.querySelectorAll('[id]')) node.removeAttribute('id');
-  brand.after(mini);
-  // 瀏覽器還留著舊的樣式檔時，小橫幅會變成一大塊；高度不對就不顯示，等下次載到新樣式
-  if (mini.getBoundingClientRect().height > 60) {
-    mini.remove();
-    return null;
-  }
-  top.closest('.site-header').classList.add('with-mini');
-  // 大橫幅幾乎捲出畫面（只剩頁首高度以內）時才顯示
-  const sync = () => mini.classList.toggle('shown', hero.getBoundingClientRect().bottom < 72);
-  window.addEventListener('scroll', sync, { passive: true });
-  window.addEventListener('resize', sync);
-  sync();
-  return mini;
-}
-
 if (hero && sun) {
-  const moon = document.createElementNS(SVG_NS, 'svg');
-  moon.setAttribute('viewBox', '0 0 100 100');
-  moon.setAttribute('class', 'moon');
-  const moonDark = document.createElementNS(SVG_NS, 'circle');
-  for (const [key, value] of [['cx', 50], ['cy', 50], ['r', 50], ['class', 'moon-dark']]) moonDark.setAttribute(key, value);
-  const moonLit = document.createElementNS(SVG_NS, 'path');
-  moonLit.setAttribute('class', 'moon-lit');
-  moon.append(moonDark, moonLit);
-  sun.append(moon);
-  sun.after(h('div', { class: 'hero-clouds', 'aria-hidden': 'true' },
-    h('span', { class: 'cloud cloud-cover' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' })));
-  scenes.push(hero);
-  const mini = buildMini();
-  if (mini) scenes.push(mini);
-  paintSky();
-  setInterval(paintSky, 60000);
-
-  // 賽道起點（台東）的天氣：正在下雨時飄雨、跑者撐傘；
-  // 雲量少時晚上有星星，雲多時飄雲並遮住一部分的太陽或月亮
-  weatherFor([{ point: ROUTE.line[0], time: Date.now() }]).then((result) => {
-    const now = result?.[0];
-    if (now?.rainingNow) setScene('rain', '1');
-    if (typeof now?.cloudCover === 'number') setScene('cloud', now.cloudCover < 30 ? 'clear' : now.cloudCover < 70 ? 'partly' : 'cloudy');
-  });
+  mountHero(hero, sun);
+  const mini = mountMini();
+  if (mini) {
+    // 大橫幅幾乎捲出畫面（只剩頁首高度以內）時才顯示
+    const sync = () => mini.classList.toggle('shown', hero.getBoundingClientRect().bottom < 72);
+    window.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    sync();
+  }
 }
 
 // 點跑者幫他加油：跳一下並冒出一句話
 const runner = document.getElementById('runner');
-// 白天喝水的停點：每跑一圈換一個位置（畫面 14% 到 76% 之間），不要每次都停在同一處。
-// 在一圈剛開始、跑者還在畫面外時換，才不會跳一下；跑姿與喝水兩組動畫也會冒泡上來，只認跑者自己的那一個。
-function randomStop(el) {
-  const pick = () => el.style.setProperty('--stop-x', `${(14 + Math.random() * 62).toFixed(1)}%`);
-  pick();
-  el.addEventListener('animationiteration', (event) => { if (event.target === el) pick(); });
-}
-document.querySelectorAll('.hero-runner').forEach(randomStop);
-
 const cheer = document.getElementById('cheer');
 const CHEERS = ['加油！', '衝啊！', '追日成功！', '你最棒！', '記得補水！', '快到了！', '穩穩跑！'];
 let cheerTimer = 0;
