@@ -1,4 +1,4 @@
-// 天空場景：依台灣時間移動太陽（06–18 時）或月亮（18–06 時），加上月相、雲、星星、雨和跑者。
+// 天空場景：依台灣時間移動太陽（06–18 時）或月亮（18–06 時），加上月相、雲、星星、雨、路邊風景、路燈、補給車和跑者。
 // 首頁的大橫幅和每一頁頁首的小橫幅共用這一份。
 // 天色分六段：破曉（偏紅）、日出（偏黃）、白天、日落（橘紅）、黃昏（紫紅）、夜晚。
 import { isMock } from './session.js';
@@ -87,7 +87,48 @@ const RUNNER_ART = `<svg xmlns="${SVG_NS}" viewBox="-4 -8 34 32" aria-hidden="tr
     <path class="bottle" d="M15.7 5.6 L15.9 2.6"/>
   </g>
 </svg>`;
-const runnerArt = () => document.importNode(new DOMParser().parseFromString(RUNNER_ART, 'image/svg+xml').documentElement, true);
+const art = (markup) => document.importNode(new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement, true);
+const runnerArt = () => art(RUNNER_ART);
+
+// 路邊的東部公路風景，三組輪流出現：棕櫚樹、護欄與彎道標誌、海堤的消波塊。只是點綴，不代表目前跑到哪一棒。
+const ROADS = ['palm', 'rail', 'sea'];
+const PALM = `<svg xmlns="${SVG_NS}" viewBox="0 0 20 30"><path d="M10 30 Q9 19 11 10"/><path d="M11 10 Q5 6 1 11"/><path d="M11 10 Q6 3 2 3"/><path d="M11 10 Q10 4 8 1"/><path d="M11 10 Q14 3 18 2"/><path d="M11 10 Q17 6 20 11"/></svg>`;
+const SIGN = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 30"><path d="M7 30 V14"/><path class="solid" d="M7 1 L13 7.5 L7 14 L1 7.5 Z"/></svg>`;
+const BLOCKS = `<svg xmlns="${SVG_NS}" viewBox="0 0 44 14"><path class="solid" d="M1 14 L4 7 Q4.6 5 6.6 5 H8.4 Q10.4 5 11 7 L14 14 Z M12 14 L15.5 4 Q16.1 2 18.1 2 H19.9 Q21.9 2 22.5 4 L26 14 Z M24 14 L27 8 Q27.6 6 29.6 6 H31.4 Q33.4 6 34 8 L37 14 Z M33 14 L35.5 9.5 Q36 8 37.8 8 H39.2 Q41 8 41.5 9.5 L43.5 14 Z"/></svg>`;
+const road = () => h('div', { class: 'hero-road', 'aria-hidden': 'true' },
+  h('div', { class: 'road-set road-palm' }, art(PALM), art(PALM), art(PALM)),
+  h('div', { class: 'road-set road-rail' }, h('span', { class: 'rail' }), art(SIGN)),
+  h('div', { class: 'road-set road-sea' }, art(BLOCKS), art(BLOCKS)));
+
+// 路燈：黃昏到破曉之間亮著
+const LAMP = `<svg xmlns="${SVG_NS}" viewBox="0 0 12 30"><path d="M3 30 V7 Q3 2.5 8.5 2.5"/><circle class="bulb" cx="9" cy="3" r="1.6"/></svg>`;
+const lamps = () => h('div', { class: 'hero-lamps', 'aria-hidden': 'true' },
+  h('span', { class: 'lamp' }, art(LAMP)), h('span', { class: 'lamp' }, art(LAMP)));
+
+// 補給車：偶爾從後面開過去；晚上開大燈
+const CAR = `<svg xmlns="${SVG_NS}" viewBox="0 0 44 20">
+  <path class="car-beam" d="M42.5 12.5 L62 8 L62 18 Z"/>
+  <path class="car-body" d="M2 16 V9 Q2 5 6 5 H28 Q32 5 35 9 L41 11 Q43 11.5 43 14 V16 Z"/>
+  <path class="car-win" d="M7 7 H13 V10.5 H7 Z M15 7 H21 V10.5 H15 Z M23 7 H28 Q30.5 7 32.5 10.5 H23 Z"/>
+  <circle class="car-wheel" cx="11" cy="16" r="3.2"/><circle class="car-wheel" cx="34" cy="16" r="3.2"/>
+  <circle class="car-tail" cx="2.6" cy="11.5" r="1.1"/><circle class="car-head" cx="42.2" cy="12.6" r="1"/>
+</svg>`;
+const car = () => h('span', { class: 'hero-car', 'aria-hidden': 'true' }, art(CAR));
+function passCar() {
+  for (const scene of scenes) {
+    const el = scene.querySelector('.hero-car');
+    if (!el) continue;
+    el.classList.remove('passing');
+    void el.offsetWidth; // 重新觸發動畫
+    el.classList.add('passing');
+  }
+}
+// 示範模式可用 ?road=palm 指定風景、?car=1 讓補給車馬上出現
+const params = isMock ? new URLSearchParams(location.search) : new URLSearchParams();
+const pickRoad = (not) => {
+  const rest = ROADS.filter((name) => name !== not);
+  return rest[Math.floor(Math.random() * rest.length)];
+};
 
 // 白天喝水的停點：每跑一圈換一個位置（畫面 14% 到 76% 之間），不要每次都停在同一處。
 // 在一圈剛開始、跑者還在畫面外時換，才不會跳一下；跑姿與喝水兩組動畫也會冒泡上來，只認跑者自己的那一個。
@@ -102,10 +143,16 @@ function addScene(scene) {
   scenes.push(scene);
   for (const [key, value] of Object.entries(state)) scene.dataset[key] = value;
   scene.querySelectorAll('.hero-runner').forEach(randomStop);
+  scene.querySelector('.hero-car')?.addEventListener('animationend', (event) => event.currentTarget.classList.remove('passing'));
   paintSky();
   if (started) return;
   started = true;
   setInterval(paintSky, 60000);
+  // 路邊風景每兩圈（44 秒）換一組；補給車第一次在 8 到 16 秒後經過，之後每 45 到 90 秒一次
+  setScene('road', ROADS.includes(params.get('road')) ? params.get('road') : pickRoad(''));
+  if (!params.has('road')) setInterval(() => setScene('road', pickRoad(state.road)), 44000);
+  const nextCar = (delay) => setTimeout(() => { passCar(); nextCar(45000 + Math.random() * 45000); }, delay);
+  nextCar(params.has('car') ? 0 : 8000 + Math.random() * 8000);
   // 賽道起點（台東）的天氣：正在下雨時飄雨、跑者撐傘；
   // 雲量少時晚上有星星，雲多時飄雲並遮住一部分的太陽或月亮
   weatherFor([{ point: ROUTE.line[0], time: Date.now() }]).then((result) => {
@@ -119,6 +166,7 @@ function addScene(scene) {
 export function mountHero(hero, sun) {
   addMoon(sun);
   sun.after(clouds());
+  hero.append(road(), lamps(), car());
   addScene(hero);
 }
 
@@ -132,7 +180,7 @@ export function mountMini() {
   if (!brand || top.querySelector('.mini-hero')) return null;
   const mini = h('div', { class: 'hero mini-hero', 'aria-hidden': 'true' },
     addMoon(h('div', { class: 'hero-sun', 'aria-hidden': 'true' })), clouds(),
-    h('span', { class: 'hero-runner' }, runnerArt()));
+    road(), lamps(), car(), h('span', { class: 'hero-runner' }, runnerArt()));
   brand.after(mini);
   // 瀏覽器還留著舊的樣式檔時，小橫幅會變成一大塊；高度不對就不顯示，等下次載到新樣式
   if (mini.getBoundingClientRect().height > 60) {

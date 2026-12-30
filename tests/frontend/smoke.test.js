@@ -359,8 +359,9 @@ describe('互動狀態（390px）', () => {
     try {
       await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
       for (const name of ['relay', 'prep', 'route', 'info', 'gallery', 'admin', 'privacy']) {
-        await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=admin&rain=1`);
+        await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=admin&rain=1&road=palm&car=1`);
         await page.locator('.mini-hero.shown[data-rain]').waitFor();
+        await page.locator('.mini-hero .hero-car.passing').waitFor({ state: 'attached' }); // 補給車開過去
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-hero')).opacity === '1');
         const seen = await page.evaluate(() => {
           const small = document.querySelector('.mini-hero');
@@ -374,14 +375,51 @@ describe('互動狀態（390px）', () => {
             stop: /^\d+(\.\d)?%$/.test(small.querySelector('.hero-runner').style.getPropertyValue('--stop-x')),
             hidden: small.getAttribute('aria-hidden'), buttons: small.querySelectorAll('button, a, [id]').length,
             inHeader: box.top >= head.top && box.bottom <= head.bottom, wide: box.width > 60, low: box.height <= 40,
+            // 晚上：路燈亮著，小橫幅就不放路邊風景；補給車開大燈
+            road: small.dataset.road, lamp: small.querySelector('.lamp:last-child').checkVisibility(), scenery: gear('.hero-road'),
+            beam: gear('.hero-car .car-beam'), carIn: small.querySelector('.hero-car').getBoundingClientRect().height <= box.height,
           };
         });
         assert.deepEqual(seen, {
+          road: 'palm', lamp: true, scenery: 'none', beam: 'inline', carIn: true,
           count: 1, sky: 'night', rain: '1', moon: true, moonShown: true, night: 'inline', umbrella: 'inline',
           running: 'runner-cross', stop: true, hidden: 'true', buttons: 0, inHeader: true, wide: true, low: true,
         }, name);
         await noOverflow(page, `${name} 頁首小橫幅`);
       }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+  test('橫幅的路邊風景：白天三組擇一顯示、沒有路燈；補給車開過去後回到畫面外', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.clock.install({ time: new Date('2026-12-29T12:00:00+08:00') });
+      for (const road of ['palm', 'rail', 'sea']) {
+        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=${road}`);
+        await page.locator(`main .hero[data-road="${road}"]`).waitFor();
+        await page.waitForFunction((name) => getComputedStyle(document.querySelector(`main .hero .road-${name}`)).opacity === '0.9', road);
+        const seen = await page.evaluate(() => {
+          const hero = document.querySelector('main .hero');
+          return {
+            shown: [...hero.querySelectorAll('.road-set')].filter((el) => getComputedStyle(el).opacity !== '0').length,
+            lamps: getComputedStyle(hero.querySelector('.hero-lamps')).display, beam: getComputedStyle(hero.querySelector('.car-beam')).display,
+            same: hero.dataset.road === document.querySelector('.mini-hero').dataset.road,
+            carOut: hero.querySelector('.hero-car').getBoundingClientRect().right <= hero.getBoundingClientRect().left,
+            behind: getComputedStyle(hero.querySelector('.hero-runner')).zIndex,
+          };
+        });
+        assert.deepEqual(seen, { shown: 1, lamps: 'none', beam: 'none', same: true, carOut: true, behind: '1' }, road);
+        await noOverflow(page, `風景 ${road}`);
+      }
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=1`);
+      await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
+      assert.ok(['palm', 'rail', 'sea'].includes(await page.locator('main .hero').getAttribute('data-road')));
+      await page.clock.fastForward(1000);
+      await page.waitForFunction(() => !document.querySelector('main .hero .hero-car').classList.contains('passing'), null, { timeout: 15000 });
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
