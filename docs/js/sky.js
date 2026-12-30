@@ -9,20 +9,28 @@ import { moonPhase, moonPath, lunarDay } from './moon.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-export function skyAt(date) {
+/**
+ * 現在天上是太陽、月亮，還是都沒有，以及它在哪裡。
+ * 太陽 06 時升起、18 時落下。月亮升起的時間跟著月相走，每天晚約 49 分鐘：
+ * 初一和太陽一起升落（整晚看不到），上弦中午升起、半夜落下，滿月傍晚升起、清晨落下，下弦半夜才升起。
+ * 白天只畫太陽；晚上月亮還沒升起或已經落下時，天上就只有星星。
+ */
+export function skyAt(date, phase = 0.5) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(date);
   const get = (type) => Number(parts.find((p) => p.type === type).value);
   const hour = get('hour') + get('minute') / 60;
   const isDay = hour >= 6 && hour < 18;
-  const progress = ((hour - (isDay ? 6 : 18) + 24) % 24) / 12; // 0 = 東方升起，1 = 西方落下
-  const height = Math.sin(Math.PI * progress); // 0 = 地平線，1 = 最高點
+  const rise = isDay ? 6 : (6 + phase * 24) % 24;
+  const progress = ((hour - rise + 24) % 24) / 12; // 0 = 東方升起，1 = 西方落下；超過 1 表示在地平線下
+  const up = progress <= 1;
+  const height = up ? Math.sin(Math.PI * progress) : 0; // 0 = 地平線，1 = 最高點
   const SKY = [[4.5, 'night'], [6, 'dawn'], [7.5, 'sunrise'], [16.5, 'day'], [18, 'sunset'], [19.5, 'dusk']];
   const sky = (SKY.find(([until]) => hour < until) || [0, 'night'])[1];
   return {
-    body: isDay ? 'sun' : 'moon',
+    body: isDay ? 'sun' : up ? 'moon' : 'none',
     sky,
-    x: 10 + 80 * progress,
+    x: 10 + 80 * (up ? progress : 0.5),
     y: 0.4 + 3.8 * height,
     size: (isDay ? 7 : 4.2) - (isDay ? 2.6 : 1) * height,
   };
@@ -40,10 +48,10 @@ function setScene(key, value) {
 
 function paintSky() {
   const now = new Date();
-  const s = skyAt(now);
+  const phase = forcedMoon >= 0 && forcedMoon < 1 ? forcedMoon : moonPhase(now);
+  const s = skyAt(now, phase);
   setScene('sky', s.sky);
   setScene('body', s.body);
-  const phase = forcedMoon >= 0 && forcedMoon < 1 ? forcedMoon : moonPhase(now);
   setScene('lunarDay', String(lunarDay(phase)));
   for (const scene of scenes) {
     scene.querySelector('.moon-lit').setAttribute('d', moonPath(phase));

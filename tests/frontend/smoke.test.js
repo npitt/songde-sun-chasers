@@ -236,7 +236,8 @@ describe('互動狀態（390px）', () => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     try {
-      await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
+      // 農曆廿一的月亮晚上十點半過後才升起，所以看半夜
+      await page.clock.install({ time: new Date('2026-12-30T01:30:00+08:00') });
       await page.goto(`${site.origin}/docs/index.html?mock=1&role=none`);
       await page.locator('#sun .moon-lit').waitFor();
       const facts = await page.evaluate(async () => {
@@ -289,20 +290,28 @@ describe('互動狀態（390px）', () => {
       await context.close();
       return state;
     };
+    // 滿月（moon=0.5）整晚都在天上
     const stages = [['03:00', 'night', 'moon'], ['05:00', 'dawn', 'moon'], ['06:30', 'sunrise', 'sun'], ['12:00', 'day', 'sun'], ['17:00', 'sunset', 'sun'], ['18:30', 'dusk', 'moon'], ['22:00', 'night', 'moon']];
     const seen = new Set();
     for (const [clock, sky, body] of stages) {
-      const s = await open(`2027-04-10T${clock}:00+08:00`);
+      const s = await open(`2027-04-10T${clock}:00+08:00`, '&moon=0.5');
       assert.deepEqual([s.sky, s.body], [sky, body], clock);
       seen.add(s.bg);
     }
     assert.equal(seen.size, 6, '六段天色的背景各不相同');
-    const night = '2027-04-10T22:00:00+08:00';
-    const clear = await open(night, '&cloud=5');
+    // 月亮幾點在天上跟著月相走：下弦半夜才升起，上弦半夜就落下，初一整晚看不到，白天一律只有太陽
+    for (const [clock, moon, body] of [['19:00', 0.75, 'none'], ['03:00', 0.75, 'moon'], ['20:00', 0.25, 'moon'], ['03:00', 0.25, 'none'],
+      ['22:00', 0.02, 'none'], ['12:00', 0.75, 'sun']]) {
+      const s = await open(`2027-04-10T${clock}:00+08:00`, `&moon=${moon}&cloud=90`);
+      assert.equal(s.body, body, `${clock} 月相 ${moon}`);
+      if (body === 'none') assert.equal(s.cover, false, '沒有日月時不放遮住它的雲');
+    }
+    const night = '2027-04-10T22:00:00+08:00'; // 指定滿月，月亮才在天上，陰天才有東西可遮
+    const clear = await open(night, '&cloud=5&moon=0.5');
     assert.deepEqual([clear.cloud, clear.stars, clear.clouds, clear.cover], ['clear', 1, 0, false]);
-    const partly = await open(night, '&cloud=50');
+    const partly = await open(night, '&cloud=50&moon=0.5');
     assert.deepEqual([partly.cloud, partly.stars, partly.clouds, partly.cover], ['partly', 1, 2, false]);
-    const cloudy = await open(night, '&cloud=90');
+    const cloudy = await open(night, '&cloud=90&moon=0.5');
     assert.deepEqual([cloudy.cloud, cloudy.stars, cloudy.clouds, cloudy.cover], ['cloudy', 0, 5, true]);
     const noon = await open('2027-04-10T12:00:00+08:00', '&cloud=5');
     assert.equal(noon.stars, 0, '白天沒有星星');
@@ -315,7 +324,7 @@ describe('互動狀態（390px）', () => {
     page.on('pageerror', (e) => errors.push(e.message));
     try {
       await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&rain=1`);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&rain=1&moon=0.5`);
       await page.locator('.mini-hero[data-rain]').waitFor({ state: 'attached' });
       const mini = page.locator('.mini-hero');
       assert.equal(await mini.isVisible(), false);
@@ -359,7 +368,7 @@ describe('互動狀態（390px）', () => {
     try {
       await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
       for (const name of ['relay', 'prep', 'route', 'info', 'gallery', 'admin', 'privacy']) {
-        await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=admin&rain=1&road=palm&car=0&extra=buddy&stop=aid`);
+        await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=admin&rain=1&road=palm&car=0&extra=buddy&stop=aid&moon=0.5`);
         await page.locator('.mini-hero.shown[data-rain]').waitFor();
         await page.locator('.mini-hero .hero-car.passing').waitFor({ state: 'attached' }); // 補給車開過去
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-hero')).opacity === '1');

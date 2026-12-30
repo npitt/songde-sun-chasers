@@ -128,10 +128,13 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 @media (prefers-reduced-motion: reduce) { .hero::before { animation: none; } .cloud { animation-duration: 240s; } }
 /* 月亮：亮面淡黃、暗面隱約可見，圓缺由 home.js 依月相畫 */
 .moon { display: none; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 0.6rem #ffe9a866); }
-.moon-dark { fill: #27305a; }
+/* 月亮暗的那一面幾乎看不到（只留一點點輪廓），不然在黃昏的天空上會變成一塊黑影 */
+.moon-dark { fill: #c9d2ff; fill-opacity: 0.1; }
 .moon-lit { fill: #ffeeb0; }
 .hero[data-body="moon"] .hero-sun { background: none; box-shadow: none; }
 .hero[data-body="moon"] .moon { display: block; }
+/* 晚上月亮還沒升起或已經落下：天上沒有日月，也不需要那朵遮住它的雲 */
+.hero[data-body="none"] .hero-sun, .hero[data-body="none"] .cloud-cover { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .hero-sun { transition: none; } }
 /* 首頁橫幅上的跑者：由左跑到右，跑向太陽。白天中途停下來喝水；晚上有頭燈、尾燈、反光條 */
 .hero-runner { position: absolute; z-index: 1; left: 0; bottom: 0.55rem; width: 3.1rem; height: 2.75rem; padding: 0; border: 0; background: none; color: #ffc98a; cursor: pointer; animation: runner-cross 22s linear infinite; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
