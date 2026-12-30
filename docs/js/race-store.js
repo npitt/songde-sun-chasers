@@ -148,6 +148,8 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     confirmed = server.v === 2 ? 'v2' : 'old';
     trackError = null;
     noteOk('track');
+    // 棒次表上次沒讀到，但後端說版本沒變：手上的就是最新的，不必一直掛著失敗。版本不同時下面會重讀
+    if (data && (next.legsVersion === undefined || next.legsVersion === data.version)) setIssue('legs', '');
     if (cache) writeTrackCache(me.email, server, lastSync);
     emit('track');
     // 別人改了棒次表、或後端換了版本才重抓，平常只輪詢進度
