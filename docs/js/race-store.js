@@ -19,6 +19,8 @@ const LOST_ACCESS = ['REVOKED', 'PENDING', 'FORBIDDEN'];
 // 交棒以外的紀錄屬於舊場次時，提示要說明是哪一種
 const STALE_KIND = { undo: '的復原', delay: '的延誤紀錄', ready: '的準備狀態', fix: '的時間更正' };
 const SCENARIO_KEY = 'relayScenario';
+// 正式的起跑時間還沒設定時，預演用這個時間當基準；只存在預演的 store 裡，不會寫回後端
+const PRACTICE_START = '2027-04-10T08:00:00+08:00';
 const iso = (ms) => new Date(ms).toISOString();
 
 /** 補齊 30 棒與新欄位；舊後端沒有的資料由 30 棒推回，只供檢視。 */
@@ -55,8 +57,11 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
   let server = null; // 後端最後一次的 getTrack 內容
   let trackError = null;
   let lastSync = null;
-  let problem = ''; // ''、'offline'、'expired'、'error'
-  let problemText = '';
+  // 棒次表、進度、其他（登入、送出）各記各的問題：一邊成功不可把另一邊的失敗蓋掉。
+  // 每一項是 null 或 { problem: 'offline'｜'expired'｜'error', text }
+  const issues = { track: null, other: null, legs: null };
+  const setIssue = (kind, problem, text = '') => { issues[kind] = problem ? { problem, text } : null; };
+  const issue = () => issues.track || issues.other || issues.legs;
   let skew = 0; // 後端時鐘減去這台裝置的時鐘；差超過 CLOCK_SKEW_MS 才校正
   let clockGap = 0; // 估得的時鐘差（毫秒，未達校正門檻也記下來提醒）
   let mutations = 0;
@@ -75,18 +80,25 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
   let practiceClock = null;
 
   const emit = (what) => listeners.forEach((fn) => fn(what));
+  /** 預演時補上起跑基準：畫面、推算、原計畫、重設預演都用同一個時間。預演中不能編輯棒次表，所以不會存回去。 */
+  function adopt(raw) {
+    const next = normalizeLegs(raw);
+    if (practice && Number.isNaN(Date.parse(next.startTime ?? ''))) { next.startTime = PRACTICE_START; next.startAssumed = true; }
+    return next;
+  }
   const now = () => (practiceClock
     ? practiceClock.fake + (Date.now() - practiceClock.real) * practiceClock.rate
     : Date.now() + skew);
 
-  function noteError(error) {
-    problem = error.code === 'UNAUTHENTICATED' ? 'expired' : error.code === 'NETWORK' ? 'offline' : 'error';
-    problemText = LOST_ACCESS.includes(error.code) ? '這個帳號目前無法讀取資料，請重新開啟這一頁' : errorText(error);
+  function noteError(error, kind = 'other') {
+    setIssue(kind, error.code === 'UNAUTHENTICATED' ? 'expired' : error.code === 'NETWORK' ? 'offline' : 'error',
+      LOST_ACCESS.includes(error.code) ? '這個帳號目前無法讀取資料，請重新開啟這一頁' : errorText(error));
   }
-  function noteOk() {
-    problem = '';
-    problemText = '';
-    lastSync = Date.now();
+  /** 這一項讀成功了：連線與登入確定沒問題，但另一項的失敗要留著。只有進度成功才算「已同步」。 */
+  function noteOk(kind) {
+    setIssue(kind, '');
+    setIssue('other', '');
+    if (kind === 'track') lastSync = Date.now();
   }
 
   // ---- 棒次表 ----
@@ -97,16 +109,16 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
       raw = await api('getLegs', {}, { silent, timeout: data ? SEND_TIMEOUT_MS : 0 });
     } catch (error) {
       if (LOST_ACCESS.includes(error.code)) clearLegsCache();
-      noteError(error);
+      noteError(error, 'legs');
       emit('sync');
       throw error;
     }
     if (order < legsApplied) return data; // 比較晚問的已經先回來了
     legsApplied = order;
     if (cache) writeLegsCache(me.email, raw);
-    data = normalizeLegs(raw);
+    data = adopt(raw);
     fresh = true;
-    noteOk();
+    noteOk('legs');
     emit('legs');
     return data;
   }
@@ -129,7 +141,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     server = { links: before?.links, myLink: before?.myLink, ...next };
     confirmed = server.v === 2 ? 'v2' : 'old';
     trackError = null;
-    noteOk();
+    noteOk('track');
     if (cache) writeTrackCache(me.email, server, lastSync);
     emit('track');
     // 別人改了棒次表、或後端換了版本才重抓，平常只輪詢進度
@@ -154,7 +166,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     } catch (error) {
       if (LOST_ACCESS.includes(error.code)) clearLegsCache();
       if (!server) trackError = error;
-      noteError(error);
+      noteError(error, 'track');
       emit('track');
     }
   }
@@ -257,7 +269,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
 
   /** 送出前的檢查：後端確定是新版，而且目前登入的就是記錄這些事件的人。 */
   async function readyToSend() {
-    if (!getToken()) { problem = 'expired'; return false; }
+    if (!getToken()) { setIssue('other', 'expired'); return false; }
     if (tokenBelongsTo(me.email) === null) {
       try {
         await api('me', {}, { silent: true, timeout: POLL_TIMEOUT_MS }); // 成功時會記下這張憑證屬於誰
@@ -355,11 +367,11 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     if (!cache) return false;
     const legs = readLegsCache(me.email);
     if (!legs) return false;
-    data = normalizeLegs(legs);
+    data = adopt(legs);
     const saved = readTrackCache(me.email);
     if (saved && !practice) { server = saved.data; lastSync = saved.at; }
-    if (!getToken()) problem = 'expired';
-    else if (navigator.onLine === false) problem = 'offline';
+    if (!getToken()) setIssue('other', 'expired');
+    else if (navigator.onLine === false) setIssue('other', 'offline');
     return true;
   }
 
@@ -372,7 +384,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     setInterval(() => { emit('tick'); wake(); }, REFRESH_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
     window.addEventListener('online', wake);
-    window.addEventListener('offline', () => { problem = 'offline'; emit('sync'); });
+    window.addEventListener('offline', () => { setIssue('other', 'offline'); emit('sync'); });
     window.addEventListener('auth:renewed', () => { loadLegs({ silent: true }).catch(() => {}); wake(); });
     window.addEventListener('storage', () => emit('track'));
     flush();
@@ -391,7 +403,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     get sync() {
       const items = mine();
       return {
-        problem, problemText, lastSync, sending: flushing, mismatch: confirmed === 'old' && items.length > 0,
+        problem: issue()?.problem || '', problemText: issue()?.text || '', lastSync, hasTrack: practice || !!server, sending: flushing, mismatch: confirmed === 'old' && items.length > 0,
         pending: items.filter((i) => i.state !== 'blocked').length,
         blocked: items.filter((i) => i.state === 'blocked'),
         memoryOnly: inMemoryOnly(),

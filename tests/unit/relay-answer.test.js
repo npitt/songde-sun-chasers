@@ -133,6 +133,64 @@ describe('時間答案卡：dot 的固定案例', () => {
     }
     assert.equal(row(card(30, sheet), 'end').label, '抵達終點');
   });
+  test('下游棒次：預估建立在還沒同步或有衝突的交棒上時，後面每一棒都要加註（dot 複驗第 3 點）', () => {
+    const base = { ...EMPTY, handoffs: [hand(0, at('08:05')), hand(1, at('08:42'))] };
+    const pending = { id: 'h2', run: 'test-run', kind: 'handoff', count: 2, at: at('09:20'), by: '我', car: 'A', delayMin: 0, reason: '', refId: '', field: '', value: false, manual: false };
+    const w = world({ track: K.overlay(base, [pending]), now: Date.parse(at('09:20')) });
+    const fourth = card(4, w, { pendingIds: new Set(['h2']) });
+    assert.equal(show(fourth, 'start'), '04/10 09:50｜estimate');
+    assert.equal(show(fourth, 'standby'), '04/10 09:30｜estimate');
+    assert.equal(show(fourth, 'end'), '04/10 10:20｜estimate');
+    assert.match(fourth.notes.join(), /這台手機還沒同步的紀錄（第 2 棒交棒）/);
+    // 同步後就不再加註
+    assert.doesNotMatch(card(4, w).notes.join(), /還沒同步/);
+    // 已經過去的棒次全是實際紀錄，不受後面的未同步影響
+    assert.doesNotMatch(card(1, w, { pendingIds: new Set(['h2']) }).notes.join(), /還沒同步/);
+
+    const conflict = world({ track: { ...base, conflicts: [{ count: 1, reason: 'time', reports: [] }] }, now: Date.parse(at('08:45')) });
+    assert.match(card(5, conflict).notes.join(), /第 1 棒交棒的回報不一致，等隊長確認；預估可能改變/);
+    // 沒有被採用的回報（order 衝突）也算
+    const unadopted = world({ track: { ...EMPTY, handoffs: [hand(0, at('08:05'))], conflicts: [{ count: 1, reason: 'order', reports: [] }] }, now: Date.parse(at('08:45')) });
+    assert.match(card(3, unadopted).notes.join(), /第 1 棒交棒的回報不一致/);
+    // 兩種可以同時標示
+    const both = world({ track: { ...K.overlay(base, [pending]), conflicts: [{ count: 1, reason: 'time', reports: [] }] }, now: Date.parse(at('09:20')) });
+    const notes = card(6, both, { pendingIds: new Set(['h2']) }).notes.join();
+    assert.match(notes, /還沒同步的紀錄（第 2 棒交棒）/);
+    assert.match(notes, /第 1 棒交棒的回報不一致/);
+  });
+  test('待命固定用試算表算法：標示寫清楚，不讓人以為是保守情境起跑前 20 分（dot 複驗第 5 點）', () => {
+    const safe = world({ legs: legsOf({ 1: { ascentM: 100, descentM: 200 } }), startTime: at('16:40'), scenario: 'conservative' });
+    const answer = card(11, safe);
+    assert.equal(C.dateClock(row(answer, 'start').time, { seconds: true }), '04/10 22:40:12');
+    assert.equal(C.dateClock(row(answer, 'standby').time, { seconds: true }), '04/10 21:26:00');
+    assert.equal(row(answer, 'standby').sourceText, '試算表算法的預估起跑前 20 分');
+    assert.match(answer.scenarioNote, /起跑、交棒的預估用「保守情境」；最晚待命固定用試算表算法/);
+  });
+  test('我的下一棒：依畫面上的進度決定是哪一棒，不是後端看到的進度', () => {
+    const legs = legsOf();
+    const me = { nickname: '跑者2' }; // 第 3、13、23 棒
+    const pick = (w) => A.resolveLookup({ leg: 'my_next', what: 'all' }, { ...w, ...me });
+    assert.deepEqual(pick(world({ legs })), { leg: 3, what: 'all' });
+    const running = { ...EMPTY, handoffs: [0, 1, 2].map((n) => hand(n, at(`08:${10 + n * 10}`))) };
+    assert.deepEqual(pick(world({ legs, track: running })), { leg: 3, what: 'all' }, '正在跑的那一棒也算');
+    const passed = { ...EMPTY, handoffs: [0, 1, 2, 3].map((n) => hand(n, at(`08:${10 + n * 10}`))) };
+    assert.deepEqual(pick(world({ legs, track: passed })), { leg: 13, what: 'all' });
+    assert.equal(A.resolveLookup({ leg: 'my_next', what: 'all' }, { ...world({ legs }), nickname: '沒排到的人' }), null);
+    assert.equal(A.resolveLookup({ leg: 'my_next', what: 'all' }, { ...world({ legs }), nickname: '' }), null);
+    assert.deepEqual(A.resolveLookup({ leg: 7, what: 'start' }, { ...world({ legs }), ...me }), { leg: 7, what: 'start' });
+    assert.deepEqual(A.checkLookup({ leg: 'my_next', what: 'standby' }), { leg: 'my_next', what: 'standby' });
+    assert.equal(A.checkLookup({ leg: 'my_all', what: 'all' }), null);
+  });
+  test('預演時正式起跑時間還沒設定：卡片寫明用的是假設的起跑時間', () => {
+    const w = world();
+    w.data.startAssumed = true;
+    assert.match(card(1, w, { status: { practice: true } }).notes.join(), /預演資料，不是真實進度。正式的起跑時間還沒設定，預演先假設 04\/10 08:00 起跑/);
+    assert.doesNotMatch(card(1, world(), { status: { practice: true } }).notes.join(), /假設/);
+  });
+  test('還沒取得進度時要講明，不能看起來像最新', () => {
+    assert.match(card(1, world(), { status: { hasTrack: false } }).notes.join(), /還沒取得交棒進度/);
+    assert.deepEqual(card(1, world(), { status: { hasTrack: true } }).notes, []);
+  });
   test('T07 不合法的查詢不取任何一列', () => {
     for (const bad of [{ leg: 0, what: 'all' }, { leg: 31, what: 'start' }, { leg: 1.5, what: 'all' }, { leg: '3', what: 'all' }, { what: 'all' }, null, 'x']) {
       assert.equal(A.checkLookup(bad), null, JSON.stringify(bad));

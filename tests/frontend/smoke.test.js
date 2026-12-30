@@ -411,13 +411,18 @@ describe('互動狀態（390px）', () => {
       assert.match(await start.textContent(), /^(\d\d\/\d\d \d\d:\d\d|無法預估)$/);
       assert.match(await card.locator('dd[data-key="start"]').getAttribute('class'), /asked/);
       assert.doesNotMatch(await card.locator('dd[data-key="end"]').getAttribute('class'), /asked/);
-      assert.match(await card.innerText(), /和棒次表同一套計算/);
+      assert.match(await card.innerText(), /最晚待命固定用試算表算法[\s\S]*\d\d:\d\d 計算/);
       assert.doesNotMatch(await chat.locator('.chat-assistant').last().textContent(), /\d\d:\d\d/, '小幫手的文字不帶時刻');
+      // 我的下一棒：由畫面決定是哪一棒
+      await chat.locator('textarea').fill('我的下一棒幾點要到？');
+      await chat.getByRole('button', { name: '送出' }).click();
+      const mine = chat.locator('.chat-time').nth(1);
+      await mine.getByText(/你的下一棒|找不到你接下來要跑的棒次/).first().waitFor();
       // 棒號不存在：不出卡片
       await chat.locator('textarea').fill('第 31 棒幾點交棒？');
       await chat.getByRole('button', { name: '送出' }).click();
       await chat.locator('.chat-assistant', { hasText: '只有第 1 到第 30 棒' }).waitFor();
-      assert.equal(await chat.locator('.chat-time').count(), 1);
+      assert.equal(await chat.locator('.chat-time').count(), 2);
       assert.doesNotMatch(await chat.innerText(), /\[object |^\s*(false|undefined|null)\s*$/m);
 
       // 換到棒次表：對話還在，卡片用這一頁的資料重算，數字和這一頁的推算相同
@@ -448,6 +453,92 @@ describe('互動狀態（390px）', () => {
       await page.locator('#chat-open').click();
       await card.waitFor();
       assert.equal(await card.getByText('預演資料').count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('進度讀不到時，棒次表讀成功也不能顯示成已同步；小幫手的時間卡要講明（dot 複驗第 2 點）', async () => {
+    const { page, context } = await visit('relay', 'member', VIEWPORTS.mobile, { mockPatch: "actions.getTrack = () => fail('NETWORK', '連不上');" });
+    try {
+      const status = page.locator('.sync-dot').locator('xpath=..');
+      await status.waitFor();
+      assert.doesNotMatch(await status.innerText(), /已同步/);
+      assert.equal(await page.locator('.sync-dot.sync-ok').count(), 0);
+      await page.locator('#chat-open').click();
+      const chat = page.locator('#chat');
+      await chat.locator('textarea').fill('第 2 棒幾點起跑？');
+      await chat.getByRole('button', { name: '送出' }).click();
+      const card = chat.locator('.chat-time[data-leg="2"]');
+      await card.waitFor();
+      assert.match(await card.locator('.chat-note').first().innerText(), /還沒取得交棒進度|不一定是最新/);
+      // 提醒排在數字前面
+      assert.ok(await card.evaluate((el) => el.querySelector('.chat-note').compareDocumentPosition(el.querySelector('.chat-times')) & Node.DOCUMENT_POSITION_FOLLOWING));
+    } finally { await context.close(); }
+  });
+
+  test('正式起跑時間還沒設定：預演仍算得出時間並寫明是假設的，跳到 23:50 會跨午夜；正式畫面與首頁不假裝已確定', async () => {
+    const patch = "startTime = '';";
+    const { page, context, errors } = await visit('relay', 'member', VIEWPORTS.mobile, { mockPatch: patch });
+    try {
+      assert.match(await page.locator('main').innerText(), /出發時間：尚未設定/);
+      await page.goto(`${site.origin}/docs/relay.html?mock=1&role=member&practice=1`);
+      await page.locator('.practice').waitFor();
+      await page.locator('.practice').getByText('正式的起跑時間還沒設定，預演先假設 04/10 08:00 起跑。').waitFor();
+      await page.locator('.practice').getByRole('button', { name: '跳到 23:50' }).click();
+      const state = await page.evaluate(async () => {
+        const { currentRaceStore } = await import('./js/race-store.js');
+        const { dateClock } = await import('./js/relay-calc.js');
+        const store = currentRaceStore();
+        const view = store.view();
+        const row = view.main.rows[view.main.current - 1];
+        return { current: view.main.current, handoffs: view.track.handoffs.length, now: dateClock(store.now()), end: row && dateClock(row.end), assumed: store.data.startAssumed };
+      });
+      assert.ok(state.current > 1 && state.handoffs > 1, JSON.stringify(state));
+      assert.match(state.now, /^04\/10 23:5/);
+      assert.match(state.end, /^04\/1[01] \d\d:\d\d$/);
+      assert.equal(state.assumed, true);
+      await page.locator('#chat-open').click();
+      const chat = page.locator('#chat');
+      await chat.locator('textarea').fill(`第 ${state.current} 棒幾點交棒？`);
+      await chat.getByRole('button', { name: '送出' }).click();
+      const card = chat.locator(`.chat-time[data-leg="${state.current}"]`);
+      await card.getByText(/預演先假設 04\/10 08:00 起跑/).waitFor();
+      assert.match(await card.locator('dd[data-key="end"] .chat-time-value').textContent(), /^04\/1[01] \d\d:\d\d$/);
+      // 離開預演：正式畫面仍是尚未設定，卡片回到無法預估
+      await page.goto(`${site.origin}/docs/relay.html?mock=1&role=member`);
+      await page.locator('.site-header').waitFor();
+      await settle(page);
+      assert.match(await page.locator('main').innerText(), /出發時間：尚未設定/);
+      await page.locator('#chat-open').click();
+      await card.locator('dd[data-key="end"][data-source="unknown"]').waitFor();
+      // 首頁倒數用的是預設時間，要寫明暫定
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member`);
+      await page.locator('.count-label', { hasText: '暫定，隊伍起跑時間還沒設定' }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test('時間卡跟著進度更新：預演中開著聊天按交棒，卡片從預估變成實際', async () => {
+    const { page, context, errors } = await visit('relay', 'member', VIEWPORTS.mobile);
+    try {
+      await page.goto(`${site.origin}/docs/relay.html?mock=1&role=member&practice=1`);
+      await page.locator('.site-header').waitFor();
+      await settle(page);
+      await page.locator('#chat-open').click();
+      const chat = page.locator('#chat');
+      await chat.locator('textarea').fill('第 1 棒幾點起跑？');
+      await chat.getByRole('button', { name: '送出' }).click();
+      const start = chat.locator('.chat-time[data-leg="1"] dd[data-key="start"]');
+      await start.waitFor();
+      assert.notEqual(await start.getAttribute('data-source'), 'actual');
+      // 不關聊天視窗，直接讓預演往前走一棒
+      await page.evaluate(async () => {
+        const { currentRaceStore } = await import('./js/race-store.js');
+        const store = currentRaceStore();
+        store.resetPractice(Date.parse(store.data.startTime));
+      });
+      await chat.locator('.chat-time[data-leg="1"] dd[data-key="start"][data-source="actual"]').waitFor();
+      assert.equal(await chat.locator('.chat-time[data-leg="1"] dd[data-key="standby"]').count(), 0, '已起跑就不列待命');
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });

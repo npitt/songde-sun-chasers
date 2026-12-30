@@ -235,6 +235,7 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
     }
     const el = h('section', { class: 'practice', 'aria-label': '預演模式' },
       h('p', {}, h('strong', {}, '預演中，不會寫入'), '　重新整理頁面就會清空。'),
+      store.data.startAssumed ? h('p', { class: 'muted' }, `正式的起跑時間還沒設定，預演先假設 ${dateClock(start())} 起跑。`) : null,
       h('p', {}, label),
       h('div', { class: 'btn-row' },
         button('準時起跑', () => reset(start())),
