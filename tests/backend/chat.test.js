@@ -39,7 +39,7 @@ describe('AI 小幫手 chat', () => {
     const { b, sent, m } = world(() => answer([thinking, text('第 3 棒是隊員乙。')]));
     const r = b.call('chat', m, ask('第 3 棒誰跑？'));
     assert.equal(code(r), 'OK');
-    assert.deepEqual(r.data, { reply: '第 3 棒是隊員乙。', proposals: [], remaining: 29 });
+    assert.deepEqual(r.data, { reply: '第 3 棒是隊員乙。', proposals: [], lookups: [], remaining: 29 });
     assert.equal(sent.length, 1);
     const { options, body } = sent[0];
     assert.equal(options.headers['x-api-key'], KEY);
@@ -82,9 +82,10 @@ describe('AI 小幫手 chat', () => {
       '全程合計：35.7 km（只算有填距離的 5 棒）',
       '距離由長到短的前三名：第10棒（8.9 km）、第17棒（8.2 km）、第13棒（8 km）（只比較有填距離的 5 棒）',
       '距離由短到長的前三名：第20棒（3.1 km）、第3棒（7.5 km）、第13棒（8 km）（只比較有填距離的 5 棒）',
-      '隊員乙：第 3、13 棒，共 15.5 km', '隊員甲：第 10、17 棒，共 17.1 km', '還沒填配速的棒數：30',
+      '隊員乙：第 3、13 棒，共 15.5 km', '隊員甲：第 10、17 棒，共 17.1 km',
     ]) assert.ok(system.includes(want), `缺少 ${want}\n${system.slice(0, 900)}`);
     assert.match(system, /還沒排跑者的棒次：第 1、2、4、/);
+    assert.doesNotMatch(system, /還沒填配速/); // 棒次表 v2：單棒沒填時由棒位的配速帶出
     assert.equal(sent[0].body.output_config.effort, 'medium');
   });
   test('有棒次沒填距離時，個人里程不把它當 0 公里', () => {
@@ -109,8 +110,48 @@ describe('AI 小幫手 chat', () => {
     assert.equal(code(b.call('saveLegs', a, { version: legs.version, startTime: '2027-04-10T06:00:00+08:00', cars: legs.cars, legs: legs.legs })), 'OK');
     b.call('chat', m, ask('第 2 棒幾點起跑？'));
     const system = sent[0].body.system[0].text;
-    assert.match(system, /不要自己推算各棒的預計起跑[\s\S]*看「棒次表」頁/);
+    assert.match(system, /不要自己推算或說出任何一棒的起跑[\s\S]*呼叫 lookup_relay_time[\s\S]*回答裡不要寫任何時刻/);
     assert.doesNotMatch(system, /預計起跑 \d|預計交棒 \d/);
+  });
+  test('查某一棒的時間：只回「第幾棒、哪一種」，回答與提示都不帶任何時刻', () => {
+    const lookup = (input, id = 't1') => ({ type: 'tool_use', id, name: 'lookup_relay_time', input });
+    const { b, sent, a, m } = world(() => answer([text('第 10 棒 12:30 起跑喔！'), lookup({ leg: 10, what: 'start' })], 'tool_use'));
+    const legs = b.call('getLegs', a).data;
+    legs.legs.forEach((leg) => { leg.distanceKm = 5; leg.paceMinPerKm = 6; });
+    assert.equal(code(b.call('saveLegs', a, { version: legs.version, startTime: '2027-04-10T08:00:00+08:00', cars: legs.cars, legs: legs.legs })), 'OK');
+    const r = b.call('chat', m, ask('第十棒幾點起跑？')).data;
+    assert.deepEqual(r.lookups, [{ leg: 10, what: 'start' }]);
+    // 模型自己寫的時刻不採用：它看不到卡片，那只會是猜的
+    assert.doesNotMatch(r.reply, /\d\d:\d\d|12:30/);
+    assert.match(r.reply, /第 10 棒的時間在下面/);
+    assert.deepEqual(r.proposals, []);
+    const tool = sent[0].body.tools.find((t) => t.name === 'lookup_relay_time');
+    assert.equal(tool.strict, true);
+    assert.deepEqual(tool.input_schema.required, ['leg', 'what']);
+    assert.doesNotMatch(sent[0].body.system[0].text, /12:30|13:00|12:10/, '提示裡不能有算好的時間');
+  });
+  test('查時間的參數一律重新檢查：棒號超出範圍、種類不對、被截斷的回應都丟掉，同一棒不重複，最多三棒', () => {
+    const lookup = (input) => ({ type: 'tool_use', id: 't', name: 'lookup_relay_time', input });
+    const bad = [
+      [[lookup({ leg: 0, what: 'all' })], 'tool_use'],
+      [[lookup({ leg: 31, what: 'start' })], 'tool_use'],
+      [[lookup({ leg: 2.5, what: 'start' })], 'tool_use'],
+      [[lookup({ leg: '3', what: 'start' })], 'tool_use'],
+      [[lookup({ leg: 3, what: 'finish' })], 'tool_use'],
+      [[lookup('3')], 'tool_use'],
+    ];
+    for (const [content, stop] of bad) {
+      const { b, m } = world(() => answer(content, stop));
+      const r = b.call('chat', m, ask('幾點')).data;
+      assert.deepEqual(r.lookups, [], JSON.stringify(content));
+      assert.match(r.reply, /只有第 1 到第 30 棒/);
+    }
+    const cut = world(() => answer([lookup({ leg: 3, what: 'start' })], 'max_tokens'));
+    assert.deepEqual(cut.b.call('chat', cut.m, ask('幾點')).data.lookups, []);
+    const many = world(() => answer([3, 3, 13, 23, 4].map((leg) => lookup({ leg, what: 'all' })), 'tool_use'));
+    const r = many.b.call('chat', many.m, ask('我那幾棒幾點')).data;
+    assert.deepEqual(r.lookups.map((x) => x.leg), [3, 13, 23]);
+    assert.match(r.reply, /第 3、13、23 棒/);
   });
   test('親友、未核准、未登入都不能用，而且不會呼叫 Claude', () => {
     const { b, sent, g } = world();

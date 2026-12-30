@@ -4,7 +4,8 @@
 
 - 請用電腦操作第 1 到第 11 節。完成後，大家用手機開網址就能使用，不需安裝 App。
 - Google 與 GitHub 的畫面常改版。若畫面名稱略有不同，請找意思相近的選項。
-- 重要：這套程式**尚未在真實的 Google 環境執行過**。做完設定後，一定要完成第 12 節的實機驗證，再把網址發給大家。
+- 重要：棒次表 v2 的程式**尚未在真實的 Google 環境與實體手機上執行過**。做完設定後，一定要完成第 12 節的實機驗證，再把網址發給大家。
+- **網站已經上線、要升級到 v2**：不要照本文件重做，改照 [UPGRADE-V2.md](UPGRADE-V2.md)。比賽當天的用法在 [RACE-DAY.md](RACE-DAY.md)。
 
 你需要：
 
@@ -130,12 +131,18 @@
 |---|---|---|
 | `Code.gs` | `Code` | 已存在，覆蓋內容 |
 | `Auth.gs` | `Auth` | 新增 |
+| `Chat.gs` | `Chat` | 新增 |
 | `Config.gs` | `Config` | 新增 |
 | `Drive.gs` | `Drive` | 新增 |
 | `Legs.gs` | `Legs` | 新增 |
 | `Media.gs` | `Media` | 新增 |
+| `Places.gs` | `Places` | 新增 |
+| `RelayLog.gs` | `RelayLog` | 新增 |
+| `Session.gs` | `Session` | 新增 |
 | `Setup.gs` | `Setup` | 新增 |
 | `Store.gs` | `Store` | 新增 |
+| `Track.gs` | `Track` | 新增 |
+| `Upgrade.gs` | `Upgrade` | 新增 |
 | `Uploads.gs` | `Uploads` | 新增 |
 | `Users.gs` | `Users` | 新增 |
 | `Validate.gs` | `Validate` | 新增 |
@@ -149,7 +156,7 @@
 4. 貼上。
 5. 按 `Ctrl+S`（Mac 按 `Command+S`）儲存。
 
-成功時：左側共有 11 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
+成功時：左側共有 18 個程式檔加上 `appsscript.json`，沒有紅色錯誤訊息。
 
 ## 4. 設定指令碼屬性
 
@@ -166,9 +173,11 @@
 
 `ADMIN_EMAILS` 裡的帳號登入後自動是管理員，不需核准，網站上也無法把他降級或撤銷。
 
-另外兩個屬性 `SPREADSHEET_ID` 和 `MEDIA_FOLDER_ID` **不要手動新增**，下一步會自動寫入。
+另外兩個屬性 `SPREADSHEET_ID` 和 `MEDIA_FOLDER_ID` **不要手動新增**，下一步會自動寫入。`SESSION_SECRET`（登入憑證用的金鑰）也不要手動新增，第一次有人登入時會自動產生。
 
 ## 5. 執行初始化並授權
+
+`setup` 只用於全新安裝。已經有資料的線上網站要升級，照 [UPGRADE-V2.md](UPGRADE-V2.md) 用 `upgradeRelayV2`。
 
 1. 回到 `編輯器`。
 2. 點開 `Setup` 檔案。
@@ -231,7 +240,7 @@
    export const GOOGLE_CLIENT_ID = 'xxxxxxxx.apps.googleusercontent.com';
    ```
 
-4. 按 `Commit changes`，在跳出的視窗再按一次確認。
+4. 按 `Commit changes`，在跳出的視窗再按一次確認。改了 `config.js` 也要更新 `docs/sw.js` 的 `VERSION`，否則用過網站的手機會停在舊設定，做法見 [UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)。
 5. 等幾分鐘讓 GitHub Pages 重新發布。專案的 `Actions` 分頁出現綠色勾勾代表完成。
 6. 重新整理網站。
 
@@ -277,8 +286,11 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | 身分 | 能做什麼 |
 |---|---|
 | 親友 | 看相簿、看棒次表 |
-| 隊員 | 親友的全部功能，加上上傳、修改與刪除自己的檔案、編輯棒次表 |
-| 管理員 | 隊員的全部功能，加上核准與撤銷使用者、隱藏或刪除任何檔案、看用量 |
+| 隊員 | 親友的全部功能，加上上傳、修改與刪除自己的檔案、改棒次表的區段、備註、車輛說明與自己的配速 |
+| 車長（由管理員指定的隊員） | 隊員的全部功能，加上按交棒、補登、補記延誤、勾選到場、套用配速建議 |
+| 管理員 | 車長的全部功能，加上核准與撤銷使用者、隱藏或刪除任何檔案、看用量、改路段資料與跑者、指定車長、設定係數與關門時間、更正交棒時間 |
+
+車長在 `棒次表` → `設定` → `車長` 指定，每車最多兩位。
 
 之後要改身分或暱稱，在 `所有使用者` 修改後按 `儲存`。要取消某人的權限按 `撤銷`。
 
@@ -298,9 +310,9 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 
 ## 10. 之後更新後端程式
 
-只有 `apps-script` 資料夾的檔案有改時才需要做。網站（`docs`）的修改在 GitHub 上合併後會自動發布。
+只有 `apps-script` 資料夾的檔案有改時才需要做。網站（`docs`）的修改在 GitHub 上合併後會自動發布，但合併前要先更新 `docs/sw.js` 的 `VERSION` 並跑 `npm test`（[UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)）。從舊版升級到棒次表 v2 請照 [UPGRADE-V2.md](UPGRADE-V2.md)，不要只做本節。
 
-1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。
+1. 在 Apps Script 編輯器，把有改的檔案重新貼上並儲存。若這次更新換了檔尾的版本字串（例如 `relay-v2-20270106`），18 個 `.gs` 要全部一起重貼。
 2. 按 `部署` → `管理部署作業`。
 3. 選目前的部署作業，按鉛筆圖示 `編輯`。
 4. `版本` 選 `建立新版本`。
@@ -308,7 +320,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 
 這樣 `/exec` 網址不變。**不要**用 `新增部署作業`，那會產生新網址，得重做第 7 節。
 
-若更新的內容包含 `appsscript.json` 的權限，或更新說明要求，請再執行一次 `setup` 並同意授權。
+若更新的內容包含 `appsscript.json` 的權限，或更新說明要求，請照更新說明執行指定的函式並同意授權。
 
 ## 11. 可調整的設定
 
@@ -326,6 +338,20 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `chatPerUserDaily` | AI 小幫手每人每天可問幾則。表裡沒有這一列時自己加一列 | `30` |
 | `chatTotalDaily` | AI 小幫手全隊每天合計可問幾則。同上 | `300` |
 
+棒次表 v2 另外用到下列 key。**不要手動改**，請在網站上操作。全新安裝或剛升級時，有些 key 要用到才會出現。
+
+| key | 意義 | 預設值 |
+|---|---|---|
+| `relaySchema` | 升級完成標記 | `2` |
+| `relayConfig` | 係數與關門時間（在 `設定` 分頁修改） | 見下 |
+| `captains` | 兩車車長 | 空白 |
+| `trackRun` | 目前場次，清除預演紀錄時換新 | `r0` |
+| `racePlan` | 起跑時記下的原計畫 | 空白 |
+| `routeUnlockUntil` | 路段資料暫時解鎖到何時 | 空白 |
+| `trackLog`、`trackSynced` | 打卡時間紀錄與比對用副本 | 空白 |
+
+`relayConfig` 沒填的欄位使用預設值：`round2` 1.03、`round3` 1.06、`night` 1.03、`descent` 1.03、`descentMinM` 150、`cap` 1.15、`bufferMin` 1、`standbyMin` 20、`mainScenario` `sheet`、`finishLimitHours` 28、`finishCutoffAt` `2027-04-11T13:00:00+08:00`、`cutoffs` 空。
+
 - 1 MB = 1048576 位元組。
 - 上傳區的說明文字「照片 20MB、影片 200MB 以內」是寫在網站裡的，改了設定不會跟著變。
 - **不要修改任何工作表的標題列（第 1 列），不要新增、刪除或調換欄位，不要改工作表名稱。** 網站會因此出錯。
@@ -336,8 +362,12 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 |---|---|
 | `Users` | `email`, `name`, `nickname`, `picture`, `role`, `status`, `requestedAt`, `approvedAt`, `approvedBy` |
 | `Media` | `id`, `fileId`, `type`, `mimeType`, `name`, `caption`, `leg`, `uploaderEmail`, `createdAt`, `size`, `hidden`, `deleted` |
-| `Legs` | `leg`, `section`, `distanceKm`, `runner`, `car`, `paceMinPerKm`, `note` |
+| `Legs` | `leg`, `section`, `distanceKm`, `runner`, `car`, `paceMinPerKm`, `note`, `ascentM`, `descentM`, `start`, `end`, `mapUrl` |
+| `Slots` | `slot`, `runner`, `car`, `paceMinPerKm` |
+| `TrackEvents` | `id`, `run`, `kind`, `count`, `at`, `deviceAt`, `receivedAt`, `byEmail`, `byCar`, `delayMin`, `reason`, `refId`, `field`, `value` |
+| `RelayLog` | `at`, `byEmail`, `action`, `target`, `field`, `oldValue`, `newValue` |
 | `Settings` | `key`, `value` |
+| `Places` | `id`, `category`, `name`, `mapUrl`, `note`, `addedBy`, `createdAt`, `deleted` |
 | `Uploads` | `uploadId`, `email`, `size`, `mimeType`, `name`, `createdAt`, `expiresAt`, `status`, `lastActivityAt`, `progressBytes` |
 
 ## 11.1 開通 AI 小幫手
@@ -350,11 +380,11 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 4. 想換模型時新增指令碼屬性 `CHAT_MODEL`（例如 `claude-sonnet-5-6`）；沒設就用 `claude-haiku-5-5`。
 5. 想立刻停用：刪掉 `ANTHROPIC_API_KEY` 這個屬性，或在 Console 停用那把金鑰。
 
-小幫手拿得到的資料只有棒次表、車輛分配、地點清單與提問者的暱稱。它不能直接改資料：提議的地點要隊員在畫面上按「加入」才會寫入。
+小幫手拿得到的資料只有棒次表、起跑時間與目前進度、車輛分配、地點清單與提問者的暱稱。它不推算預計時間，被問到時會請隊員看「棒次表」頁。它不能直接改資料：提議的地點要隊員在畫面上按「加入」才會寫入。
 
 ## 12. 上線前實機驗證清單
 
-程式尚未在真實環境執行過。下面每一項都請實際操作。測試用的照片影片不要含私密內容，測完刪掉。
+棒次表 v2 尚未在真實環境執行過。下面每一項都請實際操作，另外要做 [UPGRADE-V2.md 的實機驗證清單](UPGRADE-V2.md#4-上線前實機驗證清單)。測試用的照片影片不要含私密內容，測完刪掉。
 
 建議先準備一個「第二個 Google 帳號」扮演隊員。
 
@@ -417,6 +447,10 @@ Google 不允許在 App 內建瀏覽器登入。按網頁上的 `用外部瀏覽
 
 **想讓所有人立刻登出（例如懷疑有人的手機遺失）**
 到 Apps Script 的 `專案設定` → `指令碼屬性`，刪除 `SESSION_SECRET` 這一筆。所有人已發出的登入憑證會立刻失效，下次使用時要重新登入；系統會自動產生新的金鑰。只針對一個人時，在 `管理` 頁撤銷他即可。
+
+**貼 Google 地圖連結被拒絕**
+棒次表和路線頁的地點清單用同一套規則，只接受 Google 地圖網址。建議一律貼 Google 地圖的分享連結；含 `..`、`/url` 或多重編碼偽裝的網址會被拒絕。在 Google 地圖按 `分享` → `複製連結` 取得。
+清單裡原本就有的不合格連結，按 `導航` 會改用名稱搜尋。新增者或管理員按 `修改`，畫面會寫 `這個地點原本的連結格式不支援，目前用名稱搜尋。貼上新連結會取代它。`；要清掉就勾選 `移除原本的連結`，再按 `儲存修改`。
 
 **上傳失敗**
 按 `重試`。多個檔案按 `全部重試`。常見原因：

@@ -221,7 +221,7 @@ describe('暱稱規則', () => {
   test('改暱稱同步 Legs runner 並遞增版本；舊版本存檔 → CONFLICT', () => {
     const { b, m, m2, set } = setup();
     const v = b.call('getLegs', m).data.version;
-    b.call('saveLegs', m, { version: v, startTime: null, legs: [{ leg: 1, runner: '隊員甲' }, { leg: 2, runner: '隊員乙' }, { leg: 3, runner: '隊員甲' }] });
+    b.call('saveLegs', b.admin(), { version: v, startTime: null, legs: [{ leg: 1, runner: '隊員甲' }, { leg: 2, runner: '隊員乙' }, { leg: 3, runner: '隊員甲' }] });
     const before = b.call('getLegs', m).data;
     assert.equal(code(set('m@example.com', 'approved', 'member', '阿甲')), 'OK');
     const after = b.call('getLegs', m).data;

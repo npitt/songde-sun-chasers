@@ -127,7 +127,8 @@ describe('getLegs / saveLegs', () => {
     assert.equal(d.legs.length, 30);
     assert.equal(d.startTime, null);
     assert.equal(typeof d.version, 'number');
-    assert.deepEqual(d.legs[0], { leg: 1, section: '', distanceKm: null, runner: '', car: '', paceMinPerKm: null, note: '' });
+    // v2 新增路段欄位；車別與配速的生效值來自新安裝的棒位預設（A 車、6:00）
+    assert.deepEqual(d.legs[0], { leg: 1, section: '', distanceKm: null, runner: '', car: 'A', paceMinPerKm: 6, note: '', ascentM: null, descentM: null, start: '', end: '', mapUrl: '' });
     assert.ok(d.runners.includes('隊員甲') && d.runners.includes('隊員乙'));
     assert.ok(!d.runners.includes('g'));
   });
@@ -138,7 +139,7 @@ describe('getLegs / saveLegs', () => {
   test('儲存往返型別一致，version 遞增', () => {
     const d = full();
     const legs = d.legs.map((l) => ({ ...l, distanceKm: 6.5, runner: '隊員甲', car: 'A', paceMinPerKm: 6.25, note: 'n', section: 's' }));
-    const r = b.call('saveLegs', m, { version: d.version, startTime: '2027-04-10T06:00:00+08:00', legs });
+    const r = b.call('saveLegs', a, { version: d.version, startTime: '2027-04-10T06:00:00+08:00', legs });
     assert.deepEqual(r.data, { version: d.version + 1 });
     const after = full();
     assert.equal(after.startTime, '2027-04-10T06:00:00+08:00');
@@ -152,11 +153,11 @@ describe('getLegs / saveLegs', () => {
   });
   test('清空 startTime 與數值回 null', () => {
     const d = full();
-    b.call('saveLegs', m, { version: d.version, startTime: null, legs: [{ leg: 1, distanceKm: null, paceMinPerKm: null, runner: '' }] });
+    b.call('saveLegs', a, { version: d.version, startTime: null, legs: [{ leg: 1, distanceKm: null, paceMinPerKm: null, runner: '' }] });
     const after = full();
     assert.equal(after.startTime, null);
     assert.equal(after.legs[0].distanceKm, null);
-    assert.equal(after.legs[0].paceMinPerKm, null);
+    assert.equal(after.legs[0].paceMinPerKm, 6); // 清掉單棒配速後回到棒位的原定配速（設計 2.1）
     assert.equal(after.legs[0].runner, '');
   });
   test('非法輸入 → BAD_REQUEST；長度上限 note 200、runner 30', () => {

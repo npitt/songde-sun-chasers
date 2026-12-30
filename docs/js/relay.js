@@ -1,294 +1,292 @@
-// 棒次表：檢視、預估時間、編輯與版本衝突處理。
-import { api, errorText } from './api.js';
+// 棒次頁：狀態卡、分頁（30 棒／A 車／B 車／總覽／設定）、編輯與預演模式。
+import { errorText } from './api.js';
 import { initPage, gate, hasRole } from './auth.js';
-import { isMock } from './session.js';
-import { h, select, toast, withBusy, formatDateTime } from './ui.js';
-import { createTrack } from './track.js';
-import { estimate, toNumber, readLegsCache, writeLegsCache } from './legs.js';
+import { h, select, toast, withBusy } from './ui.js';
+import { createRaceStore } from './race-store.js';
+import { createTrack, clean } from './track.js';
+import { renderCar } from './car-view.js';
+import { renderPlan } from './relay-plan.js';
+import { renderEditor, renderSettings } from './relay-edit.js';
+import { downloadSheet, printSheet } from './relay-sheet.js';
+import {
+  codeOf, slotOf, num, eqOf, round1, round2, formatPace, dateClock, clock, clockRange, standbyAt,
+} from './relay-calc.js';
 
 initPage();
 
-const CAR_OPTIONS = [['', '未定'], ['A', 'A 車'], ['B', 'B 車']];
-
-function formatPace(pace) {
-  if (pace === null || pace === undefined || pace === '') return '';
-  const total = Math.round(Number(pace) * 60);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-// 範圍與後端相同
-const LIMITS = { paceMin: 1, paceMax: 60, distanceMin: 0, distanceMax: 300, section: 200, note: 200, carInfo: 200 };
-/** 接受「6:30」或「6.5」；空白為 null，格式錯誤或超出範圍為 NaN。 */
-function parsePace(text) {
-  const value = text.trim().replace('：', ':');
-  if (!value) return null;
-  const match = value.match(/^(\d{1,2}):([0-5]\d)$/);
-  const pace = match ? Number(match[1]) + Number(match[2]) / 60 : Number(value);
-  return pace >= LIMITS.paceMin && pace <= LIMITS.paceMax ? Math.round(pace * 1000) / 1000 : NaN;
-}
-function parseDistance(text) {
-  const value = text.trim();
-  if (!value) return null;
-  const n = Number(value);
-  return n >= LIMITS.distanceMin && n <= LIMITS.distanceMax ? n : NaN;
-}
-// datetime-local 一律視為台灣時間
-const toLocalInput = (iso) => {
-  const t = Date.parse(iso ?? '');
-  return Number.isNaN(t) ? '' : new Date(t + 8 * 3600e3).toISOString().slice(0, 16);
-};
-const fromLocalInput = (value) => (value ? `${value}:00+08:00` : null);
-
-const timeText = (ms) => (ms === null ? '—' : formatDateTime(new Date(ms).toISOString()));
-
-function normalize(data) {
-  const byLeg = new Map((data.legs || []).map((l) => [Number(l.leg), l]));
-  const legs = Array.from({ length: 30 }, (_, i) => ({
-    section: '', distanceKm: null, runner: '', car: '', paceMinPerKm: null, note: '', ...byLeg.get(i + 1), leg: i + 1,
-  }));
-  const cars = { A: data.cars?.A || '', B: data.cars?.B || '' };
-  return { version: data.version, startTime: data.startTime, legs, runners: data.runners || [], cars };
-}
+const PRACTICE = new URLSearchParams(location.search).get('practice') === '1';
+const TABS = [['legs', '30 棒'], ['carA', 'A 車'], ['carB', 'B 車'], ['plan', '總覽'], ['settings', '設定']];
 
 gate(document.getElementById('app'), 'guest', async (me, root) => {
-  // 有上次的資料就先顯示，同時向後端要最新版；拿到最新版之前不開放編輯（版本號可能已過期）
-  const cached = isMock ? null : readLegsCache(me.email);
-  let fresh = !cached;
-  const fetchLegs = async () => {
-    const raw = await api('getLegs');
-    if (!isMock) writeLegsCache(me.email, raw);
-    fresh = true;
-    return normalize(raw);
-  };
-  let data = cached ? normalize(cached) : await fetchLegs();
+  const practice = PRACTICE && hasRole(me, 'member');
+  const store = createRaceStore(me, { practice });
+  const cached = store.restore();
+  const progress = store.loadTrack(); // 和棒次表同時查，後端每次回應都要好幾秒
+  if (!cached) await store.loadLegs();
+
+  let tab = '';
   let filter = '';
-  let dirty = false;
   let editing = false;
-  let trackLog = [];
-  // 進度卡片自己載入與更新；打卡紀錄有變時重畫棒次表的時間
-  const track = createTrack(me, {
-    getLegs: () => data.legs,
-    getStartTime: () => data.startTime,
-    onLog: (log) => { trackLog = log; if (!editing) renderView(); },
-  });
-
+  let dirty = false;
+  let settingsDirty = false;
+  const track = createTrack(me, { store, onCalibration: () => { openTab('plan'); document.getElementById('calibration')?.scrollIntoView({ block: 'start' }); } });
   window.addEventListener('beforeunload', (event) => {
-    if (dirty) { event.preventDefault(); event.returnValue = ''; }
+    if (dirty || settingsDirty) { event.preventDefault(); event.returnValue = ''; }
   });
 
-  async function reload() {
-    data = await fetchLegs();
-    dirty = false;
-    renderView();
-    track.refresh();
+  // ---- 固定骨架：table.legs 永遠在頁面上且只有一份，切換分頁只是隱藏 ----
+  const editHost = h('div');
+  const legsPanel = h('div', { id: 'panel-legs', role: 'tabpanel', 'aria-labelledby': 'tab-legs' });
+  const sidePanel = h('div', { role: 'tabpanel', id: 'panel-side' });
+  const tabBar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': '棒次表內容' });
+  const viewHost = h('div', {}, track.el, tabBar, legsPanel, sidePanel);
+  const practiceBar = practice ? practiceBanner() : null;
+  root.replaceChildren(...clean([
+    practiceBar?.el,
+    !me.nickname ? h('div', { class: 'notice notice-warn nickname-hint' },
+      hasRole(me, 'admin')
+        ? h('p', {}, '尚未設定暱稱，請到', h('a', { href: './admin.html' }, '管理頁'), '設定。')
+        : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')) : null,
+    editHost, viewHost,
+  ]));
+
+  const allowedTabs = () => TABS.filter(([id]) => id !== 'settings' || (store.data.perms.admin && store.v2 && !practice));
+  function openTab(id, focus = false) {
+    if (settingsDirty && tab === 'settings' && id !== 'settings') {
+      if (!confirm('設定還沒有儲存，要離開嗎？')) return;
+      settingsDirty = false;
+    }
+    tab = allowedTabs().some(([key]) => key === id) ? id : 'legs';
+    if (location.hash.slice(1) !== tab) history.replaceState(null, '', `${location.pathname}${location.search}#${tab}`);
+    drawTabs();
+    drawPanel();
+    if (focus) tabBar.querySelector('[aria-selected="true"]')?.focus();
+  }
+  function drawTabs() {
+    const items = allowedTabs();
+    const key = JSON.stringify([items, tab]);
+    if (tabBar.dataset.key === key) return;
+    tabBar.dataset.key = key;
+    tabBar.replaceChildren(...items.map(([id, label], i) => h('button', {
+      type: 'button', role: 'tab', id: `tab-${id}`, 'aria-selected': id === tab ? 'true' : 'false', tabindex: id === tab ? 0 : -1,
+      'aria-controls': id === 'legs' ? 'panel-legs' : 'panel-side',
+      onclick: () => openTab(id),
+      onkeydown: (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (step) { e.preventDefault(); openTab(items[(i + step + items.length) % items.length][0], true); }
+      },
+    }, label)));
+  }
+  function drawPanel(force = true) {
+    legsPanel.hidden = tab !== 'legs';
+    sidePanel.hidden = tab === 'legs';
+    if (tab === 'legs') { sidePanel.replaceChildren(); return; }
+    sidePanel.setAttribute('aria-labelledby', `tab-${tab}`);
+    // 正在輸入時不重畫，避免內容被清掉；勾選框與單選鈕重畫後把焦點還回去
+    const active = sidePanel.contains(document.activeElement) ? document.activeElement : null;
+    const typing = active?.matches('input:not([type=checkbox]):not([type=radio]), select, textarea');
+    const same = sidePanel.dataset.tab === tab;
+    if (same && (typing || (tab === 'settings' && settingsDirty))) return;
+    // 每次輪詢都會走到這裡；總覽與設定在內容沒有變時不重畫，展開的預覽才不會被收掉
+    const { handoffs, conflicts } = store.track() || {};
+    const key = JSON.stringify([tab, handoffs, conflicts, store.scenario()]);
+    if (!force && same && (tab === 'plan' || tab === 'settings') && sidePanel.dataset.key === key) return;
+    sidePanel.dataset.key = key;
+    const opened = same ? [...sidePanel.querySelectorAll('details')].map((d) => d.open) : [];
+    const focusKey = active?.dataset.focus;
+    sidePanel.dataset.tab = tab;
+    sidePanel.replaceChildren(tab === 'plan' ? renderPlan(store)
+      : tab === 'settings' ? renderSettings(store, { onDirty: (value) => { settingsDirty = value; } })
+        : renderCar(store, tab === 'carA' ? 'A' : 'B'));
+    const details = sidePanel.querySelectorAll('details');
+    if (details.length === opened.length) details.forEach((d, i) => { d.open = opened[i]; });
+    if (focusKey) sidePanel.querySelector(`[data-focus="${focusKey}"]`)?.focus();
   }
 
-  function renderView() {
-    editing = false;
-    const times = estimate(data.startTime, data.legs, trackLog);
+  // ---- 30 棒 ----
+  const picker = select({ id: 'runner-filter' }, [['', '全部棒次']], '');
+  picker.addEventListener('change', () => { filter = picker.value; drawRows(); });
+  const editSlot = h('span', { class: 'edit-slot' });
+  const carInfo = h('div');
+  const startNote = h('p', { class: 'muted' });
+  const summary = h('p', { class: 'muted', role: 'status' });
+  const body = h('tbody');
+  const HEAD = ['棒次', '代號', '區段', '距離', '坡度', '等效', '跑者', '車別', '配速', '最晚待命', '起跑', '原計畫交棒', '預估交棒', '實際交棒', '備註'];
+  legsPanel.append(
+    carInfo,
+    h('h2', { id: 'h-legs' }, '30 棒分配'),
+    h('div', { class: 'toolbar' },
+      h('label', { class: 'field' }, '篩選跑者', picker),
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => withBusy(e.currentTarget, () => store.refresh().then(() => toast('已更新棒次表。')).catch((error) => toast(errorText(error), 'error'))) }, '重新整理'),
+      editSlot),
+    startNote, summary,
+    h('div', { class: 'table-wrap' }, h('table', { class: 'legs' },
+      h('thead', {}, h('tr', {}, HEAD.map((t) => h('th', { scope: 'col' }, t)))), body)),
+    h('section', { class: 'card', 'aria-labelledby': 'h-offline' },
+      h('h2', { id: 'h-offline' }, '離線備份'),
+      h('p', {}, '出發前先下載一份。檔案可以直接打開或列印，不需要網路。'),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => downloadSheet(store) }, '下載離線棒次表'),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => printSheet(store) }, '列印')),
+      hasRole(me, 'member') && !practice ? h('p', {}, h('a', { class: 'btn btn-ghost', href: './relay.html?practice=1' }, '開啟預演模式')) : null));
+
+  function drawLegsHeader() {
+    const { data } = store;
     const names = [...new Set([...data.runners, ...data.legs.map((l) => l.runner)].filter(Boolean))];
-    const picker = select({ id: 'runner-filter' }, [
-      ['', '全部棒次'],
-      ...(me.nickname ? [[me.nickname, `我的棒次（${me.nickname}）`]] : []),
-      ...names.filter((n) => n !== me.nickname).map((n) => [n, n]),
-    ], filter);
-    const body = h('tbody');
-    const summary = h('p', { class: 'muted', role: 'status' });
-    const fill = () => {
-      const rows = data.legs.map((leg, i) => [leg, times[i]]).filter(([leg]) => !filter || leg.runner === filter);
-      const km = rows.reduce((sum, [leg]) => sum + (toNumber(leg.distanceKm) || 0), 0);
-      summary.textContent = rows.length
-        ? `共 ${rows.length} 棒，已填距離合計 ${Math.round(km * 10) / 10} km`
-        : '目前沒有排到棒次。';
-      body.replaceChildren(...rows.map(([leg, time]) => {
-        const cell = (label, value, cls) => h('td', { 'data-label': label, class: cls }, value);
-        const distance = toNumber(leg.distanceKm);
-        // 打卡紀錄的筆數就是目前的棒次；超過 30 表示已抵達終點
-        const state = trackLog.length > leg.leg ? 'done' : trackLog.length === leg.leg ? 'now' : '';
-        const classes = [me.nickname && leg.runner === me.nickname ? 'mine' : '', state].filter(Boolean).join(' ');
-        return h('tr', { class: classes || null },
-          h('th', { scope: 'row' }, `第 ${leg.leg} 棒`, state === 'now' ? h('span', { class: 'leg-badge' }, '進行中') : null),
-          cell('區段', leg.section || '—', 'wide c-section'),
-          cell('距離', distance === null ? '—' : `${distance} km`, 'c-dist'),
-          cell('跑者', leg.runner || '—', 'c-runner'),
-          cell('車別', leg.car ? `${leg.car} 車` : '—', 'c-car'),
-          cell('配速', leg.paceMinPerKm === null ? '—' : `${formatPace(leg.paceMinPerKm)} /km`, 'c-pace'),
-          cell('預估起跑', timeText(time.start), 'c-start'),
-          cell('預估交棒', timeText(time.end), 'c-end'),
-          cell('備註', leg.note || '—', leg.note ? 'wide c-note' : 'wide c-note empty'));
-      }));
-    };
-    picker.addEventListener('change', () => { filter = picker.value; fill(); });
-    fill();
-    const editButton = hasRole(me, 'member')
-      ? h('button', { type: 'button', class: 'btn', disabled: !fresh, onclick: renderEdit }, fresh ? '編輯棒次表' : '更新中…') : null;
-    root.replaceChildren(...[
-      !me.nickname ? h('div', { class: 'notice notice-warn nickname-hint' },
-        hasRole(me, 'admin')
-          ? h('p', {}, '尚未設定暱稱，請到', h('a', { href: './admin.html' }, '管理頁'), '設定。')
-          : h('p', {}, '尚未設定暱稱，請聯絡隊長設定。')) : null,
-      track.el,
-      data.cars.A || data.cars.B ? h('section', { class: 'card car-info', 'aria-labelledby': 'h-cars' },
-        h('h2', { id: 'h-cars' }, '車輛分配'),
-        h('dl', {}, ['A', 'B'].flatMap((car) => [h('dt', {}, `${car} 車`), h('dd', {}, data.cars[car] || '尚未填寫')]))) : null,
-      h('h2', { id: 'h-legs' }, '30 棒分配'),
-      h('div', { class: 'toolbar' },
-        h('label', { class: 'field' }, '篩選跑者', picker),
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: (e) => withBusy(e.currentTarget, () => reload().then(() => toast('已更新棒次表。')).catch((err) => toast(errorText(err), 'error'))) }, '重新整理'),
-        editButton),
-      h('p', { class: 'muted' }, `出發時間：${data.startTime ? formatDateTime(data.startTime) : '尚未設定'}（台灣時間）。時間依距離與配速推算，已打卡的棒次顯示實際時間。`),
-      summary,
-      h('div', { class: 'table-wrap' }, h('table', { class: 'legs' },
-        h('thead', {}, h('tr', {}, ['棒次', '區段', '距離', '跑者', '車別', '配速', '預估起跑', '預估交棒', '備註']
-          .map((t) => h('th', { scope: 'col' }, t)))),
-        body)),
-    ].filter(Boolean)); // replaceChildren 會把 null、false 印成文字，先濾掉
+    const options = [['', '全部棒次'], ...(me.nickname ? [[me.nickname, `我的棒次（${me.nickname}）`]] : []), ...names.filter((n) => n !== me.nickname).map((n) => [n, n])];
+    picker.replaceChildren(...options.map(([v, label]) => h('option', { value: v }, label)));
+    picker.value = filter;
+    if (picker.value !== filter) { filter = ''; picker.value = ''; }
+    carInfo.replaceChildren(...(data.cars.A || data.cars.B ? [h('section', { class: 'card car-info', 'aria-labelledby': 'h-cars' },
+      h('h2', { id: 'h-cars' }, '車輛分配'),
+      h('dl', {}, ['A', 'B'].flatMap((car) => [h('dt', {}, `${car} 車`), h('dd', {}, data.cars[car] || '尚未填寫')])))] : []));
+    startNote.textContent = `出發時間：${data.startTime ? dateClock(Date.parse(data.startTime)) : '尚未設定'}（台灣時間）。預估交棒前面是試算表算法，後面是保守情境；已交棒的棒次顯示實際時間。`;
+    drawEditButton();
+  }
+  function drawEditButton() {
+    // 舊後端的欄位不同，新的編輯畫面不能用
+    const show = hasRole(me, 'member') && store.data.v2 && !practice;
+    const ready = store.fresh;
+    const label = ready ? '編輯棒次表' : store.sync.problem ? '連線後才能編輯' : '更新中…';
+    if (editSlot.dataset.key === `${show}${label}`) return;
+    editSlot.dataset.key = `${show}${label}`;
+    editSlot.replaceChildren(...(show ? [h('button', { type: 'button', class: 'btn', disabled: !ready, onclick: openEditor }, label)] : []));
+  }
+  function drawRows() {
+    const { data } = store;
+    const view = store.view();
+    const { current, at } = view.main;
+    const rows = data.legs.filter((leg) => !filter || leg.runner === filter);
+    const km = rows.reduce((sum, leg) => sum + (num(leg.distanceKm) ?? 0), 0);
+    const eq = rows.reduce((sum, leg) => sum + (eqOf(leg) ?? 0), 0);
+    const text = rows.length ? `共 ${rows.length} 棒，已填距離合計 ${round1(km)} km，等效 ${round2(eq)} km` : '目前沒有排到棒次。';
+    if (summary.textContent !== text) summary.textContent = text;
+    body.replaceChildren(...rows.map((leg) => {
+      const i = leg.leg - 1;
+      const row = view.main.rows[i];
+      const low = view.sheet.rows[i];
+      const high = view.conservative.rows[i];
+      const slot = data.slots.find((x) => x.slot === slotOf(leg.leg));
+      const swapped = slot?.runner && leg.runner !== slot.runner;
+      const cell = (label, value, cls) => h('td', { 'data-label': label, class: cls }, value);
+      const state = current > leg.leg ? 'done' : current === leg.leg ? 'now' : '';
+      const climb = leg.ascentM === null && leg.descentM === null ? '—' : `↑${leg.ascentM ?? '—'} ↓${leg.descentM ?? '—'} m`;
+      const standby = standbyAt(i, { sheet: view.sheet, startTime: data.startTime, config: view.config });
+      const runner = swapped ? [h('span', { class: 'swap-from' }, `原定 ${slot.runner} → `), leg.runner || '未定'] : leg.runner || '—';
+      const actual = at[leg.leg];
+      return h('tr', { class: [me.nickname && leg.runner === me.nickname ? 'mine' : '', state].filter(Boolean).join(' ') || null },
+        h('th', { scope: 'row' }, `第 ${leg.leg} 棒`, state === 'now' ? h('span', { class: 'leg-badge' }, '進行中') : null),
+        cell('代號', codeOf(leg.leg), 'c-code'),
+        cell('區段', leg.section || '—', 'wide c-section'),
+        cell('距離', num(leg.distanceKm) === null ? '—' : `${leg.distanceKm} km`, 'c-dist'),
+        cell('坡度', climb, 'c-climb'),
+        cell('等效', eqOf(leg) === null ? '—' : `${round2(eqOf(leg))} km`, 'c-eq'),
+        cell('跑者', runner, 'c-runner'),
+        cell('車別', leg.car ? `${leg.car} 車` : '—', 'c-car'),
+        cell('配速', num(leg.paceMinPerKm) === null ? '—' : `${formatPace(leg.paceMinPerKm)} /km`, 'c-pace'),
+        cell('最晚待命', at[i] !== null ? '—' : clock(standby), 'c-standby'),
+        cell(row.startActual ? '實際起跑' : '預估起跑', [dateClock(row.start), row.night ? h('span', { class: 'night-mark', title: '夜間時段' }, '夜') : null], 'c-start'),
+        cell('原計畫交棒', dateClock(view.plan.rows[i].end), 'c-plan'),
+        cell('預估交棒', actual !== null ? '—' : [dateClock(row.end), low.end !== null && high.end !== null && clock(low.end) !== clock(high.end)
+          ? h('span', { class: 'range' }, `區間 ${clockRange(low.end, high.end)}`) : null], 'c-end'),
+        cell('實際交棒', actual === null ? '—' : dateClock(actual), 'c-actual'),
+        cell('備註', leg.note || '—', leg.note ? 'wide c-note' : 'wide c-note empty'));
+    }));
   }
 
-  function renderEdit() {
+  // ---- 編輯 ----
+  function openEditor() {
     editing = true;
-    const startInput = h('input', { type: 'datetime-local', value: toLocalInput(data.startTime) });
-    const carInputs = {
-      A: h('input', { type: 'text', maxlength: LIMITS.carInfo, value: data.cars.A, placeholder: '例如：駕駛 阿明；乘客 小華、阿德…' }),
-      B: h('input', { type: 'text', maxlength: LIMITS.carInfo, value: data.cars.B, placeholder: '例如：駕駛 阿明；乘客 小華、阿德…' }),
-    };
-    Object.values(carInputs).forEach((input) => input.addEventListener('input', () => { dirty = true; }));
-    const warning = h('div', { class: 'notice notice-warn', hidden: true, role: 'status' });
-    const conflict = h('div', { class: 'notice notice-error', hidden: true, role: 'alert' });
-    const rows = data.legs.map((leg) => {
-      const runnerNames = [...new Set([...data.runners, leg.runner].filter(Boolean))];
-      const inputs = {
-        section: h('input', { type: 'text', maxlength: LIMITS.section, value: leg.section }),
-        distanceKm: h('input', { type: 'text', inputmode: 'decimal', value: leg.distanceKm ?? '' }),
-        runner: select({}, [['', '未定'], ...runnerNames.map((n) => [n, n])], leg.runner),
-        car: select({}, CAR_OPTIONS, leg.car),
-        paceMinPerKm: h('input', { type: 'text', placeholder: '6:30', value: formatPace(leg.paceMinPerKm) }),
-        note: h('input', { type: 'text', maxlength: LIMITS.note, value: leg.note }),
-      };
-      const title = h('summary');
-      const retitle = () => {
-        title.textContent = `第 ${leg.leg} 棒・${inputs.runner.value || '未定'}・${inputs.distanceKm.value ? `${inputs.distanceKm.value} km` : '距離未填'}`;
-      };
-      retitle();
-      const field = (label, control) => h('label', { class: 'field' }, label, control);
-      const el = h('details', { class: 'leg-edit', 'data-leg': leg.leg },
-        title,
-        h('div', { class: 'field-grid' },
-          field('區段', inputs.section), field('距離（km）', inputs.distanceKm), field('跑者', inputs.runner),
-          field('車別', inputs.car), field('配速（分:秒 /km）', inputs.paceMinPerKm), field('備註', inputs.note)));
-      el.addEventListener('input', (e) => { dirty = true; clearError(e.target); retitle(); checkRunners(); });
-      el.addEventListener('change', () => { dirty = true; retitle(); checkRunners(); });
-      return { leg, el, inputs };
-    });
-    function checkRunners() {
-      const pairs = [];
-      for (let i = 1; i < rows.length; i += 1) {
-        const runner = rows[i].inputs.runner.value;
-        if (runner && runner === rows[i - 1].inputs.runner.value) pairs.push(`第 ${i}、${i + 1} 棒（${runner}）`);
-      }
-      warning.hidden = !pairs.length;
-      warning.textContent = pairs.length ? `提醒：同一人不得連續跑兩棒，請檢查 ${pairs.join('、')}。` : '';
-    }
-    startInput.addEventListener('input', () => { dirty = true; });
-
-    function clearError(input) {
-      input.removeAttribute('aria-invalid');
-      input.parentElement.querySelector('.field-error')?.remove();
-    }
-    function showError(el, input, message) {
-      el.open = true;
-      input.setAttribute('aria-invalid', 'true');
-      input.parentElement.append(h('span', { class: 'field-error', role: 'alert' }, message));
-      input.focus();
-      input.scrollIntoView({ block: 'center' });
-      toast(message, 'error');
-    }
-
-    function collect() {
-      rows.forEach(({ inputs }) => Object.values(inputs).forEach(clearError));
-      const legs = [];
-      for (const { leg, el, inputs } of rows) {
-        const distanceKm = parseDistance(inputs.distanceKm.value);
-        const paceMinPerKm = parsePace(inputs.paceMinPerKm.value);
-        const section = inputs.section.value.trim();
-        const note = inputs.note.value.trim();
-        const problem = [
-          [section.length > LIMITS.section, inputs.section, `「區段」最多 ${LIMITS.section} 字`],
-          [Number.isNaN(distanceKm), inputs.distanceKm, `「距離」需為 ${LIMITS.distanceMin}–${LIMITS.distanceMax} 公里的數字`],
-          [Number.isNaN(paceMinPerKm), inputs.paceMinPerKm, `「配速」需為 ${LIMITS.paceMin}–${LIMITS.paceMax} 分/公里，例如 6:30`],
-          [note.length > LIMITS.note, inputs.note, `「備註」最多 ${LIMITS.note} 字`],
-        ].find(([bad]) => bad);
-        if (problem) {
-          showError(el, problem[1], `第 ${leg.leg} 棒${problem[2]}。`);
-          return null;
-        }
-        legs.push({
-          leg: leg.leg, section, distanceKm, runner: inputs.runner.value, car: inputs.car.value, paceMinPerKm, note,
-        });
-      }
-      return legs;
-    }
-
-    async function save(event) {
-      await withBusy(event.currentTarget, async () => {
-        const legs = collect();
-        if (!legs) return;
-        const startTime = fromLocalInput(startInput.value);
-        try {
-          const cars = { A: carInputs.A.value.replace(/\s+/g, ' ').trim(), B: carInputs.B.value.replace(/\s+/g, ' ').trim() };
-          await api('saveLegs', { version: data.version, startTime, legs, cars });
-        } catch (error) {
-          if (error.code !== 'CONFLICT') { toast(errorText(error), 'error'); return; }
-          conflict.hidden = false;
-          conflict.replaceChildren(
-            h('p', {}, '其他人已經更新棒次表，你的修改尚未儲存。請重新載入最新版本後再修改（可先記下你改的內容）。'),
-            h('button', {
-              type: 'button', class: 'btn', onclick: (e) => withBusy(e.currentTarget, () => reload().catch((err) => toast(errorText(err), 'error'))),
-            }, '重新載入（放棄我的修改）'));
-          conflict.scrollIntoView({ block: 'center' });
-          return;
-        }
-        dirty = false;
-        toast('棒次表已儲存。', 'success');
-        try { await reload(); } catch (error) { toast(errorText(error), 'error'); }
-      });
-    }
-
-    function cancel() {
-      if (dirty && !confirm('放棄尚未儲存的修改？')) return;
-      dirty = false;
-      renderView();
-    }
-
-    checkRunners();
-    root.replaceChildren(
-      h('h2', {}, '編輯棒次表'),
-      h('label', { class: 'field' }, '出發時間（台灣時間）', startInput),
-      h('div', { class: 'field-grid' },
-        h('label', { class: 'field' }, 'A 車（駕駛與乘客）', carInputs.A),
-        h('label', { class: 'field' }, 'B 車（駕駛與乘客）', carInputs.B)),
-      warning,
-      h('p', { class: 'muted' }, '點開各棒編輯。配速可填 6:30 或 6.5。'),
-      isMock ? h('button', {
-        type: 'button', class: 'btn btn-ghost btn-small', onclick: async () => {
-          const latest = await api('getLegs');
-          await api('saveLegs', { version: latest.version, startTime: latest.startTime, legs: latest.legs });
-          toast('示範：已模擬另一人儲存，接著按「儲存」會看到衝突。');
-        },
-      }, '示範：模擬他人同時修改') : '',
-      h('div', { class: 'leg-edit-list' }, rows.map((r) => r.el)),
-      conflict,
-      h('div', { class: 'save-bar' },
-        h('button', { type: 'button', class: 'btn', onclick: save }, '儲存'),
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: cancel }, '取消')));
+    viewHost.hidden = true;
+    editHost.replaceChildren(renderEditor(store, {
+      onDirty: (value) => { dirty = value; },
+      onClose: closeEditor,
+      onReload: async () => {
+        try { await store.loadLegs(); dirty = false; closeEditor(); } catch (error) { toast(errorText(error), 'error'); }
+      },
+    }));
+    window.scrollTo(0, 0);
+    editHost.querySelector('h2').focus({ preventScroll: true });
+  }
+  function closeEditor() {
+    editing = false;
+    editHost.replaceChildren();
+    viewHost.hidden = false;
+    drawAll();
     window.scrollTo(0, 0);
   }
 
-  renderView();
-  track.load();
+  // ---- 預演 ----
+  function practiceBanner() {
+    const label = h('strong', { class: 'practice-clock' });
+    const start = () => Date.parse(store.data.startTime || '2027-04-10T08:00:00+08:00');
+    const reset = (time, until = null) => { track.cancelUndo(); store.setClock(time, 1); store.resetPractice(until); drawClock(); };
+    const button = (text, onclick) => h('button', { type: 'button', class: 'btn btn-small', onclick }, text);
+    const speed = button('快轉 60 倍', () => { store.setClock(store.now(), store.clockRate === 1 ? 60 : 1); drawClock(); });
+    // 23:50：先假設前面都照試算表交棒，直接練習跨午夜
+    const midnight = () => {
+      const day = new Date(start() + 8 * 3600e3).toISOString().slice(0, 10);
+      const time = Date.parse(`${day}T23:50:00+08:00`);
+      reset(time, time);
+    };
+    function drawClock() {
+      label.textContent = `假時間 ${dateClock(store.now(), { seconds: true })}`;
+      speed.textContent = store.clockRate === 1 ? '快轉 60 倍' : '恢復正常速度';
+    }
+    const el = h('section', { class: 'practice', 'aria-label': '預演模式' },
+      h('p', {}, h('strong', {}, '預演中，不會寫入'), '　重新整理頁面就會清空。'),
+      h('p', {}, label),
+      h('div', { class: 'btn-row' },
+        button('準時起跑', () => reset(start())),
+        button('晚 15 分起跑', () => reset(start() + 15 * 60000)),
+        button('跳到 23:50', midnight),
+        button('前進 10 分', () => { store.setClock(store.now() + 600000, store.clockRate); drawClock(); }),
+        speed,
+        button('另一車回報差 3 分', () => {
+          const last = store.track().handoffs.at(-1);
+          if (!last) { toast('請先按一次交棒。', 'error'); return; }
+          store.send('handoff', last.count, { at: new Date(Date.parse(last.at) + 180000).toISOString(), by: '另一車', car: last.car === 'A' ? 'B' : 'A' });
+        }),
+        h('a', { class: 'btn btn-small', href: './relay.html' }, '離開預演')));
+    store.setClock(start(), 1);
+    return { el, drawClock };
+  }
+
+  // ---- 更新 ----
+  function drawAll() {
+    if (editing) return;
+    if (!allowedTabs().some(([id]) => id === tab)) tab = 'legs';
+    drawTabs();
+    drawLegsHeader();
+    drawRows();
+    drawPanel();
+    track.refresh();
+  }
+  let ticks = 0;
+  store.subscribe((what) => {
+    practiceBar?.drawClock();
+    if (editing) return;
+    if (what === 'legs') { drawAll(); return; }
+    drawEditButton();
+    if (what === 'sync') return;
+    // 預演每秒跳動一次，表格與分頁不必跟著每秒重畫
+    if (what === 'tick' && practice && (ticks += 1) % 10) return;
+    drawRows();
+    if (what !== 'tick' || tab === 'carA' || tab === 'carB') drawPanel(false);
+    drawTabs();
+  });
+  window.addEventListener('hashchange', () => { if (!editing) openTab(location.hash.slice(1)); });
+
+  tab = 'legs';
+  drawAll();
+  openTab(location.hash.slice(1) || 'legs');
+  practiceBar?.drawClock();
+  store.start();
+  track.load(progress);
   if (cached) {
-    reload().catch((error) => {
-      // 更新失敗時留著上次的資料，並讓使用者知道畫面可能不是最新
-      toast(`${errorText(error)}目前顯示的是上次載入的棒次表。`, 'error');
+    store.loadLegs({ silent: true }).catch((error) => {
+      // 沒網路或登入過期時，狀態卡已經有說明
+      if (!['NETWORK', 'UNAUTHENTICATED'].includes(error.code)) toast(`${errorText(error)}目前顯示的是上次載入的棒次表。`, 'error');
     });
   }
-});
+}, { allowOffline: true });

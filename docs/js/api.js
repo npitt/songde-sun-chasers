@@ -1,6 +1,6 @@
 // 後端 API 層：真實模式打 Apps Script，Mock 模式走記憶體假資料。
 import { APPS_SCRIPT_URL } from './config.js';
-import { isMock, getToken, clearToken, setSession } from './session.js';
+import { isMock, getToken, clearToken, setSession, verifyToken, accountChanged } from './session.js';
 
 export class ApiError extends Error {
   constructor(code, message) {
@@ -24,6 +24,9 @@ const MESSAGES = {
   CONFLICT: '資料已被其他人更新。',
   INTERNAL: '伺服器發生錯誤，請稍後再試。',
   NETWORK: '網路連線失敗，請檢查網路後再試。',
+  NOT_READY: '後端尚未完成升級，請聯絡隊長。',
+  ACCOUNT_CHANGED: '這個瀏覽器已改用另一個帳號登入，請重新整理頁面。',
+  LOCKED: '這項資料已鎖定，需由隊長解鎖後才能修改。',
 };
 
 /** 優先顯示後端訊息（保證為可直接顯示的繁體中文），沒有時才用對照表。 */
@@ -38,18 +41,24 @@ function loadMock() {
   return mockModule;
 }
 
-async function post(payload) {
+async function post(payload, timeout) {
   let body;
+  // 逾時和斷線一樣視為「不知道有沒有成功」，由呼叫端決定要不要重送
+  const abort = timeout ? new AbortController() : null;
+  const timer = abort ? setTimeout(() => abort.abort(), timeout) : 0;
   try {
     const response = await fetch(APPS_SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
       redirect: 'follow',
+      signal: abort?.signal,
     });
     body = await response.json();
   } catch {
     throw new ApiError('NETWORK');
+  } finally {
+    clearTimeout(timer);
   }
   if (!body || body.ok !== true) {
     throw new ApiError(body?.error?.code || 'INTERNAL', body?.error?.message);
@@ -57,13 +66,18 @@ async function post(payload) {
   return body.data;
 }
 
-async function callReal(action, params) {
+async function callReal(action, params, timeout) {
   const sessionToken = getToken();
   if (!sessionToken) throw new ApiError('UNAUTHENTICATED');
-  const data = await post({ ...params, action, sessionToken });
-  // 開站時後端可能順便換發憑證（時效重新起算）；存起來，不往外傳
-  if (action === 'me' && data?.session) {
-    setSession(data.session);
+  // 登入憑證由所有分頁共用：別的分頁換了帳號時，這一頁不可再以另一個人的身分讀寫
+  if (action !== 'me' && accountChanged()) throw new ApiError('ACCOUNT_CHANGED');
+  const data = await post({ ...params, action, sessionToken }, timeout);
+  if (action === 'me') {
+    // 開站時後端可能順便換發憑證（時效重新起算）；存起來，不往外傳。
+    // 等回應時已登出或換了帳號，就不可用換發的憑證蓋回去
+    const renewed = data.session && getToken() === sessionToken ? data.session : null;
+    if (renewed) setSession(renewed);
+    verifyToken(renewed ? renewed.sessionToken : sessionToken, data.email);
     delete data.session;
   }
   return data;
@@ -75,18 +89,27 @@ export async function signIn(idToken) {
   setSession(data);
 }
 
-/** silent: 不廣播登入過期事件（頁面初次載入時自行顯示登入區塊）。 */
-export async function api(action, params = {}, { silent = false } = {}) {
+/** silent: 不廣播登入過期事件（頁面初次載入時自行顯示登入區塊）。timeout: 毫秒，逾時回 NETWORK。 */
+export async function api(action, params = {}, { silent = false, timeout = 0 } = {}) {
+  const token = getToken();
   try {
     if (isMock) return await (await loadMock()).mockCall(action, params);
-    return await callReal(action, params);
+    return await callReal(action, params, timeout);
   } catch (error) {
     if (error.code === 'UNAUTHENTICATED') {
+      // 等回應時已經重新登入（可能在別的分頁）：不可清掉新的憑證
+      const current = getToken();
+      if (current && current !== token) throw error;
       clearToken();
       if (!silent) window.dispatchEvent(new CustomEvent('auth:expired'));
     }
     throw error;
   }
+}
+
+/** 示範模式專用：以另一個假帳號呼叫，用來模擬另一車的回報。 */
+export async function mockAs(role, action, params) {
+  return (await loadMock()).mockCall(action, params, role);
 }
 
 /** 離開頁面時盡力取消未完成的上傳；失敗不處理。 */

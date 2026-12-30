@@ -62,6 +62,8 @@ const MIN = {
   getLegs: 'guest', saveLegs: 'member', listUsers: 'admin', setUser: 'admin', setRoster: 'admin', adminStats: 'admin',
   listPlaces: 'guest', savePlace: 'member', deletePlace: 'member', chat: 'member', lookupPlace: 'member', getPrep: 'guest', setPrepCheck: 'member',
   getTrack: 'guest', checkIn: 'member', setShareLink: 'member', resetTrack: 'admin',
+  // 棒次表 v2 新增（設計 3.4、3.5、3.9）
+  setPace: 'member', applyCalibration: 'member', listRelayLog: 'admin',
 };
 const RANK = { guest: 1, member: 2, admin: 3 };
 
@@ -150,16 +152,22 @@ describe('錯誤格式與機密', () => {
 });
 
 describe('setup()', () => {
-  test('建立五張表、30 棒、設定值與 Script Properties', () => {
+  test('建立八張表、30 棒、設定值與 Script Properties', () => {
     const b = createBackend();
     const header = (n) => b.sheet(n).getDataRange().getValues()[0];
     assert.deepEqual(header('Users'), ['email', 'name', 'nickname', 'picture', 'role', 'status', 'requestedAt', 'approvedAt', 'approvedBy']);
     assert.deepEqual(header('Media'), ['id', 'fileId', 'type', 'mimeType', 'name', 'caption', 'leg', 'uploaderEmail', 'createdAt', 'size', 'hidden', 'deleted']);
-    assert.deepEqual(header('Legs'), ['leg', 'section', 'distanceKm', 'runner', 'car', 'paceMinPerKm', 'note']);
+    assert.deepEqual(header('Legs'), ['leg', 'section', 'distanceKm', 'runner', 'car', 'paceMinPerKm', 'note', 'ascentM', 'descentM', 'start', 'end', 'mapUrl']);
+    assert.deepEqual(header('Slots'), ['slot', 'runner', 'car', 'paceMinPerKm']);
+    assert.deepEqual(header('TrackEvents'), ['id', 'run', 'kind', 'count', 'at', 'deviceAt', 'receivedAt', 'byEmail', 'byCar', 'delayMin', 'reason', 'refId', 'field', 'value']);
+    assert.deepEqual(header('RelayLog'), ['at', 'byEmail', 'action', 'target', 'field', 'oldValue', 'newValue']);
+    assert.equal(b.table('Slots').length, 10);
     assert.deepEqual(header('Uploads'), ['uploadId', 'email', 'size', 'mimeType', 'name', 'createdAt', 'expiresAt', 'status', 'lastActivityAt', 'progressBytes']);
     assert.equal(b.table('Legs').length, 30);
     const s = Object.fromEntries(b.table('Settings').map((r) => [r.key, r.value]));
-    assert.deepEqual(Object.keys(s).sort(), ['allowedOrigins', 'chatPerUserDaily', 'chatTotalDaily', 'legsVersion', 'maxActiveUploads', 'maxImageBytes', 'maxTotalBytes', 'maxVideoBytes', 'startTime']);
+    assert.deepEqual(Object.keys(s).sort(), ['allowedOrigins', 'chatPerUserDaily', 'chatTotalDaily', 'legsVersion', 'maxActiveUploads', 'maxImageBytes', 'maxTotalBytes', 'maxVideoBytes', 'relaySchema', 'startTime']);
+    assert.equal(Number(s.relaySchema), 2);
+    assert.equal(b.sheet('備份_Legs_v1'), null, '全新安裝沒有東西需要備份');
     assert.equal(Number(s.maxImageBytes), 20 * 2 ** 20);
     assert.equal(Number(s.maxVideoBytes), 200 * 2 ** 20);
     assert.equal(Number(s.maxTotalBytes), 5 * 2 ** 30);
@@ -171,7 +179,7 @@ describe('setup()', () => {
     b.user('m@example.com', 'member');
     b.setSetting('maxTotalBytes', '123');
     const snapshot = () => JSON.stringify([
-      ['Users', 'Media', 'Legs', 'Settings', 'Uploads'].map((n) => b.sheet(n).getDataRange().getValues()),
+      ['Users', 'Media', 'Legs', 'Slots', 'TrackEvents', 'RelayLog', 'Settings', 'Uploads'].map((n) => b.sheet(n).getDataRange().getValues()),
       [...b.state.props], b.state.spreadsheets.size, b.state.files.size,
     ]);
     const before = snapshot();

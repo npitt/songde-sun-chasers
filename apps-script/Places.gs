@@ -6,24 +6,29 @@
 var PLACE_CATEGORIES = ['food', 'stay', 'trip', 'other'];
 // 住宿與去程是隊伍的行蹤，親友身分看不到
 var PLACE_MEMBER_ONLY = ['stay', 'trip'];
-var PLACE_URL_PATTERN = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|maps\.google\.com)(\/[^\s<>"'`\\]*)?$/;
 
 function loadPlaces_() {
   return readRecords_('Places').map(function (record) {
     var category = cellText_(record.category);
-    var mapUrl = cellText_(record.mapUrl);
+    var storedUrl = cellText_(record.mapUrl);
     return {
       row: record.row,
       id: cellText_(record.id),
       category: PLACE_CATEGORIES.indexOf(category) === -1 ? 'other' : category,
       name: cellText_(record.name),
-      mapUrl: PLACE_URL_PATTERN.test(mapUrl) ? mapUrl : '', // 試算表被改成其他網址時不回給前端
+      mapUrl: isMapUrl_(storedUrl) ? storedUrl : '', // 不合規則的網址不回給前端
+      storedUrl: storedUrl, // 儲存格的原值，寫回時用
       note: cellText_(record.note),
       addedBy: cellText_(record.addedBy),
       createdAt: cellText_(record.createdAt),
       deleted: cellBool_(record.deleted)
     };
   }).filter(function (place) { return !place.deleted; });
+}
+
+/** 覆寫既有的一列；mapUrl 欄寫 storedUrl，不合規則的原值才不會因為改了別的欄位而被清掉。 */
+function writePlace_(place) {
+  writeRecords_('Places', place.row, [Object.assign({}, place, { mapUrl: place.storedUrl })]);
 }
 
 function canSeePlace_(user, place) {
@@ -37,6 +42,7 @@ function placeDto_(place, user, nicknames) {
     category: place.category,
     name: place.name,
     mapUrl: place.mapUrl,
+    hasStoredUrl: place.storedUrl !== '' && !isMapUrl_(place.storedUrl), // 只說有沒有，不把不合規則的原值送出去
     note: place.note,
     addedBy: nicknames[place.addedBy] || '未設定暱稱',
     mine: place.addedBy === user.email,
@@ -44,14 +50,14 @@ function placeDto_(place, user, nicknames) {
   };
 }
 
-function nicknamesByEmail_() {
+function placeNicknames_() {
   var map = {};
   loadUsers_().forEach(function (user) { if (user.nickname) map[user.email] = user.nickname; });
   return map;
 }
 
 function actionListPlaces_(user) {
-  var nicknames = nicknamesByEmail_();
+  var nicknames = placeNicknames_();
   return {
     places: loadPlaces_().filter(function (place) { return canSeePlace_(user, place); })
       .map(function (place) { return placeDto_(place, user, nicknames); })
@@ -59,22 +65,27 @@ function actionListPlaces_(user) {
 }
 
 function checkPlaceUrl_(value) {
-  if (typeof value !== 'string' || value.length > LIMITS.placeUrl) throw badRequest_('地圖連結格式有誤');
+  if (typeof value !== 'string' || value.length > LIMITS.url) throw badRequest_('地圖連結格式有誤');
   var url = value.trim();
   if (url === '') return '';
-  if (!PLACE_URL_PATTERN.test(url)) {
-    throw badRequest_('地圖連結請貼上 Google 地圖的分享連結（開頭是 https://maps.app.goo.gl/ 或 https://www.google.com/maps）');
+  if (!isMapUrl_(url)) {
+    throw badRequest_('地圖連結請貼上 Google 地圖的分享連結（在 Google 地圖按「分享」→「複製連結」，開頭通常是 https://maps.app.goo.gl/）；不確定就留空，會用名稱搜尋');
   }
   return url;
 }
 
-/** 新增（不帶 id）或修改（帶 id；只能改自己新增的，管理員可改全部）。 */
+/**
+ * 新增（不帶 id）或修改（帶 id；只能改自己新增的，管理員可改全部）。
+ * clearUrl: true 才會清掉試算表裡不合規則的原連結；mapUrl 空白只表示沒有改動。
+ */
 function actionSavePlace_(user, params) {
   var id = params.id === undefined ? null : checkId_(params.id, '地點代號');
   var category = checkOneOf_(params.category, PLACE_CATEGORIES, '分類');
   var name = checkLine_(params.name, LIMITS.placeName, '名稱');
   if (!name) throw badRequest_('請填寫名稱');
   var mapUrl = checkPlaceUrl_(params.mapUrl === undefined ? '' : params.mapUrl);
+  var clearUrl = params.clearUrl === undefined ? false : params.clearUrl;
+  if (typeof clearUrl !== 'boolean') throw badRequest_('移除連結的設定有誤，請重新整理後再試');
   var note = checkLine_(params.note === undefined ? '' : params.note, LIMITS.placeNote, '備註');
 
   return withLock_(function () {
@@ -92,11 +103,13 @@ function actionSavePlace_(user, params) {
     }
     place.category = category;
     place.name = name;
+    // 前端看不到不合規則的原值，送回空白表示沒有改動這一欄
+    if (mapUrl || clearUrl || place.mapUrl || !place.storedUrl) place.storedUrl = mapUrl;
     place.mapUrl = mapUrl;
     place.note = note;
-    if (place.row) writeRecords_('Places', place.row, [place]);
+    if (place.row) writePlace_(place);
     else appendRecords_('Places', [place]);
-    return placeDto_(place, user, nicknamesByEmail_());
+    return placeDto_(place, user, placeNicknames_());
   });
 }
 
@@ -109,7 +122,7 @@ function actionDeletePlace_(user, params) {
       throw new ApiError('FORBIDDEN', '只能刪除自己新增的地點');
     }
     place.deleted = true;
-    writeRecords_('Places', place.row, [place]);
+    writePlace_(place);
     return {};
   });
 }
@@ -172,3 +185,6 @@ function actionLookupPlace_(user, params) {
   var name = placeNameFromUrl_(resolveMapUrl_(mapUrl));
   return { mapUrl: mapUrl, name: name, category: name ? guessPlaceCategory_(name) : 'food' };
 }
+
+/** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
+var FILE_VERSION_PLACES = 'relay-v2-20270106';

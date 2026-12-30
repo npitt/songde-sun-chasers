@@ -3,6 +3,8 @@
 // 小幫手不能直接改資料：它提議的地點要按「加入」才會寫入。
 import { api, errorText, ApiError } from './api.js';
 import { h, toast, withBusy } from './ui.js';
+import { createRaceStore, currentRaceStore } from './race-store.js';
+import { checkLookup, timeAnswer } from './relay-answer.js';
 
 const MAX_QUESTION = 500; // 與後端相同
 const MAX_TURNS = 12; // 一次帶給後端的對話則數，與後端相同
@@ -10,6 +12,7 @@ const STORE_KEY = 'chatLog';
 const CHAT_TIMEOUT_MS = 90000; // 等超過這麼久就當作沒回應，不讓畫面一直卡在「想一下」
 const CATEGORY = { food: '美食', stay: '住宿', trip: '去程路線與休息點', other: '其他' };
 const EXAMPLES = ['我跑哪幾棒？', '哪一棒最長？', '幫我加東河包子'];
+const FRESH_MS = 30000; // 沒有棒次頁的 store 可用時，資料超過這麼久就重新讀一次
 
 /** 對話留在這個分頁，換頁還在，關掉分頁就清掉。 */
 function readLog() {
@@ -17,7 +20,11 @@ function readLog() {
     const saved = JSON.parse(sessionStorage.getItem(STORE_KEY));
     if (!Array.isArray(saved)) return [];
     return saved.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
-      .map((m) => ({ role: m.role, text: m.text, ...(m.note ? { note: true } : {}) })).slice(-40);
+      .map((m) => ({
+        role: m.role, text: m.text, ...(m.note ? { note: true } : {}),
+        // 只存「問的是哪一棒」，時間每次顯示時重新向棒次表取，不留舊答案
+        ...(Array.isArray(m.lookups) ? { lookups: m.lookups.map(checkLookup).filter(Boolean).slice(0, 3) } : {}),
+      })).slice(-40);
   } catch {
     return [];
   }
@@ -26,7 +33,7 @@ function writeLog(log) {
   try { sessionStorage.setItem(STORE_KEY, JSON.stringify(log.slice(-40))); } catch { /* 存不了就只留在記憶體 */ }
 }
 
-export function mountChat() {
+export function mountChat(me) {
   if (document.getElementById('chat-open')) return;
   let log = readLog();
   let busy = false;
@@ -85,6 +92,57 @@ export function mountChat() {
     return card;
   }
 
+  // ---- 時間答案卡：小幫手只說「問的是第幾棒」，時間由棒次表的計算提供 ----
+  let ownStore = null;
+  let ownLoaded = 0;
+  /** 這一頁有棒次資料就用同一份（答案和畫面一致）；沒有才自己讀。讀不到回傳 null。 */
+  async function raceData() {
+    const page = currentRaceStore();
+    if (page) {
+      if (!page.data) await page.loadLegs({ silent: true }).catch(() => {});
+      return page.data ? page : null;
+    }
+    ownStore ??= createRaceStore(me, { page: false });
+    if (!ownStore.data) ownStore.restore();
+    if (Date.now() - ownLoaded > FRESH_MS) {
+      await Promise.all([ownStore.loadLegs({ silent: true }).catch(() => {}), ownStore.loadTrack()]);
+      ownLoaded = Date.now();
+    }
+    return ownStore.data ? ownStore : null;
+  }
+  const relayLink = () => h('a', { href: './relay.html' }, '到棒次表看');
+
+  function timeCard(lookup) {
+    const card = h('div', { class: 'chat-card chat-time' }, h('p', { class: 'muted' }, `正在向棒次表查第 ${lookup.leg} 棒…`));
+    raceData().then((store) => {
+      if (!store) {
+        card.replaceChildren(h('p', {}, `現在讀不到棒次資料，沒辦法顯示第 ${lookup.leg} 棒的時間。 `, relayLink()));
+        return;
+      }
+      const sync = store.sync;
+      const answer = timeAnswer(lookup, {
+        view: store.view(), data: store.data, pendingIds: store.pendingIds(),
+        status: { practice: store.practice, problem: sync.problem, lastSync: sync.lastSync, legsBehind: sync.legsBehind },
+      });
+      card.dataset.leg = String(answer.leg);
+      card.replaceChildren(...[
+        h('p', {}, h('strong', {}, answer.title)),
+        h('dl', { class: 'chat-times' }, answer.rows.flatMap((row) => [
+          h('dt', { class: row.asked ? 'asked' : '' }, row.label),
+          h('dd', { class: row.asked ? 'asked' : '', 'data-key': row.key, 'data-source': row.source },
+            h('span', { class: 'chat-time-value' }, row.text), h('span', { class: 'muted' }, `　${row.sourceText}`)),
+        ])),
+        answer.plan ? h('p', { class: 'muted chat-plan' }, `原計畫：${answer.plan.text}`) : null,
+        ...answer.notes.map((note) => h('p', { class: 'chat-note' }, note)),
+        h('p', { class: 'muted' }, `${answer.scenario}・台灣時間・和棒次表同一套計算。 `, relayLink()),
+      ].filter(Boolean));
+      scrollDown();
+    }).catch(() => {
+      card.replaceChildren(h('p', {}, '時間卡顯示失敗。 ', relayLink()));
+    });
+    return card;
+  }
+
   function draw() {
     list.replaceChildren();
     if (!log.some((message) => !message.note)) {
@@ -95,7 +153,10 @@ export function mountChat() {
         }, text))));
       return;
     }
-    for (const message of log) if (!message.note) list.append(bubble(message.role, message.text));
+    for (const message of log) {
+      if (message.note) continue;
+      list.append(bubble(message.role, message.text), ...(message.lookups || []).map(timeCard));
+    }
     scrollDown();
   }
 
@@ -125,12 +186,15 @@ export function mountChat() {
         api('chat', { messages: log.slice(-MAX_TURNS + 1).map(({ role, text: body }) => ({ role, text: body })) }),
         new Promise((_, reject) => { setTimeout(() => reject(new ApiError('TIMEOUT', '小幫手回應太久了，請再問一次。')), CHAT_TIMEOUT_MS); }),
       ]);
-      log.push({ role: 'assistant', text: result.reply });
-      waiting.replaceWith(bubble('assistant', result.reply), ...(result.proposals || []).map(proposalCard));
+      const lookups = (result.lookups || []).map(checkLookup).filter(Boolean).slice(0, 3);
+      log.push({ role: 'assistant', text: result.reply, ...(lookups.length ? { lookups } : {}) });
+      waiting.replaceWith(bubble('assistant', result.reply), ...lookups.map(timeCard), ...(result.proposals || []).map(proposalCard));
       left.textContent = Number.isInteger(result.remaining) ? `今天還能問 ${result.remaining} 則。` : '';
     } catch (error) {
       log.pop(); // 沒問成功的不留在紀錄裡，免得下一次帶著沒有回答的問題
-      waiting.replaceWith(h('div', { class: 'chat-msg chat-error', role: 'alert' }, errorText(error)));
+      // 離線時小幫手不能用，但棒次表離線也看得到
+      waiting.replaceWith(h('div', { class: 'chat-msg chat-error', role: 'alert' }, errorText(error),
+        ...(error.code === 'NETWORK' ? [' 棒次時間可以直接', relayLink(), '，離線也看得到。'] : [])));
       if (!input.value) input.value = text;
     } finally {
       busy = false;

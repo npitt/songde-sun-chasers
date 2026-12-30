@@ -49,6 +49,48 @@ function checkOneOf_(value, allowed, label) {
   return value;
 }
 
+function checkIntegerOrNull_(value, min, max, label) {
+  if (value !== null && !isInteger_(value, min, max)) {
+    throw badRequest_(label + '必須是 ' + min + ' 到 ' + max + ' 的整數');
+  }
+  return value;
+}
+
+/**
+ * Google 地圖連結白名單，棒次表與地點清單共用；前端 relay-calc.js 的 isMapUrl 必須用完全相同的三條規則：
+ *   1. 整串符合 MAP_URL_PATTERN（www 與 maps.google.com 的路徑須以 /maps 開頭；maps.google.com 另可只有根路徑）。
+ *   2. 不含 MAP_URL_FORBIDDEN：「..」、百分比編碼的 . 與 \。%2F 可以：店家頁的網址常有 !16s%2Fg%2F…。
+ *   3. 問號之前的路徑必須是有效的編碼。反覆還原 ASCII 的百分比編碼直到不再變化（最多 5 次，仍在變化就不收），
+ *      結果不可含 MAP_URL_UNSAFE：「..」、反斜線、控制字元、名為 url 的區段（Google 的轉址頁；後面接 ; ? # 也算）。
+ */
+var MAP_URL_PATTERN = /^https:\/\/((maps\.app\.goo\.gl|goo\.gl\/maps)\/[A-Za-z0-9_-]+\/?|(www|maps)\.google\.com\/maps(\/[A-Za-z0-9\-._~:\/@!$&()*+,;=%]*)?|maps\.google\.com\/?)(\?[A-Za-z0-9\-._~:\/?@!$&()*+,;=%]*)?$/;
+var MAP_URL_FORBIDDEN = /\.\.|\\|%(2e|5c)/i;
+var MAP_URL_UNSAFE = /\.\.|[\\\u0000-\u001f\u007f]|\/url([\/;?#]|$)/i;
+var MAP_URL_DECODE_LIMIT = 5;
+
+function isMapUrl_(value) {
+  if (typeof value !== 'string' || value.length > LIMITS.url || !MAP_URL_PATTERN.test(value) || MAP_URL_FORBIDDEN.test(value)) return false;
+  var path = value.split('?')[0];
+  try {
+    decodeURIComponent(path);
+  } catch (err) {
+    return false;
+  }
+  for (var i = 0; i < MAP_URL_DECODE_LIMIT; i++) {
+    var next = path.replace(/%[0-7][0-9a-f]/gi, function (code) { return String.fromCharCode(parseInt(code.slice(1), 16)); });
+    if (next === path) return !MAP_URL_UNSAFE.test(path);
+    path = next;
+  }
+  return false;
+}
+
+/** 空字串代表清除。 */
+function checkMapUrl_(value, label) {
+  if (typeof value === 'string' && value.trim() === '') return '';
+  if (!isMapUrl_(value)) throw badRequest_(label + '必須是 Google 地圖的連結');
+  return value;
+}
+
 /** Media 的 id 與 uploadId 都是後端產生的 UUID。 */
 function checkId_(value, label) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value)) {
@@ -65,12 +107,16 @@ function checkEmail_(value) {
   return value.trim().toLowerCase();
 }
 
+function isIsoTime_(value) {
+  return typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    !isNaN(Date.parse(value));
+}
+
 /** 帶時區的 ISO 8601 字串，或 null。 */
 function checkStartTime_(value) {
   if (value === null) return null;
-  if (typeof value !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value) ||
-      isNaN(Date.parse(value))) {
+  if (!isIsoTime_(value)) {
     throw badRequest_('出發時間格式錯誤，請重新選擇日期與時間');
   }
   return value;
@@ -149,3 +195,6 @@ function nextOffsetFromRange_(range) {
   var match = /(\d+)-(\d+)\s*$/.exec(range || '');
   return match ? Number(match[2]) + 1 : 0;
 }
+
+/** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
+var FILE_VERSION_VALIDATE = 'relay-v2-20270106';

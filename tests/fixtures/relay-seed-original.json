@@ -1,0 +1,386 @@
+{
+ "legs": [
+  {
+   "leg": 1,
+   "slot": "A",
+   "code": "A1",
+   "start": "22°45'49.2\"N 121°02'22.1\"E",
+   "end": "22°43'15.2\"N 121°05'05.9\"E",
+   "distanceKm": 7,
+   "ascentM": 1,
+   "descentM": 108,
+   "mapUrl": "https://maps.app.goo.gl/naZUQLsutuwUiesw6"
+  },
+  {
+   "leg": 2,
+   "slot": "B",
+   "code": "B1",
+   "start": "22°43'15.2\"N 121°05'05.9\"E",
+   "end": "22°44'23.4\"N 121°08'35.0\"E",
+   "distanceKm": 6.7,
+   "ascentM": 0,
+   "descentM": 18,
+   "mapUrl": "https://maps.app.goo.gl/dewUpV2mqrake3rf9"
+  },
+  {
+   "leg": 3,
+   "slot": "C",
+   "code": "C1",
+   "start": "22°44'23.4\"N 121°08'35.0\"E",
+   "end": "22°47'24.8\"N 121°11'04.0\"E",
+   "distanceKm": 7.4,
+   "ascentM": 1,
+   "descentM": 2,
+   "mapUrl": "https://maps.app.goo.gl/DQBVvGrZVkwcsb7u9"
+  },
+  {
+   "leg": 4,
+   "slot": "D",
+   "code": "D1",
+   "start": "22°47'24.8\"N 121°11'04.0\"E",
+   "end": "22°49'50.3\"N 121°11'06.5\"E",
+   "distanceKm": 6.2,
+   "ascentM": 21,
+   "descentM": 13,
+   "mapUrl": "https://maps.app.goo.gl/serhRbd2aRR7J7TS7"
+  },
+  {
+   "leg": 5,
+   "slot": "E",
+   "code": "E1",
+   "start": "22°49'50.3\"N 121°11'06.5\"E",
+   "end": "22°52'18.2\"N 121°13'34.4\"E",
+   "distanceKm": 7.1,
+   "ascentM": 33,
+   "descentM": 0,
+   "mapUrl": "https://maps.app.goo.gl/UxszEzTmTLzHE7tN6"
+  },
+  {
+   "leg": 6,
+   "slot": "F",
+   "code": "F1",
+   "start": "22°52'18.2\"N 121°13'34.4\"E",
+   "end": "22°54'54.9\"N 121°15'50.1\"E",
+   "distanceKm": 6.5,
+   "ascentM": 0,
+   "descentM": 23,
+   "mapUrl": "https://maps.app.goo.gl/zZhGf26MTUHyfdzs5"
+  },
+  {
+   "leg": 7,
+   "slot": "G",
+   "code": "G1",
+   "start": "22°54'54.9\"N 121°15'50.1\"E",
+   "end": "22°57'42.7\"N 121°17'43.0\"E",
+   "distanceKm": 6.5,
+   "ascentM": 43,
+   "descentM": 22,
+   "mapUrl": "https://maps.app.goo.gl/QGnCDUzffbWjefh7A"
+  },
+  {
+   "leg": 8,
+   "slot": "H",
+   "code": "H1",
+   "start": "22°57'42.7\"N 121°17'43.0\"E",
+   "end": "23°00'45.9\"N 121°19'26.3\"E",
+   "distanceKm": 6.7,
+   "ascentM": 12,
+   "descentM": 34,
+   "mapUrl": "https://maps.app.goo.gl/ZpRQcnR9h2HMzMCz7"
+  },
+  {
+   "leg": 9,
+   "slot": "I",
+   "code": "I1",
+   "start": "23°00'45.9\"N 121°19'26.3\"E",
+   "end": "23°04'33.8\"N 121°21'08.6\"E",
+   "distanceKm": 8,
+   "ascentM": 32,
+   "descentM": 13,
+   "mapUrl": "https://maps.app.goo.gl/fVucJ3R2xabF2k9h6"
+  },
+  {
+   "leg": 10,
+   "slot": "J",
+   "code": "J1",
+   "start": "23°04'33.8\"N 121°21'08.6\"E",
+   "end": "23°07'31.1\"N 121°24'17.2\"E",
+   "distanceKm": 8.9,
+   "ascentM": 67,
+   "descentM": 96,
+   "mapUrl": "https://maps.app.goo.gl/wmXqHJaoGtWdRrs16"
+  },
+  {
+   "leg": 11,
+   "slot": "A",
+   "code": "A2",
+   "start": "23°07'31.1\"N 121°24'17.2\"E",
+   "end": "23°11'07.6\"N 121°23'48.8\"E",
+   "distanceKm": 7.6,
+   "ascentM": 18,
+   "descentM": 20,
+   "mapUrl": "https://maps.app.goo.gl/dfVxCUcMbbhWrtzp9"
+  },
+  {
+   "leg": 12,
+   "slot": "B",
+   "code": "B2",
+   "start": "23°11'07.6\"N 121°23'48.8\"E",
+   "end": "23°13'57.6\"N 121°24'48.7\"E",
+   "distanceKm": 6.2,
+   "ascentM": 21,
+   "descentM": 19,
+   "mapUrl": "https://maps.app.goo.gl/T2x8iC73Z93oD5o48"
+  },
+  {
+   "leg": 13,
+   "slot": "C",
+   "code": "C2",
+   "start": "23°13'57.6\"N 121°24'48.7\"E",
+   "end": "23°15'43.0\"N 121°23'14.0\"E",
+   "distanceKm": 7.9,
+   "ascentM": 345,
+   "descentM": 0,
+   "mapUrl": "https://maps.app.goo.gl/4AU41nDLCX2R8CUk7"
+  },
+  {
+   "leg": 14,
+   "slot": "D",
+   "code": "D2",
+   "start": "23°15'43.0\"N 121°23'14.0\"E",
+   "end": "23°16'50.9\"N 121°20'29.6\"E",
+   "distanceKm": 7.7,
+   "ascentM": 46,
+   "descentM": 220,
+   "mapUrl": "https://maps.app.goo.gl/GYV8KEjs9VjmVnq59"
+  },
+  {
+   "leg": 15,
+   "slot": "E",
+   "code": "E2",
+   "start": "23°16'50.9\"N 121°20'29.6\"E",
+   "end": "23°19'32.0\"N 121°19'23.7\"E",
+   "distanceKm": 6.6,
+   "ascentM": 2,
+   "descentM": 57,
+   "mapUrl": "https://maps.app.goo.gl/g6pgxuFg9ZYeivAw7"
+  },
+  {
+   "leg": 16,
+   "slot": "F",
+   "code": "F2",
+   "start": "23°19'32.0\"N 121°19'23.7\"E",
+   "end": "23°23'13.2\"N 121°19'51.5\"E",
+   "distanceKm": 7.1,
+   "ascentM": 0,
+   "descentM": 25,
+   "mapUrl": "https://maps.app.goo.gl/E6Y5fvkk5vEM8r6Z8"
+  },
+  {
+   "leg": 17,
+   "slot": "G",
+   "code": "G2",
+   "start": "23°23'13.2\"N 121°19'51.5\"E",
+   "end": "23°26'40.9\"N 121°21'08.9\"E",
+   "distanceKm": 8.5,
+   "ascentM": 95,
+   "descentM": 12,
+   "mapUrl": "https://maps.app.goo.gl/Jp24za5Z1Mfs9HZ8A"
+  },
+  {
+   "leg": 18,
+   "slot": "H",
+   "code": "H2",
+   "start": "23°26'40.9\"N 121°21'08.9\"E",
+   "end": "23°29'43.9\"N 121°22'02.9\"E",
+   "distanceKm": 7.2,
+   "ascentM": 42,
+   "descentM": 108,
+   "mapUrl": "https://maps.app.goo.gl/u4pqdUbVFyUMg1feA"
+  },
+  {
+   "leg": 19,
+   "slot": "I",
+   "code": "I2",
+   "start": "23°29'43.9\"N 121°22'02.9\"E",
+   "end": "23°33'34.0\"N 121°22'52.4\"E",
+   "distanceKm": 7.4,
+   "ascentM": 44,
+   "descentM": 25,
+   "mapUrl": "https://maps.app.goo.gl/qQufSBf3xVeW9YtN7"
+  },
+  {
+   "leg": 20,
+   "slot": "J",
+   "code": "J2",
+   "start": "23°33'34.0\"N 121°22'52.4\"E",
+   "end": "23°37'20.3\"N 121°24'04.6\"E",
+   "distanceKm": 7.5,
+   "ascentM": 35,
+   "descentM": 21,
+   "mapUrl": "https://maps.app.goo.gl/kFFCYSMgKigZhPYB7"
+  },
+  {
+   "leg": 21,
+   "slot": "A",
+   "code": "A3",
+   "start": "23°37'20.3\"N 121°24'04.6\"E",
+   "end": "23°40'23.6\"N 121°25'22.5\"E",
+   "distanceKm": 6.2,
+   "ascentM": 4,
+   "descentM": 31,
+   "mapUrl": "https://maps.app.goo.gl/yNuUczuNdLdAFuun8"
+  },
+  {
+   "leg": 22,
+   "slot": "B",
+   "code": "B3",
+   "start": "23°40'23.6\"N 121°25'22.5\"E",
+   "end": "23°43'39.9\"N 121°26'21.4\"E",
+   "distanceKm": 8.1,
+   "ascentM": 42,
+   "descentM": 46,
+   "mapUrl": "https://maps.app.goo.gl/pTLzUWhP9TpYbHRR9"
+  },
+  {
+   "leg": 23,
+   "slot": "C",
+   "code": "C3",
+   "start": "23°43'39.9\"N 121°26'21.4\"E",
+   "end": "23°46'46.7\"N 121°27'31.9\"E",
+   "distanceKm": 6.5,
+   "ascentM": 17,
+   "descentM": 31,
+   "mapUrl": "https://maps.app.goo.gl/7UmqZQBkTU7KkeXk6"
+  },
+  {
+   "leg": 24,
+   "slot": "D",
+   "code": "D3",
+   "start": "23°46'46.7\"N 121°27'31.9\"E",
+   "end": "23°49'59.5\"N 121°29'05.0\"E",
+   "distanceKm": 6.9,
+   "ascentM": 33,
+   "descentM": 64,
+   "mapUrl": "https://maps.app.goo.gl/s7Uk8R8YbeotR5nA8"
+  },
+  {
+   "leg": 25,
+   "slot": "E",
+   "code": "E3",
+   "start": "23°49'59.5\"N 121°29'05.0\"E",
+   "end": "23°53'23.2\"N 121°30'38.9\"E",
+   "distanceKm": 7.3,
+   "ascentM": 29,
+   "descentM": 36,
+   "mapUrl": "https://maps.app.goo.gl/2fU9t3JN59okoEVT6"
+  },
+  {
+   "leg": 26,
+   "slot": "F",
+   "code": "F3",
+   "start": "23°53'23.2\"N 121°30'38.9\"E",
+   "end": "23°56'43.8\"N 121°30'21.4\"E",
+   "distanceKm": 7,
+   "ascentM": 88,
+   "descentM": 26,
+   "mapUrl": "https://maps.app.goo.gl/Jd9jtnjuJ94WR4dj7"
+  },
+  {
+   "leg": 27,
+   "slot": "G",
+   "code": "G3",
+   "start": "23°56'43.8\"N 121°30'21.4\"E",
+   "end": "23°57'03.2\"N 121°33'42.5\"E",
+   "distanceKm": 7.9,
+   "ascentM": 3,
+   "descentM": 85,
+   "mapUrl": "https://maps.app.goo.gl/BhC9T6nyLVvyEiKj6"
+  },
+  {
+   "leg": 28,
+   "slot": "H",
+   "code": "H3",
+   "start": "23°57'03.2\"N 121°33'42.5\"E",
+   "end": "23°58'00.4\"N 121°36'33.0\"E",
+   "distanceKm": 7,
+   "ascentM": 0,
+   "descentM": 47,
+   "mapUrl": "https://maps.app.goo.gl/gmVTTnXMcaXCNhDQ6"
+  },
+  {
+   "leg": 29,
+   "slot": "I",
+   "code": "I3",
+   "start": "23°58'00.4\"N 121°36'33.0\"E",
+   "end": "24°00'47.0\"N 121°38'09.1\"E",
+   "distanceKm": 7.4,
+   "ascentM": 52,
+   "descentM": 37,
+   "mapUrl": "https://maps.app.goo.gl/udr6g357Ddxn9r4m8"
+  },
+  {
+   "leg": 30,
+   "slot": "J",
+   "code": "J3",
+   "start": "24°00'47.0\"N 121°38'09.1\"E",
+   "end": "24°01'56.9\"N 121°37'38.8\"E",
+   "distanceKm": 3.6,
+   "ascentM": 19,
+   "descentM": 36,
+   "mapUrl": "https://maps.app.goo.gl/ooGLAZRH5KFz6Tu38"
+  }
+ ],
+ "slots": [
+  {
+   "slot": "A",
+   "stars": "★☆☆☆☆",
+   "grade": "C 級（標準巡航組）"
+  },
+  {
+   "slot": "B",
+   "stars": "★★☆☆☆",
+   "grade": "C 級（標準巡航組）"
+  },
+  {
+   "slot": "C",
+   "stars": "★★★★★",
+   "grade": "S 級（爬升魔王）"
+  },
+  {
+   "slot": "D",
+   "stars": "★★★☆☆",
+   "grade": "B 級（下坡破壞型）"
+  },
+  {
+   "slot": "E",
+   "stars": "★★☆☆☆",
+   "grade": "C 級（標準巡航組）"
+  },
+  {
+   "slot": "F",
+   "stars": "★☆☆☆☆",
+   "grade": "C 級（標準巡航組）"
+  },
+  {
+   "slot": "G",
+   "stars": "★★★★☆",
+   "grade": "A 級（耐力高負載）"
+  },
+  {
+   "slot": "H",
+   "stars": "★★☆☆☆",
+   "grade": "C 級（標準巡航組）"
+  },
+  {
+   "slot": "I",
+   "stars": "★★★★☆",
+   "grade": "A 級（耐力高負載）"
+  },
+  {
+   "slot": "J",
+   "stars": "★☆☆☆☆",
+   "grade": "C 級（標準巡航組）"
+  }
+ ]
+}

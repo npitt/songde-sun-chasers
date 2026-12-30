@@ -21,7 +21,7 @@ function parsePrepChecks_(text) {
 
 /** 給前端的資料：{ 項目代號: 勾選者暱稱 }，不含信箱。 */
 function prepDto_(checks) {
-  var nicknames = nicknamesByEmail_();
+  var nicknames = placeNicknames_();
   var out = {};
   Object.keys(checks).forEach(function (key) { out[key] = nicknames[checks[key]] || '隊員'; });
   return { checks: out };
@@ -46,3 +46,6 @@ function actionSetPrepCheck_(user, params) {
     return prepDto_(checks);
   });
 }
+
+/** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
+var FILE_VERSION_PREP = 'relay-v2-20270106';

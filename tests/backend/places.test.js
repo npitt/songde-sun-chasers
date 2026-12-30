@@ -149,7 +149,8 @@ describe('貼上地圖連結自動帶出店名 lookupPlace', () => {
     withHops(b, { [MAP]: 404, [other]: 'https://www.google.com/maps/place/22.7636,121.0395/@22.76,121.03,17z' });
     assert.equal(b.call('lookupPlace', m, { mapUrl: MAP }).data.name, '');
     assert.equal(b.call('lookupPlace', m, { mapUrl: other }).data.name, '');
-    assert.equal(b.call('lookupPlace', m, { mapUrl: 'https://www.google.com/maps/place/%E6%9D%B1%ZZ/@1,2' }).data.name, '');
+    // 編碼壞掉的網址在 v2 的連結檢查就會被擋下
+    assert.equal(code(b.call('lookupPlace', m, { mapUrl: 'https://www.google.com/maps/place/%E6%9D%B1%ZZ/@1,2' })), 'BAD_REQUEST');
     b.state.fault = (url) => { if (url.includes('goo.gl')) throw new Error('network'); return undefined; };
     assert.deepEqual(b.call('lookupPlace', m, { mapUrl: MAP }).data, { mapUrl: MAP, name: '', category: 'food' });
   });
@@ -167,9 +168,10 @@ describe('貼上地圖連結自動帶出店名 lookupPlace', () => {
   test('名稱過長會截短、控制字元清掉；不是 Google 地圖的連結與空白一律拒絕；親友不能用', () => {
     const { b, g, m } = world();
     const asked = withHops(b, {});
-    const long = b.call('lookupPlace', m, { mapUrl: `https://www.google.com/maps/place/${encodeURIComponent(`店\u0001${'長'.repeat(90)}`)}/@1,2` }).data.name;
-    assert.equal(long.length <= 60, true);
-    assert.doesNotMatch(long, /\u0001/);
+    const long = b.call('lookupPlace', m, { mapUrl: `https://www.google.com/maps/place/${`Shop${'x'.repeat(90)}`}/@1,2` }).data.name;
+    assert.equal(long.length, 60);
+    // 含控制字元的網址在連結檢查就會被擋下
+    assert.equal(code(b.call('lookupPlace', m, { mapUrl: 'https://www.google.com/maps/place/%E5%BA%97%01/@1,2' })), 'BAD_REQUEST');
     for (const mapUrl of ['', '   ', 'https://evil.example.com/maps', 'http://maps.app.goo.gl/abcde', undefined, 5]) {
       assert.equal(code(b.call('lookupPlace', m, { mapUrl })), 'BAD_REQUEST', String(mapUrl));
     }

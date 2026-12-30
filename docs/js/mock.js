@@ -1,6 +1,11 @@
 // Mock 後端：記憶體假資料，依 API 契約模擬權限與上傳流程。重新整理即還原。
 import { ApiError } from './api.js';
 import { mockRole } from './session.js';
+import {
+  SLOTS, slotOf, legsOfSlot, effectiveLegs, normalizeConfig, CONFIG_RANGE, isMapUrl, num, toMs,
+} from './relay-calc.js';
+import { SEED_LEGS } from './relay-seed.js';
+import { reduceTrack, outcomeOf } from './track-core.js';
 
 const CHUNK = 256 * 1024;
 const RANK = { guest: 1, member: 2, admin: 3 };
@@ -24,7 +29,8 @@ const users = [
 users[0].fixedAdmin = true;
 let roster = ['隊長', ...NUMS.map((n) => `隊員${n}`), '隊員十'];
 const PERSONA = {
-  admin: 'captain@example.com', member: 'runner1@example.com', guest: 'friend1@example.com',
+  admin: 'captain@example.com', member: 'runner1@example.com', captainb: 'runner5@example.com',
+  teammate: 'runner2@example.com', guest: 'friend1@example.com',
   pending: 'newbie1@example.com', revoked: 'former@example.com',
 };
 const runners = () => users.filter((u) => u.status === 'approved' && u.role !== 'guest' && u.nickname).map((u) => u.nickname);
@@ -42,15 +48,25 @@ const media = Array.from({ length: 45 }, (_, i) => {
 });
 
 let version = 1;
-let startTime = '2027-04-10T06:00:00+08:00';
+let startTime = '2027-04-10T08:00:00+08:00';
 let cars = { A: '駕駛 隊長；乘客 隊員一、隊員二、隊員三、隊員四', B: '駕駛 隊員五；乘客 隊員六、隊員七、隊員八、隊員九' };
-let legs = Array.from({ length: 30 }, (_, i) => ({
-  leg: i + 1, section: `示範區段 ${i + 1}`, distanceKm: 6.5 + (i % 4) * 0.4,
-  runner: i % 10 === 0 ? '隊長' : `隊員${NUMS[(i % 10) - 1]}`, car: Math.floor(i / 5) % 2 ? 'B' : 'A',
-  paceMinPerKm: i < 24 ? 6 + (i % 3) * 0.5 : null, note: i === 0 ? '示範備註：起跑棒' : '',
+let slots = SLOTS.map((slot, i) => ({ slot, runner: i ? `隊員${NUMS[i - 1]}` : '隊長', car: i < 5 ? 'A' : 'B', paceMinPerKm: 6 }));
+// 刻意留下和線上資料類似的狀況，用來示範匯入：第 13 棒與試算表不同，最後三棒缺坡度、座標與連結
+let legs = SEED_LEGS.map((seed, i) => ({
+  ...seed, section: `示範區段 ${i + 1}`, runner: slots[i % 10].runner, car: slots[i % 10].car, paceMinPerKm: 6,
+  note: i === 0 ? '示範備註：起跑棒' : i === 5 ? '示範備註：腹地小，沒有大型停車場' : '',
+  ...(i === 12 ? { distanceKm: 8, ascentM: null, descentM: null, note: '示範備註：難王棒，爬升約 440 m' } : {}),
+  ...(i === 15 ? { runner: '隊員七' } : {}),
+  ...(i >= 27 ? { ascentM: null, descentM: null, start: '', end: '', mapUrl: '' } : {}),
 }));
+let config = normalizeConfig({});
+let captains = { A: ['runner1@example.com'], B: ['runner5@example.com'] };
+let routeUnlockUntil = null;
+let relayLog = [];
 
-let trackLog = [];
+let trackRun = 'r0';
+let racePlan = null;
+const trackEvents = [];
 const shareLinks = { 'runner2@example.com': 'https://maps.app.goo.gl/DemoLink12345' };
 const SHARE_LINK = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
 
@@ -59,7 +75,7 @@ const places = [
   { id: 'p2', category: 'food', name: '示範麵店', mapUrl: '', note: '', ownerEmail: 'runner2@example.com', deleted: false },
 ];
 const placeDto = (p, me) => ({
-  id: p.id, category: p.category, name: p.name, mapUrl: p.mapUrl, note: p.note,
+  id: p.id, category: p.category, name: p.name, mapUrl: isMapUrl(p.mapUrl) ? p.mapUrl : '', hasStoredUrl: p.mapUrl !== '' && !isMapUrl(p.mapUrl), note: p.note,
   addedBy: users.find((u) => u.email === p.ownerEmail)?.nickname || '未設定暱稱', mine: p.ownerEmail === me.email,
 });
 
@@ -98,6 +114,125 @@ const session = (me, id) => {
   const s = sessions.get(id);
   return s && s.email === me.email ? s : fail('NOT_FOUND');
 };
+
+const LEG_FIELDS = ['section', 'distanceKm', 'runner', 'car', 'paceMinPerKm', 'note', 'ascentM', 'descentM', 'start', 'end', 'mapUrl'];
+const ROUTE_FIELDS = ['distanceKm', 'ascentM', 'descentM', 'start', 'end', 'mapUrl'];
+const isActive = (u) => !!u && u.status === 'approved' && u.role !== 'guest' && !!u.nickname;
+const captainCar = (me) => (isActive(me) && ['A', 'B'].find((car) => captains[car].includes(me.email))) || '';
+const ownSlots = (me) => (isActive(me) ? slots.filter((x) => x.runner === me.nickname).map((x) => x.slot) : []);
+const routeUnlocked = () => !!routeUnlockUntil && Date.parse(routeUnlockUntil) > Date.now();
+const trackNow = () => reduceTrack(trackEvents, trackRun);
+const isStarted = (n) => trackNow().current >= n; // 漏報的中間棒次也算已開始
+const same = (a, b) => (a ?? '') === (b ?? '') || (num(a) !== null && num(a) === num(b));
+
+function checkLegField(where, field, value) {
+  const bad = (text) => fail('BAD_REQUEST', `${where}${text}`);
+  const inRange = (min, max) => value === null || (typeof value === 'number' && value >= min && value <= max);
+  if (field === 'distanceKm' && !inRange(0, 300)) bad('「距離」需為 0–300 公里的數字');
+  if (field === 'paceMinPerKm' && !inRange(1, 60)) bad('「配速」需為 1–60 分/公里');
+  if (/^(ascent|descent)M$/.test(field) && !(value === null || (Number.isInteger(value) && inRange(0, 5000)))) bad('的坡度需為 0–5000 的整數');
+  if (field === 'mapUrl' && value !== '' && !isMapUrl(value)) bad('的地圖連結只接受 Google 地圖網址');
+  if (field === 'runner' && value !== '' && !runners().includes(value)) bad('的跑者不在隊員名單內');
+  if (/^(section|note)$/.test(field) && String(value).length > 200) bad('的文字最多 200 字');
+  if (/^(start|end)$/.test(field) && String(value).length > 60) bad('的座標最多 60 字');
+}
+/** 改棒位並帶出三棒：只寫未開始、且空白或等於舊棒位值的棒次；其餘視為單棒指定而保留。 */
+function writeSlot(target, slot, field, value, overwrite, admin = true) {
+  const changed = [];
+  for (const n of legsOfSlot(slot.slot)) {
+    const leg = target[n - 1];
+    if (isStarted(n) || !(overwrite || (leg[field] ?? '') === '' || same(leg[field], slot[field]))) continue;
+    if (!admin && leg.runner && leg.runner !== slot.runner) continue; // 已換人的棒次，隊員不能動
+    leg[field] = value;
+    changed.push(n);
+  }
+  slot[field] = value;
+  return changed;
+}
+function writeLog(me, action, changes) {
+  relayLog = [...changes.map((c) => ({ at: new Date().toISOString(), by: me.nickname, action, ...c })), ...relayLog];
+}
+/** 寫入事件；第 1 棒出發時凍結原計畫，復原後重新出發會重寫。 */
+function addEvent(event) {
+  trackEvents.push(event);
+  const first = trackNow().handoffs.find((x) => x.count === 0);
+  if (!first) racePlan = null;
+  else if (!racePlan) {
+    racePlan = {
+      eventId: first.eventId, startTime, config,
+      legs: effectiveLegs(legs, slots).map((l) => [l.distanceKm, l.ascentM, l.descentM, l.paceMinPerKm]),
+    };
+  }
+}
+function checkUndo(me, event) {
+  const target = trackEvents.find((e) => e.id === event.refId && e.kind === 'handoff') || fail('BAD_REQUEST', '找不到要復原的紀錄');
+  if (target.count !== event.count) fail('BAD_REQUEST', '找不到要復原的紀錄');
+  if (me.role !== 'admin') {
+    if (target.by !== me.nickname) fail('FORBIDDEN', '只能復原自己回報的打卡');
+    if (Math.abs(Date.parse(event.deviceAt) - Date.parse(target.deviceAt)) > 35000) fail('BAD_REQUEST', '已超過可以復原的時間，請聯絡隊長更正');
+  }
+  // 沒有被採用的回報不影響後面的棒次，隨時可以復原
+  const { handoffs } = trackNow();
+  const used = handoffs.some((x) => x.eventId === target.id);
+  if (used && handoffs.some((x) => x.count === event.count + 1)) fail('BAD_REQUEST', '下一棒已經交接，不能復原，請聯絡隊長更正');
+}
+const handoffLabel = (count) => (count === 0 ? '第 1 棒出發' : count === 30 ? '抵達終點' : `第 ${count} 次交接`);
+/** 隊長更正後順序不合時的說明；handoffs 是更正之前的有效交接，conflicts 是更正之後的衝突。 */
+function fixWarning(handoffs, conflicts, event) {
+  const at = Date.parse(event.at);
+  const before = handoffs.filter((x) => x.count < event.count && Date.parse(x.at) > at).at(-1);
+  if (before) return `這個時間早於${handoffLabel(before.count)}，因此沒有採用，這次交接已標示為待確認`;
+  const broken = handoffs.filter((x) => x.count > event.count && Date.parse(x.at) < at);
+  if (!broken.length) return '更正後的時間順序不合，相關的交接已標示為待確認';
+  const marked = conflicts.some((c) => broken.some((x) => x.count === c.count));
+  return `這個時間晚於${handoffLabel(broken[0].count)}${marked ? '，後面的交接已標示為待確認' : '，那次交接已改用另一筆回報的時間'}`;
+}
+/** 補登的時間必須在前後兩次有效交接之間，否則會讓別的交接失效。 */
+function checkLate(event) {
+  const { handoffs } = trackNow();
+  const at = Date.parse(event.at);
+  const before = handoffs.filter((x) => x.count < event.count).at(-1);
+  const after = handoffs.find((x) => x.count > event.count);
+  if ((before && at < Date.parse(before.at)) || (after && at > Date.parse(after.at))) fail('BAD_REQUEST', '補登的時間必須在前後兩次交接之間');
+}
+/** 某次交接目前未復原的回報；隊長裁決會取代它之前的全部。 */
+function liveReports(count) {
+  let live = [];
+  for (const e of trackEvents.filter((x) => x.run === trackRun)) {
+    if (e.kind === 'undo') live = live.filter((x) => x.kind !== 'handoff' || x.id !== e.refId);
+    else if (e.count === count && e.kind === 'handoff') live.push(e);
+    else if (e.count === count && e.kind === 'fix') live = e.at === null ? [] : [e];
+  }
+  return live;
+}
+/** 舊格式打卡（沒有 eventId）：筆數必須相同，復原是移除最後一筆。 */
+function oldCheckIn(me, { count, undo, at }) {
+  const { log } = trackNow();
+  if (count !== log.length) fail('CONFLICT', '其他人剛剛已經更新打卡紀錄，畫面已不是最新，請重新整理');
+  const base = { id: `old-${trackEvents.length}`, run: trackRun, by: me.nickname, car: captainCar(me) };
+  if (undo) {
+    if (!log.length) fail('BAD_REQUEST', '目前沒有可以復原的打卡');
+    const reports = liveReports(count - 1);
+    const single = reports.length === 1 && reports[0].kind === 'handoff';
+    if (me.role !== 'admin' && !(single && reports[0].by === me.nickname)) fail('FORBIDDEN', '只能復原自己回報的打卡；兩車都有回報或隊長已更正時，請聯絡隊長處理');
+    addEvent(single ? { ...base, kind: 'undo', count: count - 1, at: new Date().toISOString(), refId: reports[0].id } : { ...base, kind: 'fix', count: count - 1, at: null });
+  } else {
+    if (log.length >= 31) fail('BAD_REQUEST', '已經抵達終點，沒有下一棒可以打卡');
+    const time = at ? Date.parse(at) : Date.now();
+    if (Number.isNaN(time) || time > Date.now() + 60000) fail('BAD_REQUEST', '打卡時間不可以是未來的時間');
+    if (log.length && time < Date.parse(log.at(-1))) fail('BAD_REQUEST', '打卡時間不可以早於上一棒的出發時間');
+    addEvent({ ...base, kind: 'handoff', count, at: new Date(time).toISOString() });
+  }
+  return { log: trackNow().log };
+}
+function trackState(me) {
+  const { current, conflicts, ...state } = trackNow();
+  return {
+    ...state, now: new Date().toISOString(), v: 2, run: trackRun, legsVersion: version,
+    canHandoff: me.role === 'admin' || !!captainCar(me), plan: racePlan,
+    ...(RANK[me.role] >= RANK.member ? { conflicts } : {}),
+  };
+}
 
 const actions = {
   me(me) {
@@ -178,20 +313,152 @@ const actions = {
   },
   getLegs(me) {
     requireRole(me, 'guest');
-    return { version, startTime, cars, legs, runners: runners() };
+    const names = (emails) => emails.map((e) => users.find((u) => u.email === e)).filter(isActive).map((u) => u.nickname);
+    const car = captainCar(me);
+    return {
+      version, startTime, cars, runners: runners(), schema: 2,
+      legs: effectiveLegs(legs, slots), slots, config,
+      captains: { A: names(captains.A), B: names(captains.B) },
+      routeUnlockUntil: routeUnlocked() ? routeUnlockUntil : null,
+      perms: { admin: me.role === 'admin', captain: !!car, car, slots: ownSlots(me) },
+      ...(me.role === 'admin' ? { roster } : {}),
+    };
   },
   saveLegs(me, params) {
     requireRole(me, 'member');
     if (params.version !== version) fail('CONFLICT');
-    legs = clone(params.legs);
-    startTime = params.startTime;
-    if (params.cars) cars = { ...cars, ...params.cars };
-    version += 1;
+    const admin = me.role === 'admin';
+    const changes = [];
+    const draftSlots = clone(slots);
+    const draftLegs = clone(legs);
+    const deny = () => fail('FORBIDDEN', '只有隊長可以修改這些欄位');
+    const log = (target, field, oldValue, newValue) => changes.push({ target, field, oldValue, newValue });
+    const unlocked = params.unlockRoute ?? routeUnlocked(); // 同一次請求可以解鎖並修改
+    const checkStarted = (n) => {
+      if (isStarted(n) && !(admin && params.fixStarted === true)) fail('LOCKED', `第 ${n} 棒已經開始，只有隊長可以更正`);
+    };
+    for (const item of params.slots || []) {
+      const slot = draftSlots.find((x) => x.slot === item.slot) || fail('BAD_REQUEST', '棒位有誤');
+      const ownPace = slot.runner === me.nickname;
+      for (const field of ['runner', 'car', 'paceMinPerKm']) {
+        if (item[field] === undefined || (same(item[field], slot[field]) && !item.overwrite)) continue;
+        checkLegField(`棒位 ${slot.slot}`, field, item[field]);
+        if (!admin && !(field === 'paceMinPerKm' && ownPace)) deny();
+        if (!admin && (item[field] ?? '') === '') fail('BAD_REQUEST', `棒位 ${slot.slot} 的配速不可清成空白`);
+        log(`棒位 ${slot.slot}`, field, slot[field], item[field]);
+        writeSlot(draftLegs, slot, field, item[field], admin && item.overwrite === true, admin);
+      }
+    }
+    const shown = effectiveLegs(draftLegs, draftSlots);
+    for (const item of params.legs || []) {
+      const leg = draftLegs[item.leg - 1] || fail('BAD_REQUEST', '棒次有誤');
+      for (const field of LEG_FIELDS) {
+        const value = item[field];
+        if (value === undefined || same(value, leg[field]) || same(value, shown[item.leg - 1][field])) continue;
+        checkLegField(`第 ${leg.leg} 棒`, field, value);
+        if (ROUTE_FIELDS.includes(field)) {
+          if (!admin) deny();
+          if (isStarted(1) && !unlocked) fail('LOCKED', '比賽已開始，路段資料已鎖定，請先解鎖');
+        } else if (['runner', 'car', 'paceMinPerKm'].includes(field)) {
+          if (!admin && field !== 'paceMinPerKm') deny();
+          const runner = shown[item.leg - 1].runner;
+          if (!admin && runner !== me.nickname) {
+            fail('FORBIDDEN', ownSlots(me).includes(slotOf(leg.leg)) ? `第 ${leg.leg} 棒已改由「${runner}」跑，不能修改這一棒的配速`
+              : `只能修改自己要跑的棒次的配速（第 ${leg.leg} 棒由隊長修改）`);
+          }
+          checkStarted(leg.leg);
+          if (!admin && (value ?? '') === '') fail('BAD_REQUEST', `第 ${leg.leg} 棒的配速不可清成空白`);
+        }
+        log(`第 ${leg.leg} 棒`, field, leg[field], value);
+        leg[field] = value;
+      }
+    }
+    let nextStart = startTime;
+    if (params.startTime !== undefined && toMs(params.startTime) !== toMs(startTime)) {
+      if (!admin) deny();
+      checkStarted(1);
+      log('設定', 'startTime', startTime, params.startTime);
+      nextStart = params.startTime;
+    }
+    let nextConfig = config;
+    for (const [key, value] of Object.entries(params.config || {})) {
+      if (JSON.stringify(value) === JSON.stringify(config[key])) continue;
+      if (!admin) deny();
+      const range = CONFIG_RANGE[key];
+      if (range && !(value >= range[0] && value <= range[1])) fail('BAD_REQUEST', `「${key}」需為 ${range[0]}–${range[1]}`);
+      log('設定', key, JSON.stringify(config[key]), JSON.stringify(value));
+      nextConfig = { ...nextConfig, [key]: value };
+    }
+    let nextCaptains = captains;
+    if (params.captains) {
+      if (!admin) deny();
+      nextCaptains = { ...captains };
+      for (const car of ['A', 'B']) {
+        const names = params.captains[car];
+        if (!names) continue;
+        if (names.length > 2) fail('BAD_REQUEST', '每車最多 2 位車長');
+        const next = names.map((name) => users.find((u) => isActive(u) && u.nickname === name)?.email || fail('BAD_REQUEST', `找不到隊員「${name}」`));
+        if (JSON.stringify(next) === JSON.stringify(captains[car])) continue;
+        log(`${car} 車`, 'captains', captains[car].map((e) => users.find((u) => u.email === e).nickname).join('、'), names.join('、'));
+        nextCaptains[car] = next;
+      }
+      if (nextCaptains.A.some((email) => nextCaptains.B.includes(email))) fail('BAD_REQUEST', '同一人不可同時擔任兩台車的車長');
+    }
+    for (const car of ['A', 'B']) {
+      if (params.cars?.[car] !== undefined && params.cars[car] !== cars[car]) log(`${car} 車`, 'cars', cars[car], params.cars[car]);
+    }
+    if (params.unlockRoute !== undefined) {
+      if (!admin) deny();
+      routeUnlockUntil = params.unlockRoute ? new Date(Date.now() + 15 * 60000).toISOString() : null;
+      log('設定', 'unlockRoute', '', params.unlockRoute ? '解鎖 15 分鐘' : '上鎖');
+    }
+    slots = draftSlots;
+    legs = draftLegs;
+    startTime = nextStart;
+    config = normalizeConfig(nextConfig);
+    captains = nextCaptains;
+    cars = { ...cars, ...params.cars };
+    // 舊格式（整表送回）一律升版，新格式沒有改變時不升版
+    const oldFormat = !['slots', 'config', 'captains', 'unlockRoute', 'fixStarted'].some((k) => params[k] !== undefined);
+    if (changes.length || oldFormat) version += 1;
+    writeLog(me, 'saveLegs', changes);
     return { version };
+  },
+  setPace(me, { slot: key, paceMinPerKm, expected }) {
+    requireRole(me, 'member');
+    const slot = slots.find((x) => x.slot === key) || fail('BAD_REQUEST', '棒位有誤');
+    checkLegField(`棒位 ${key}`, 'paceMinPerKm', paceMinPerKm);
+    if (me.role !== 'admin' && slot.runner !== me.nickname) fail('FORBIDDEN', '只能修改自己棒位的配速');
+    if (same(paceMinPerKm, slot.paceMinPerKm)) return { version, changed: [] }; // 重送
+    if (!same(expected, slot.paceMinPerKm)) fail('CONFLICT', '這個棒位的配速剛被修改過，請再確認一次');
+    writeLog(me, 'setPace', [{ target: `棒位 ${key}`, field: 'paceMinPerKm', oldValue: slot.paceMinPerKm, newValue: paceMinPerKm }]);
+    const changed = writeSlot(legs, slot, 'paceMinPerKm', paceMinPerKm, false, me.role === 'admin');
+    version += 1;
+    return { version, changed };
+  },
+  applyCalibration(me, { runner, afterLeg, paceMinPerKm, expected }) {
+    requireRole(me, 'member');
+    checkLegField('建議配速', 'paceMinPerKm', paceMinPerKm);
+    if (me.role !== 'admin' && !captainCar(me)) fail('FORBIDDEN', '只有隊長或車長可以套用建議配速');
+    const targets = effectiveLegs(legs, slots).filter((l) => l.leg > afterLeg && !isStarted(l.leg) && l.runner === runner);
+    const pending = targets.filter((l) => !same(l.paceMinPerKm, paceMinPerKm));
+    if (!pending.length && targets.length) return { version, changed: [] };
+    const seen = new Map((expected || []).map((e) => [e.leg, e.paceMinPerKm]));
+    const matches = seen.size === targets.length && targets.every((l) => seen.has(l.leg) && (!pending.includes(l) || same(seen.get(l.leg), l.paceMinPerKm)));
+    if (!matches) fail('CONFLICT', '後面的棒次或配速剛剛已有變動，請重新載入後再確認');
+    if (!pending.length) return { version, changed: [] };
+    writeLog(me, 'applyCalibration', pending.map((l) => ({ target: `第 ${l.leg} 棒`, field: 'paceMinPerKm', oldValue: l.paceMinPerKm, newValue: paceMinPerKm })));
+    pending.forEach((l) => { legs[l.leg - 1].paceMinPerKm = paceMinPerKm; });
+    version += 1;
+    return { version, changed: pending.map((l) => l.leg) };
+  },
+  listRelayLog(me, { limit = 100 }) {
+    requireRole(me, 'admin');
+    return { entries: relayLog.slice(0, Math.min(limit, 200)) };
   },
   getTrack(me) {
     requireRole(me, 'guest');
-    const out = { log: trackLog, now: new Date().toISOString() };
+    const out = trackState(me);
     if (RANK[me.role] >= RANK.member) {
       out.myLink = shareLinks[me.email] || '';
       out.links = users.filter((u) => u.status === 'approved' && u.role !== 'guest' && u.nickname && shareLinks[u.email])
@@ -199,25 +466,54 @@ const actions = {
     }
     return out;
   },
-  checkIn(me, { count, undo, at }) {
+  checkIn(me, params) {
     requireRole(me, 'member');
-    if (count !== trackLog.length) fail('CONFLICT', '其他人剛剛已經更新打卡紀錄，畫面已不是最新，請重新整理');
-    if (undo) {
-      if (!trackLog.length) fail('BAD_REQUEST', '目前沒有可以復原的打卡');
-      trackLog = trackLog.slice(0, -1);
-    } else {
-      if (trackLog.length >= 31) fail('BAD_REQUEST', '已經抵達終點，沒有下一棒可以打卡');
-      const time = at ? Date.parse(at) : Date.now();
-      if (Number.isNaN(time) || time > Date.now() + 60000) fail('BAD_REQUEST', '打卡時間不可以是未來的時間');
-      if (trackLog.length && time < Date.parse(trackLog.at(-1))) fail('BAD_REQUEST', '打卡時間不可以早於上一棒的出發時間');
-      trackLog = [...trackLog, new Date(time).toISOString()];
+    const { eventId, run, kind, count, deviceAt, sentAt } = params;
+    if (eventId && !(deviceAt && sentAt && (kind !== 'fix' || params.at !== undefined))) fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
+    if (!Number.isInteger(count) || count < 0 || count > 31) fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
+    if (me.role !== 'admin' && !captainCar(me)) fail('FORBIDDEN', '只有隊長或車長可以打卡');
+    if (!eventId) return oldCheckIn(me, params);
+    if (count > 30 || !['handoff', 'undo', 'delay', 'ready', 'fix'].includes(kind)) fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
+    const skew = Date.now() - Date.parse(sentAt);
+    let at = Date.parse(deviceAt) + (Math.abs(skew) > 120000 ? skew : 0);
+    if (params.at !== undefined && params.at !== null) {
+      at = Date.parse(params.at);
+      if (Number.isNaN(at) || at > Date.now() + 60000) fail('BAD_REQUEST', '補登的時間不可以是未來的時間');
     }
-    return { log: trackLog };
+    const event = {
+      id: eventId, run, kind, count, deviceAt, by: me.nickname, car: params.field === 'arrived' && params.car ? params.car : captainCar(me),
+      at: kind === 'fix' && params.at === null ? null : new Date(Math.min(at, Date.now())).toISOString(),
+      delayMin: params.delayMin ?? null, reason: params.reason || '', refId: params.refId || '',
+      field: params.field || '', value: params.value === true, manual: kind === 'handoff' && params.at !== undefined,
+    };
+    const existing = trackEvents.find((e) => e.id === eventId);
+    if (existing && ['run', 'kind', 'count', 'deviceAt', 'by', 'delayMin', 'reason', 'refId', 'field', 'value', 'manual'].some((k) => existing[k] !== event[k])) {
+      fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
+    }
+    const outcome = outcomeOf(trackEvents, event, trackRun);
+    if (kind === 'handoff' && event.manual && !existing) checkLate(event);
+    if (outcome !== 'replayed' && outcome !== 'stale') {
+      if (kind === 'fix' && me.role !== 'admin') fail('FORBIDDEN', '只有隊長可以裁決或更正交接時間');
+      if (kind === 'delay' && !(Number.isInteger(event.delayMin) && event.delayMin >= 0 && event.delayMin <= 600)) fail('BAD_REQUEST', '延誤需為 0–600 分鐘');
+      if (kind === 'ready' && event.field === 'arrived' && !event.car) fail('BAD_REQUEST', '請指定是哪一台車');
+      if (kind === 'undo') checkUndo(me, event);
+    }
+    const { handoffs } = trackNow();
+    if (!existing) addEvent(event);
+    const warning = outcome !== 'conflict' ? ''
+      : kind === 'fix' ? fixWarning(handoffs, trackNow().conflicts, event)
+        : kind === 'undo' ? `已復原，但${handoffLabel(count)}剩下的回報時間和前後的交接不合，因此沒有採用，已標示為待確認` : '';
+    return { ...trackState(me), outcome, ...(warning ? { warning } : {}) };
   },
-  resetTrack(me) {
+  resetTrack(me, { confirm: word }) {
     requireRole(me, 'admin');
-    trackLog = [];
-    return { log: trackLog };
+    const since = Date.now() - toMs(startTime);
+    const recorded = Array.from({ length: 31 }, (_, n) => liveReports(n)).some((x) => x.length);
+    if ((recorded || (since > -2 * 3600e3 && since < 36 * 3600e3)) && word !== '清除') fail('BAD_REQUEST', '清除紀錄需要輸入「清除」');
+    writeLog(me, 'resetTrack', [{ target: '交棒紀錄', field: 'run', oldValue: trackRun, newValue: '新場次' }]);
+    trackRun = `r${Date.now().toString(36)}`;
+    racePlan = null;
+    return trackState(me);
   },
   setShareLink(me, { url }) {
     requireRole(me, 'member');
@@ -254,13 +550,15 @@ const actions = {
     if (url.includes('NoName')) name = '';
     return { mapUrl: url, name, category: /飯店|民宿|旅館|hotel/i.test(name) ? 'stay' : 'food' };
   },
-  savePlace(me, { id, category, name, mapUrl = '', note = '' }) {
+  savePlace(me, { id, category, name, mapUrl = '', note = '', clearUrl = false }) {
     requireRole(me, 'member');
     if (!['food', 'stay', 'trip', 'other'].includes(category) || !String(name || '').trim()) fail('BAD_REQUEST', '請填寫名稱');
     let place = id ? places.find((p) => p.id === id && !p.deleted) || fail('NOT_FOUND') : null;
     if (place && me.role !== 'admin' && place.ownerEmail !== me.email) fail('FORBIDDEN', '只能修改自己新增的地點');
     if (!place) { place = { id: `p${places.length + 1}`, ownerEmail: me.email, deleted: false }; places.push(place); }
-    Object.assign(place, { category, name: String(name).trim(), mapUrl, note });
+    // 和後端相同：保留著不合規則的原值時，空白表示沒有改動，要移除得明確指定
+    const keep = mapUrl === '' && !clearUrl && place.mapUrl && !isMapUrl(place.mapUrl);
+    Object.assign(place, { category, name: String(name).trim(), mapUrl: keep ? place.mapUrl : mapUrl, note });
     return placeDto(place, me);
   },
   deletePlace(me, { id }) {
@@ -282,6 +580,15 @@ const actions = {
     if (wanted) {
       const name = wanted[1].replace(/[。.!！?？]+$/, '').trim().slice(0, 60);
       return { reply: `要把「${name}」加進美食清單嗎？`, proposals: [{ category: 'food', name, note: '' }], remaining };
+    }
+    // 真的後端由模型判斷問的是第幾棒；示範模式用最簡單的比對代替
+    const asked = [...last.text.matchAll(/第\s*(\d{1,2})\s*棒/g)].map((m) => Number(m[1]));
+    if (asked.length && /幾點|何時|時間|待命|起跑|交棒/.test(last.text)) {
+      const what = /待命/.test(last.text) ? 'standby' : /起跑/.test(last.text) && !/交棒/.test(last.text) ? 'start' : /交棒|跑完/.test(last.text) && !/起跑/.test(last.text) ? 'end' : 'all';
+      const lookups = [...new Set(asked)].filter((leg) => leg >= 1 && leg <= 30).slice(0, 3).map((leg) => ({ leg, what }));
+      return lookups.length
+        ? { reply: `第 ${lookups.map((x) => x.leg).join('、')} 棒的時間在下面，是網站照棒次表算的。`, proposals: [], lookups, remaining }
+        : { reply: '只有第 1 到第 30 棒，請告訴我是第幾棒。', proposals: [], lookups: [], remaining };
     }
     const declined = messages.filter((m) => m.role === 'user' && /^（我按了「不用」/.test(m.text)).length;
     return { reply: `（示範回答）你問的是：${last.text}${declined ? `｜已知不加入 ${declined} 筆` : ''}`, proposals: [], remaining };
@@ -316,8 +623,8 @@ const actions = {
     const old = target.nickname;
     Object.assign(target, { status, role: role || target.role, nickname: next });
     target.approvedAt = status === 'approved' ? new Date().toISOString() : null;
-    if (old && next && old !== next && legs.some((l) => l.runner === old)) {
-      legs.forEach((l) => { if (l.runner === old) l.runner = next; });
+    if (old && next && old !== next && [...legs, ...slots].some((x) => x.runner === old)) {
+      [...legs, ...slots].forEach((x) => { if (x.runner === old) x.runner = next; });
       version += 1;
     }
     return target;
@@ -332,9 +639,10 @@ const actions = {
   },
 };
 
-export async function mockCall(action, params) {
+/** role 只供示範時模擬另一個人；平常用目前選的示範身分。 */
+export async function mockCall(action, params, role = mockRole()) {
   await wait();
-  const me = users.find((u) => u.email === PERSONA[mockRole()]) || fail('UNAUTHENTICATED');
+  const me = users.find((u) => u.email === PERSONA[role]) || fail('UNAUTHENTICATED');
   const handler = actions[action] || fail('BAD_REQUEST');
   return clone(handler(me, clone(params)));
 }

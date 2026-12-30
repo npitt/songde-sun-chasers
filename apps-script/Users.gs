@@ -155,12 +155,15 @@ function checkApprovedNickname_(users, user, nickname) {
 function renameRunner_(users, user, nickname) {
   // 未核准者的舊暱稱可能與某位隊員相同，此時棒次表上的名字屬於那位隊員，不可更動。
   if (!user.nickname || nicknameTaken_(users, user, user.nickname)) return;
-  var legs = loadLegs_();
-  legs.forEach(function (leg) {
-    if (leg.runner === user.nickname) leg.runner = nickname;
-  });
+  var settings = readSettings_();
   // 即使沒有棒次使用舊暱稱也遞增版本，避免正在編輯的人用舊名單存檔。
-  saveLegRows_(legs, readSettings_().legsVersion + 1);
+  writeSettings_({ legsVersion: settings.legsVersion + 1 });
+  // 只改跑者那一格；中途失敗時使用者的暱稱還沒變，重做一次即可補完。
+  (settings.relayReady ? ['Legs', 'Slots'] : ['Legs']).forEach(function (sheetName) {
+    readRecords_(sheetName).forEach(function (record) {
+      if (cellText_(record.runner) === user.nickname) writeCells_(sheetName, record.row, { runner: nickname });
+    });
+  });
 }
 
 function actionAdminStats_() {
@@ -175,3 +178,6 @@ function actionAdminStats_() {
     pendingCount: users.filter(function (u) { return u.status === 'pending'; }).length
   };
 }
+
+/** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
+var FILE_VERSION_USERS = 'relay-v2-20270106';

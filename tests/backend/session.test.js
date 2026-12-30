@@ -30,6 +30,10 @@ describe('網站登入憑證 signIn', () => {
     const g = signedIn(b, 'g@example.com', 'guest', '親友');
     b.advance(5 * HOUR);
     assert.equal(withSession(b, s.sessionToken, 'me').data.email, 'm@example.com');
+    // 棒次表 v2：隊員被指定為車長後才能打卡
+    assert.equal(code(withSession(b, s.sessionToken, 'checkIn', { count: 0 })), 'FORBIDDEN');
+    const { version } = b.call('getLegs', b.admin()).data;
+    assert.equal(code(b.call('saveLegs', b.admin(), { version, captains: { A: ['隊員甲'], B: [] } })), 'OK');
     assert.equal(code(withSession(b, s.sessionToken, 'checkIn', { count: 0 })), 'OK');
     assert.equal(code(withSession(b, s.sessionToken, 'listUsers')), 'FORBIDDEN');
     assert.equal(code(withSession(b, g.sessionToken, 'checkIn', { count: 1 })), 'FORBIDDEN');

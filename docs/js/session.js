@@ -16,7 +16,8 @@ export const store = {
   },
 };
 
-export const MOCK_ROLES = ['admin', 'member', 'guest', 'pending', 'revoked'];
+// teammate：不是車長的一般隊員；captainb：B 車車長（member 是 A 車車長）
+export const MOCK_ROLES = ['admin', 'member', 'captainb', 'teammate', 'guest', 'pending', 'revoked'];
 
 const params = new URLSearchParams(location.search);
 if (params.get('mock') === '1') store.set('mock', '1');
@@ -40,15 +41,20 @@ export function mockRole() {
 }
 
 // 網站自己的登入憑證（3 天有效，開站時自動延長）存在 localStorage，
-// 這樣從 LINE 再點進來或開新分頁都不必重新登入；登出時清除。
+// 這樣從 LINE 再點進來或開新分頁都不必重新登入；登出時清除，其他分頁也跟著登出。
 const SESSION_KEY = 'session';
-let memorySession = null;
+let memorySession = null; // 只在 localStorage 不能寫入時使用
 function readSession() {
+  if (memorySession) return memorySession;
+  try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; /* 隱私模式或內容損壞 */ }
+}
+
+/** 憑證（s1.<內容>.<簽章>）裡寫的信箱；讀不出來時為空字串。只用來比對是不是同一人，真偽由後端判斷。 */
+function claimedEmail(token) {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch { /* 隱私模式或內容損壞 */ }
-  return memorySession;
+    const { e } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof e === 'string' ? e.toLowerCase() : '';
+  } catch { return ''; }
 }
 
 export function getToken() {
@@ -62,10 +68,29 @@ export function getToken() {
   return session.token;
 }
 
+// 後端以 me 確認過的憑證屬於誰。剛換上的憑證在確認前不可用來送出別人留下的紀錄。
+let verified = { token: '', email: '' };
+export function verifyToken(token, email) { verified = { token, email: String(email || '').toLowerCase() }; }
+/** 目前憑證是不是這個人的：true、false，或 null（還沒確認）。 */
+export function tokenBelongsTo(email) {
+  const token = getToken();
+  const owner = String(email).toLowerCase();
+  if (!token) return null;
+  const claimed = claimedEmail(token);
+  if (claimed && claimed !== owner) return false;
+  return verified.token === token ? verified.email === owner : null;
+}
+
+// 這一頁顯示的是誰。憑證存在 localStorage，別的分頁登入另一個帳號時，這一頁的憑證也會跟著變。
+let account = '';
+export function setAccount(email) { account = String(email || ''); }
+export const accountChanged = () => !!account && tokenBelongsTo(account) === false;
+
 /** session 是後端回傳的 { sessionToken, expiresAt }。 */
 export function setSession(session) {
-  memorySession = { token: session.sessionToken, expiresAt: session.expiresAt };
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(memorySession)); } catch { /* 隱私模式 */ }
+  const value = { token: session.sessionToken, expiresAt: session.expiresAt };
+  memorySession = null;
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(value)); } catch { memorySession = value; /* 隱私模式 */ }
 }
 export function clearToken() {
   if (isMock) return;

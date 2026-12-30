@@ -3,6 +3,7 @@
 import { api, errorText } from './api.js';
 import { initPage, fetchMe, hasRole } from './auth.js';
 import { h, select, toast, withBusy } from './ui.js';
+import { isMapUrl } from './relay-calc.js';
 
 initPage();
 
@@ -14,8 +15,6 @@ const CATEGORIES = [
   ['other', '其他', ''],
 ];
 const LIMITS = { name: 60, note: 200 }; // 與後端相同
-// 與後端相同；不符合的連結一律不做成超連結，改用名稱搜尋
-const MAP_URL = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|maps\.google\.com)(\/[^\s<>"'`\\]*)?$/;
 const searchUrl = (text) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`;
 const outLink = (href, label, cls) => h('a', { class: cls, href, target: '_blank', rel: 'noopener noreferrer' }, label);
 
@@ -55,10 +54,13 @@ async function start() {
     const name = h('input', { type: 'text', maxlength: LIMITS.name, value: item?.name || '', placeholder: '例如：東河包子' });
     const mapUrl = h('input', { type: 'url', inputmode: 'url', value: item?.mapUrl || '', placeholder: 'https://maps.app.goo.gl/…' });
     const note = h('input', { type: 'text', maxlength: LIMITS.note, value: item?.note || '', placeholder: '例如：第 9 棒附近，早上 6 點開' });
+    // 試算表裡有不合規則的原連結時，空白不代表移除，要勾選才會清掉
+    const clearUrl = item?.hasStoredUrl ? h('input', { type: 'checkbox' }) : null;
     const save = (event) => withBusy(event.currentTarget, async () => {
       const payload = { category: category.value, name: name.value.replace(/\s+/g, ' ').trim(), mapUrl: mapUrl.value.trim(), note: note.value.replace(/\s+/g, ' ').trim() };
+      if (clearUrl?.checked) payload.clearUrl = true;
       if (!payload.name) { toast('請填寫名稱。', 'error'); name.focus(); return; }
-      if (payload.mapUrl && !MAP_URL.test(payload.mapUrl)) {
+      if (payload.mapUrl && !isMapUrl(payload.mapUrl)) {
         toast('地圖連結請貼上 Google 地圖的分享連結；不確定就留空，會用名稱搜尋。', 'error');
         mapUrl.focus();
         return;
@@ -79,8 +81,10 @@ async function start() {
     let autoName = '';
     async function lookup() {
       const url = mapUrl.value.trim();
-      if (!url || url === looked || !MAP_URL.test(url)) return;
+      if (!url || url === looked || !isMapUrl(url)) return;
       looked = url;
+      // 名稱已經自己填好了就不用查，也避免查詢提示把下面的按鈕往下推、害剛好按下去的那一下落空
+      if (name.value.trim() && name.value !== autoName) { status.textContent = ''; return; }
       status.textContent = '讀取店名中…';
       try {
         const found = await api('lookupPlace', { mapUrl: url });
@@ -108,6 +112,9 @@ async function start() {
         field('Google 地圖連結', mapUrl), field('名稱', name),
         field('分類', category), field('備註（選填）', note)),
       status,
+      clearUrl ? h('div', {},
+        h('p', { class: 'muted' }, '這個地點原本的連結格式不支援，目前用名稱搜尋。貼上新連結會取代它。'),
+        h('label', { class: 'check-row' }, clearUrl, h('span', {}, '移除原本的連結'))) : null,
       h('p', { class: 'muted' }, '沒有連結也可以只填名稱，導航時會用名稱在 Google 地圖搜尋。'),
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn', onclick: save }, item ? '儲存修改' : '新增'),
@@ -116,7 +123,8 @@ async function start() {
 
   function row(place) {
     const mine = place.mine || hasRole(me, 'admin');
-    const href = MAP_URL.test(place.mapUrl) ? place.mapUrl : searchUrl(place.name);
+    // 不符合的連結一律不做成超連結，改用名稱搜尋
+    const href = isMapUrl(place.mapUrl) ? place.mapUrl : searchUrl(place.name);
     return h('li', { class: 'place' },
       h('div', { class: 'place-text' },
         h('strong', {}, place.name),

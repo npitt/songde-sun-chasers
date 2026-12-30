@@ -1,13 +1,14 @@
-import { initPage, fetchMe, loginControls, statusPanel, hasRole } from './auth.js';
-import { api, errorText } from './api.js';
+import { initPage, fetchMeOrCached, expiredNotice, loginControls, statusPanel, hasRole } from './auth.js';
+import { errorText } from './api.js';
 import { isMock } from './session.js';
-import { h, formatDateTime } from './ui.js';
-import { createTrack } from './track.js';
+import { h } from './ui.js';
+import { createRaceStore } from './race-store.js';
+import { createTrack, nextTurn, relayName } from './track.js';
+import { num, dateClock, span, finishCutoff } from './relay-calc.js';
 import { weatherFor } from './weather.js';
 import { ROUTE } from './route-data.js';
 import { moonPhase, moonPath, lunarDay } from './moon.js';
 import { racePhase } from './phase.js';
-import { estimate, toNumber, readLegsCache, writeLegsCache } from './legs.js';
 
 initPage();
 
@@ -27,29 +28,38 @@ if (entries) {
   entries.append(...[...entries.children].sort((a, b) => rank(a) - rank(b)));
 }
 
-
-const START = Date.parse('2027-04-10T06:00:00+08:00');
-const CLOSE = Date.parse('2027-04-11T13:00:00+08:00');
+// 未登入或後端沒有設定起跑時間時的預設；登入後改用後端的時間
+let startAt = Date.parse('2027-04-10T06:00:00+08:00');
+let closeAt = Date.parse('2027-04-11T13:00:00+08:00');
 const box = document.getElementById('countdown');
-const units = ['天', '時', '分', '秒'].map((label) => {
+const label = document.querySelector('.count-label');
+const units = ['天', '時', '分', '秒'].map((name) => {
   const value = h('span', { class: 'count-value' }, '0');
-  box.append(h('div', { class: 'count-unit' }, value, h('span', {}, label)));
-  return value;
+  return { value, el: h('div', { class: 'count-unit' }, value, h('span', {}, name)) };
 });
-let timer = 0;
+let phase = '';
 function tick() {
-  const left = START - Date.now();
-  if (left <= 0) {
-    box.replaceChildren(h('p', { class: 'count-done' }, Date.now() < CLOSE ? '賽事進行中！' : '賽事已結束'));
-    clearInterval(timer);
-    return;
+  const left = startAt - Date.now();
+  const next = left > 0 ? 'before' : Date.now() < closeAt ? '賽事進行中！' : '賽事已結束';
+  if (next !== phase) {
+    phase = next;
+    label.hidden = phase !== 'before';
+    box.replaceChildren(...(phase === 'before' ? units.map((u) => u.el) : [h('p', { class: 'count-done' }, phase)]));
   }
+  if (left <= 0) return;
   const s = Math.floor(left / 1000);
   [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60]
-    .forEach((n, i) => { units[i].textContent = i ? String(n).padStart(2, '0') : String(n); });
+    .forEach((n, i) => { units[i].value.textContent = i ? String(n).padStart(2, '0') : String(n); });
+}
+function useRaceTime({ startTime, config }) {
+  const time = Date.parse(startTime ?? '');
+  if (!Number.isNaN(time)) startAt = time;
+  closeAt = finishCutoff(startTime, config).at ?? closeAt;
+  label.textContent = `距離 ${dateClock(startAt)}（台灣時間）還有`;
+  tick();
 }
 tick();
-timer = setInterval(tick, 1000);
+setInterval(tick, 1000);
 
 // 首頁天空：依台灣時間移動太陽（06–18 時）或月亮（18–06 時）。
 // 天色分六段：破曉（偏紅）、日出（偏黃）、白天、日落（橘紅）、黃昏（紫紅）、夜晚。
@@ -164,64 +174,70 @@ runner?.addEventListener('click', () => {
   cheerTimer = setTimeout(() => { runner.classList.remove('cheered'); cheer.textContent = ''; }, 1500);
 });
 
-const ROLE_NAMES = { guest: '親友', member: '隊員', admin: '管理員' };
 const panel = document.getElementById('login');
+let content = panel; // 登入過期時，上方先放登入提示，內容改放在下面
 
 /**
- * 登入後的首頁：最上面是即時進度（可直接打卡、導航），接著是我的棒次。
- * 有上次的棒次表就先顯示，同時向後端更新；載入失敗不影響其他內容。
+ * 登入後的首頁：最上面是比賽狀態卡（可直接交棒、導航），接著是我的棒次。
+ * 有上次的資料就先顯示，同時向後端更新；載入失敗不影響其他內容。
  */
 async function renderToday(me) {
   const holder = h('div');
   const mine = h('div');
-  panel.replaceChildren(holder, h('section', { class: 'card today' },
+  content.replaceChildren(holder, h('section', { class: 'card today' },
     h('h2', {}, `嗨，${me.nickname || me.name || ''}`),
     mine,
     h('div', { class: 'btn-row' },
       h('a', { class: 'btn', href: './relay.html' }, '完整棒次表'),
       h('a', { class: 'btn btn-ghost', href: './gallery.html' }, hasRole(me, 'member') ? '相簿與上傳' : '相簿'))));
-  let legs = isMock ? null : readLegsCache(me.email);
-  let log = [];
-  let track = null;
+  const store = createRaceStore(me);
 
   function paintMine() {
     if (!hasRole(me, 'member')) { mine.replaceChildren(); return; } // 親友沒有自己的棒次
-    const times = estimate(legs.startTime, legs.legs, log);
-    const own = legs.legs.map((leg, i) => [leg, times[i]]).filter(([leg]) => me.nickname && leg.runner === me.nickname);
+    const { legs, startTime } = store.data;
+    const view = store.view();
+    const own = legs.filter((leg) => me.nickname && leg.runner === me.nickname);
+    const turn = nextTurn(view, legs, me.nickname, startTime);
+    const items = own.map((leg) => {
+      const km = num(leg.distanceKm);
+      const row = view.main.rows[leg.leg - 1];
+      const when = row.start === null ? '時間未定' : `${row.startActual ? '' : '預估 '}${dateClock(row.start)} 起跑`;
+      return h('li', {}, `第 ${leg.leg} 棒・${km === null ? '距離未填' : `${km} km`}${leg.car ? `・${leg.car} 車` : ''}・${when}`);
+    });
+    const left = turn && turn.standby !== null ? turn.standby - view.now : null;
     mine.replaceChildren(
       h('h3', {}, '我的棒次'),
-      own.length
-        ? h('ul', { class: 'my-legs' }, own.map(([leg, time]) => {
-          const km = toNumber(leg.distanceKm);
-          const when = time.start === null ? '時間未定'
-            : `${log.length >= leg.leg ? '' : '預估 '}${formatDateTime(new Date(time.start).toISOString())} 起跑`;
-          return h('li', {}, `第 ${leg.leg} 棒・${km === null ? '距離未填' : `${km} km`}${leg.car ? `・${leg.car} 車` : ''}・${when}`);
-        }))
-        : h('p', { class: 'muted' }, '還沒有排到你的棒次。'));
+      own.length ? h('ul', { class: 'my-legs' }, items) : h('p', { class: 'muted' }, '還沒有排到你的棒次。'),
+      turn && left !== null ? h('p', {}, `第 ${turn.leg.leg} 棒最晚 ${dateClock(turn.standby)} 到${relayName(turn.leg.leg - 1)}待命${view.main.current > 0 && left > 0 ? `，還可休息 ${span(left)}` : ''}。`) : '');
   }
+  let track = null;
   function start() {
-    track = createTrack(me, { getLegs: () => legs.legs, getStartTime: () => legs.startTime, onLog: (next) => { log = next; paintMine(); }, compact: true });
+    track = createTrack(me, { store, compact: true });
     holder.replaceChildren(track.el);
+    store.subscribe((what) => { if (what === 'legs') useRaceTime(store.data); if (what !== 'sync') paintMine(); });
+    useRaceTime(store.data);
     paintMine();
-    track.load();
+    store.start();
+    track.refresh();
+    track.load(progress);
   }
 
-  if (legs) start();
+  const cached = store.restore();
+  const progress = store.loadTrack(); // 和棒次表同時查，後端每次回應都要好幾秒
+  if (cached) start();
   else mine.replaceChildren(h('p', { class: 'loading', role: 'status' }, '載入中…'));
   try {
-    const latest = await api('getLegs', {}, { silent: true });
-    if (!isMock) writeLegsCache(me.email, latest);
-    legs = latest;
-    if (track) { track.refresh(); paintMine(); } else start();
+    await store.loadLegs({ silent: true });
+    if (!track) start();
   } catch (error) {
-    if (!legs) mine.replaceChildren(h('p', { class: 'muted' }, `暫時無法載入棒次（${errorText(error)}）`));
+    if (!cached) mine.replaceChildren(h('p', { class: 'muted' }, `暫時無法載入棒次（${errorText(error)}）`));
   }
 }
 
 async function renderLogin() {
   panel.replaceChildren(h('p', { class: 'loading', role: 'status' }, '確認登入狀態中…'));
   try {
-    const me = await fetchMe();
+    const me = await fetchMeOrCached();
     if (!me) {
       panel.replaceChildren(h('section', { class: 'card' },
         h('h2', {}, '隊員與親友登入'),
@@ -230,6 +246,9 @@ async function renderLogin() {
     } else if (!hasRole(me, 'guest')) {
       panel.replaceChildren(statusPanel(me, 'guest'));
     } else {
+      const expired = expiredNotice(me, () => location.reload());
+      content = expired ? h('div') : panel;
+      if (expired) panel.replaceChildren(expired, content);
       await renderToday(me);
     }
   } catch (error) {

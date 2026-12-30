@@ -6,6 +6,8 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 
 const GS_DIR = path.join(__dirname, '..', '..', 'apps-script');
+// 線上舊版（main）的後端程式快照，供版本切換、退版與相容測試用。
+const V1_DIR = path.join(__dirname, '..', 'fixtures', 'v1-backend');
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 const ADMIN = 'admin@example.com';
 const ACCESS_TOKEN = 'ya29.FAKE-OWNER-ACCESS-TOKEN-do-not-leak';
@@ -15,7 +17,25 @@ const UPLOAD_PREFIX = 'https://www.googleapis.com/upload/drive/v3/files';
 
 class FakeSheet {
   constructor(name) { this.name = name; this.rows = []; this.maxRows = 1000; this.maxCols = 26; }
-  setName(n) { this.name = n; return this; }
+  setName(n) {
+    if (this.parent?.sheets.some((s) => s !== this && s.name === n)) throw new Error(`sheet name exists: ${n}`);
+    this.mutate('setName');
+    this.name = n;
+    return this;
+  }
+  /** 每次變更前呼叫；測試可用 state.onWrite 注入寫入失敗。 */
+  mutate(op) { this.hook?.onWrite?.(op, this.name); }
+  getMaxColumns() { return this.maxCols; }
+  insertColumnsAfter(_after, n) { this.mutate('insertColumns'); this.maxCols += n; return this; }
+  copyTo(spreadsheet) {
+    this.mutate('copyTo');
+    const copy = spreadsheet.make(`${this.name} 的副本`);
+    copy.rows = this.rows.map((r) => (r ? r.slice() : r));
+    copy.maxRows = this.maxRows;
+    copy.maxCols = this.maxCols;
+    spreadsheet.sheets.push(copy);
+    return copy;
+  }
   getName() { return this.name; }
   getMaxRows() { return this.maxRows; }
   getLastRow() {
@@ -31,7 +51,7 @@ class FakeSheet {
       return Math.max(m, c);
     }, 0);
   }
-  insertRowsAfter(_after, n) { this.maxRows += n; return this; }
+  insertRowsAfter(_after, n) { this.mutate('insertRows'); this.maxRows += n; return this; }
   setFrozenRows() { return this; }
   cell(r, c) { const v = (this.rows[r] || [])[c]; return v === undefined ? '' : v; }
   getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
@@ -47,6 +67,7 @@ class FakeSheet {
       setValues(values) {
         if (values.length !== numRows || values.some((v) => v.length !== numCols)) throw new Error('setValues dimension mismatch');
         sheet.hook?.onSetValues?.(sheet.name);
+        sheet.mutate('setValues');
         values.forEach((line, r) => line.forEach((value, c) => {
           const target = (sheet.rows[row - 1 + r] ||= []);
           sheet.written.push(value);
@@ -61,14 +82,14 @@ class FakeSheet {
 }
 
 class FakeSpreadsheet {
-  constructor(id, written, hook) { this.id = id; this.written = written; this.hook = hook; this.sheets = [this.make('工作表1')]; this.timeZone = ''; }
-  make(name) { const s = new FakeSheet(name); s.written = this.written; s.hook = this.hook; return s; }
+  constructor(id, written, hook) { this.id = id; this.written = written; this.hook = hook; this.sheets = []; this.sheets.push(this.make('工作表1')); this.timeZone = ''; }
+  make(name) { const s = new FakeSheet(name); s.written = this.written; s.hook = this.hook; s.parent = this; return s; }
   getId() { return this.id; }
   getUrl() { return `https://docs.google.com/spreadsheets/d/${this.id}`; }
   setSpreadsheetTimeZone(tz) { this.timeZone = tz; }
   getSheets() { return this.sheets; }
   getSheetByName(name) { return this.sheets.find((s) => s.name === name) || null; }
-  insertSheet(name) { const s = this.make(name); this.sheets.push(s); return s; }
+  insertSheet(name) { this.hook?.onWrite?.('insertSheet', name); const s = this.make(name); this.sheets.push(s); return s; }
 }
 
 function response(status, body, headers = {}) {
@@ -77,7 +98,7 @@ function response(status, body, headers = {}) {
 }
 
 /** 建立一個獨立的後端實例。setup: false 時不呼叫 setup()。 */
-function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true } = {}) {
+function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true, gsDir = GS_DIR, omit = [] } = {}) {
   const state = {
     offset: 0, // 假時鐘位移（毫秒）
     props: new Map(),
@@ -93,6 +114,7 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
     fault: null, // (url, options) => response | undefined，可注入故障
     beforeLock: null, // 一次性：在下一次取得鎖之前插入另一個請求，模擬交錯
     onSetValues: null, // (sheetName) => void，寫入前呼叫
+    onWrite: null, // (操作, sheetName) => void，任何試算表變更前呼叫；丟錯即模擬寫入失敗
     nextId: 1,
   };
   if (clientId !== null) state.props.set('GOOGLE_CLIENT_ID', clientId);
@@ -265,6 +287,8 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
   const signed = (buf) => Array.from(buf, (b) => (b > 127 ? b - 256 : b));
   const capture = (...args) => state.logs.push(args.map(String).join(' '));
 
+  /** 同一份試算表與指令碼屬性，換一套程式（模擬重新部署、退版、漏貼檔案）。 */
+  function load(dir, skip = [], replace = {}) {
   const context = vm.createContext({
     Date: FakeDate,
     console: { log: capture, error: capture, warn: capture, info: capture },
@@ -318,18 +342,21 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
       createTextOutput: (text) => ({ text, setMimeType() { return this; }, getContent() { return this.text; } }),
     },
   });
-  for (const file of fs.readdirSync(GS_DIR).filter((f) => f.endsWith('.gs')).sort()) {
-    vm.runInContext(fs.readFileSync(path.join(GS_DIR, file), 'utf8'), context, { filename: path.join(GS_DIR, file) });
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.gs') && !skip.includes(f)).sort()) {
+    vm.runInContext(replace[file] ?? fs.readFileSync(path.join(dir, file), 'utf8'), context, { filename: path.join(dir, file) });
+  }
+  return context;
   }
 
   const backend = {
     state,
-    context,
+    context: load(gsDir, omit),
+    deploy(version, { omit: skip = [], replace = {} } = {}) { backend.context = load(version === 'v1' ? V1_DIR : GS_DIR, skip, replace); },
     sessionPut,
     /** 把假時鐘往後撥；舊 token 可能過期，admin() 會重新發。 */
     advance(ms) { state.offset += ms; backend.adminToken = null; },
     /** 原始請求字串 → 原始回應字串。 */
-    raw(contents) { return context.doPost({ postData: { contents } }).getContent(); },
+    raw(contents) { return backend.context.doPost({ postData: { contents } }).getContent(); },
     post(body) { return JSON.parse(backend.raw(JSON.stringify(body))); },
     /** 發一個假 ID token；claims 可覆寫任何欄位。 */
     token(email, claims = {}) {
@@ -382,8 +409,8 @@ function createBackend({ adminEmails = ADMIN, clientId = CLIENT_ID, setup = true
       return backend.call('completeUpload', token, { uploadId, caption, leg });
     },
   };
-  if (setup) context.setup();
+  if (setup) backend.context.setup();
   return backend;
 }
 
-module.exports = { createBackend, CLIENT_ID, ADMIN, ACCESS_TOKEN, ORIGIN };
+module.exports = { createBackend, CLIENT_ID, ADMIN, ACCESS_TOKEN, ORIGIN, GS_DIR, V1_DIR };

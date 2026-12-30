@@ -3,7 +3,14 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const playwright = require('playwright');
+
+/**
+ * 測試不連外部網路。route() 攔不到全部連線（例如頁面關閉的瞬間還沒處理完的圖片與 iframe），
+ * 所以瀏覽器層再擋一次：本機以外一律走一個不存在的代理，連線必定失敗。
+ */
+const NO_NETWORK = { server: 'http://127.0.0.1:9', bypass: '127.0.0.1' };
+const chromium = { launch: (options = {}) => playwright.chromium.launch({ proxy: NO_NETWORK, ...options }) };
 
 const ROOT = path.join(__dirname, '..', '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
