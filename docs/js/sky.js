@@ -135,8 +135,25 @@ const AID_CHEERS = ['補水！', '喝口水！', '辛苦了！', '慢慢喝！',
 const SHORT = 5; // 小橫幅一句最多幾個字
 const sayFor = (scene, list) => oneOf(scene.classList.contains('mini-hero') ? list.filter((text) => text.length <= SHORT) : list);
 const oneOf = (list) => list[Math.floor(Math.random() * list.length)];
-/** 補給車開過跑者身邊（兩個都在畫面裡）時，車上喊一句加油。 */
-function cheerWhenPassing(scene, el) {
+// 跑者聽到之後回一句：有對應的就用對應的，沒有就隨便回一句
+const REPLIES = {
+  '我阿嬤都比你快！': '那叫阿嬤來跑！', '要不要上車？': '不要誘惑我！', '車上有冷氣喔': '留個位子給我！', '終點有啤酒！': '我來了！',
+  '便當幫你留了': '要雞腿的！', '腳還在嗎？': '還在…吧？', '跑快一點！': '這是極速了！', '別偷走路！': '這叫快走！', '帥喔！': '我知道！',
+  '太陽快追到了！': '等我啊太陽！', '慢慢來比較快': '那我用走的', '前面有超商！': '我要冰的！', '姿勢滿分！': '腿零分…',
+};
+const ANY_REPLY = ['收到！', '好喔！', '謝啦！', '沒問題！'];
+const DOG_LINES = ['汪！', '汪汪！', '汪汪汪！'];
+const DOG_REPLIES = ['別追我！', '乖～', '救命！', '牠比我快！'];
+function runnerSay(scene, text) {
+  const say = scene.querySelector('.hero-runner .runner-say');
+  if (!say) return;
+  say.textContent = text;
+  say.classList.remove('saying');
+  void say.offsetWidth; // 重新觸發動畫
+  say.classList.add('saying');
+}
+/** 補給車或狗經過跑者身邊（兩個都在畫面裡）時喊一句，跑者過一下回一句。 */
+function sayWhenPassing(scene, el, lines, reply) {
   const runner = scene.querySelector('.hero-runner');
   const say = el.querySelector('.car-say');
   if (!runner || !say) return;
@@ -148,29 +165,55 @@ function cheerWhenPassing(scene, el) {
     const box = scene.getBoundingClientRect();
     if (!c.width || c.left < box.left || r.left < box.left || c.right < r.left || c.left > r.right) return;
     clearInterval(timer);
-    say.textContent = sayFor(scene, CAR_CHEERS);
+    const text = sayFor(scene, lines);
+    say.textContent = text;
     say.classList.add('saying');
+    setTimeout(() => runnerSay(scene, reply(text, scene)), 1100);
   }, 120);
 }
+const carReply = (text, scene) => (!scene.classList.contains('mini-hero') && REPLIES[text]) || sayFor(scene, ANY_REPLY);
+const dogReply = (text, scene) => sayFor(scene, DOG_REPLIES);
 // 補給車停靠：車先開到跑者要停的地方等，隊友下車遞水，跑者喝完車再開走
 const CREW = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 24"><circle class="body-fill" cx="8" cy="3.6" r="2.1"/><path d="M8 6.8 V14.2"/><path d="M8 8.4 L4.6 9.4 L2.2 7.6"/><path d="M8 8.4 L9.6 12.6"/><path d="M8 14.2 L6.6 22"/><path d="M8 14.2 L9.6 22"/><path class="bottle" d="M2 7.4 L1.6 4.6"/></svg>`;
 const aid = () => h('div', { class: 'hero-aid', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), h('span', { class: 'aid-crew' }, art(CREW)), h('span', { class: 'aid-car' }, art(CAR)));
 // 路邊幫忙加油的隊友：雙手揮舞，偶爾出現在某一圈
 const FAN = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 24"><circle class="body-fill" cx="7" cy="3.6" r="2.1"/><path d="M7 6.8 V14.2"/><path d="M7 14.2 L5.4 22"/><path d="M7 14.2 L8.6 22"/><g class="pose pose-a"><path d="M7 8.4 L3.4 5 L2.6 1.6"/><path d="M7 8.4 L10.6 5 L11.4 1.6"/></g><g class="pose pose-b"><path d="M7 8.4 L2.8 6.4 L0.8 3.6"/><path d="M7 8.4 L11.2 6.4 L13.2 3.6"/></g></svg>`;
 const fan = () => h('span', { class: 'hero-fan', 'aria-hidden': 'true' }, art(FAN));
-const extras = () => [road(), lamps(), car(), aid(), fan()];
+// 路邊的狗：追著跑者跑過去，邊跑邊叫（東部公路常見）
+const DOG = `<svg xmlns="${SVG_NS}" viewBox="0 0 26 16"><path d="M6 7.5 H17.5"/><path d="M17.5 7.5 L21.5 4.5 L24.5 5.5"/><path d="M20.6 5.2 L20 2"/><path d="M6 7.5 L2.5 3.5"/><g class="pose pose-a"><path d="M7.5 7.5 L4 13.5"/><path d="M16.5 7.5 L21 12.5"/></g><g class="pose pose-b"><path d="M7.5 7.5 L9 14"/><path d="M16.5 7.5 L15 14"/></g></svg>`;
+const dog = () => h('span', { class: 'hero-dog', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), art(DOG));
+// 夜間的反光導標：路邊一排，跑者的頭燈照到時亮一下
+const POSTS = 9;
+const posts = () => h('div', { class: 'hero-posts', 'aria-hidden': 'true' },
+  ...Array.from({ length: POSTS }, (_, i) => {
+    const post = h('i');
+    post.style.left = `${(((i + 0.5) / POSTS) * 100).toFixed(1)}%`;
+    return post;
+  }));
+// 遠處的火車（台東、花蓮沿線有鐵路）和海邊的海鳥：只在首頁的大橫幅
+const train = () => h('span', { class: 'hero-train', 'aria-hidden': 'true' });
+const BIRDS = `<svg xmlns="${SVG_NS}" viewBox="0 0 34 14"><path d="M1 6 Q4 2 7 6 Q10 2 13 6"/><path d="M15 11 Q17.5 8 20 11 Q22.5 8 25 11"/><path d="M22 4 Q24 1.5 26 4 Q28 1.5 30 4"/></svg>`;
+const birds = () => h('span', { class: 'hero-birds', 'aria-hidden': 'true' }, art(BIRDS));
+const extras = () => [train(), birds(), road(), posts(), lamps(), car(), dog(), aid(), fan()];
 
-function passCar() {
+/** 讓補給車、狗或火車從畫面一邊跑到另一邊；lines 有給的話，經過跑者時會喊話。 */
+function pass(selector, lines, reply) {
   for (const scene of scenes) {
-    const el = scene.querySelector('.hero-car');
+    const el = scene.querySelector(selector);
     if (!el) continue;
     el.classList.remove('passing');
     void el.offsetWidth; // 重新觸發動畫
     el.classList.add('passing');
-    cheerWhenPassing(scene, el);
+    if (lines) sayWhenPassing(scene, el, lines, reply);
   }
 }
-// 示範模式可用 ?road=palm 指定風景、?car=5 讓補給車 5 秒後出現
+/** 每隔一段時間來一次：first 是第一次的秒數範圍，again 是之後每次的間隔；示範模式可用網址參數指定第一次幾秒後。 */
+function every(name, first, again, run) {
+  const between = ([low, high]) => (low + Math.random() * (high - low)) * 1000;
+  const next = (delay) => setTimeout(() => { run(); next(between(again)); }, delay);
+  next(params.has(name) ? (Number(params.get(name)) || 0) * 1000 : between(first));
+}
+// 示範模式可用 ?road=palm 指定風景、?car=5 讓補給車 5 秒後出現（?dog=、?train= 也一樣）
 const params = isMock ? new URLSearchParams(location.search) : new URLSearchParams();
 const pickRoad = (not) => {
   const rest = ROADS.filter((name) => name !== not);
@@ -184,6 +227,7 @@ const pickRoad = (not) => {
 // 示範模式可用 ?stop=photo、?extra=fan 指定
 const STOPS = ['drink', 'photo', 'aid'];
 const chance = (p) => Math.random() < p;
+const lapState = new WeakMap(); // 每個橫幅這一圈的狀態：日出時要不要演「追到太陽」、演過了沒
 function newLap(scene, runner) {
   const x = `${(14 + Math.random() * 48).toFixed(1)}%`;
   const stop = STOPS.includes(params.get('stop')) ? params.get('stop') : STOPS[Math.floor(Math.random() * STOPS.length)];
@@ -196,6 +240,7 @@ function newLap(scene, runner) {
   aidEl?.style.setProperty('--stop-x', x);
   aidEl?.toggleAttribute('data-on', stop === 'aid');
   if (aidEl) aidEl.querySelector('.car-say').textContent = sayFor(scene, AID_CHEERS);
+  lapState.set(scene, { chase: extra ? extra === 'chase' : chance(0.6), caught: false });
   const fanEl = scene.querySelector('.hero-fan');
   fanEl?.style.setProperty('--fan-x', `${(12 + Math.random() * 74).toFixed(1)}%`);
   fanEl?.toggleAttribute('data-on', extra ? extra === 'fan' : chance(0.35));
@@ -203,9 +248,46 @@ function newLap(scene, runner) {
 function laps(scene) {
   const runner = scene.querySelector('.hero-runner');
   if (!runner) return;
+  runner.prepend(h('span', { class: 'runner-say', 'aria-hidden': 'true' })); // 跑者回話的氣泡
   newLap(scene, runner);
   // 跑姿等動畫也會冒泡上來，只認跑者自己的那一個
   runner.addEventListener('animationiteration', (event) => { if (event.target === runner) newLap(scene, runner); });
+}
+
+// 跟著跑者位置走的兩件事，每 150 毫秒看一次；白天（日出以外）沒有事要做就直接跳過：
+// ・晚上：頭燈前面的反光導標亮起來
+// ・日出：跑者跑到太陽正下方時喊「追到了！」，太陽閃一下（隊名的由來）
+const LIT_SKIES = ['dusk', 'night', 'dawn'];
+function watch() {
+  if (document.hidden) return;
+  for (const scene of scenes) {
+    const sky = scene.dataset.sky;
+    const night = LIT_SKIES.includes(sky);
+    const lap = lapState.get(scene);
+    const chasing = sky === 'sunrise' && lap?.chase && !lap.caught;
+    if (!night && !chasing) continue;
+    const box = scene.getBoundingClientRect();
+    const runner = scene.querySelector('.hero-runner');
+    if (!box.width || !runner) continue;
+    const r = runner.getBoundingClientRect();
+    if (night) {
+      const from = r.right - r.width * 0.25 - box.left;
+      const to = from + r.width * 1.1;
+      scene.querySelectorAll('.hero-posts i').forEach((post, i) => {
+        const x = ((i + 0.5) / POSTS) * box.width;
+        post.classList.toggle('lit', x >= from && x <= to);
+      });
+    } else {
+      const sunX = (Number.parseFloat(scene.style.getPropertyValue('--sun-x')) / 100) * box.width;
+      if (Math.abs((r.left + r.right) / 2 - box.left - sunX) > box.width * 0.04) continue;
+      lap.caught = true;
+      runnerSay(scene, '追到了！');
+      const sun = scene.querySelector('.hero-sun');
+      sun.classList.remove('caught');
+      void sun.offsetWidth; // 重新觸發動畫
+      sun.classList.add('caught');
+    }
+  }
 }
 
 let started = false;
@@ -213,16 +295,18 @@ function addScene(scene) {
   scenes.push(scene);
   for (const [key, value] of Object.entries(state)) scene.dataset[key] = value;
   laps(scene);
-  scene.querySelector('.hero-car')?.addEventListener('animationend', (event) => event.currentTarget.classList.remove('passing'));
+  for (const el of scene.querySelectorAll('.hero-car, .hero-dog, .hero-train')) el.addEventListener('animationend', () => el.classList.remove('passing'));
   paintSky();
   if (started) return;
   started = true;
   setInterval(paintSky, 60000);
-  // 路邊風景每兩圈（44 秒）換一組；補給車第一次在 8 到 16 秒後經過，之後每 45 到 90 秒一次
+  // 路邊風景每兩圈（44 秒）換一組；補給車第一次在 8 到 16 秒後經過，之後每 45 到 90 秒一次；狗和火車更少出現
   setScene('road', ROADS.includes(params.get('road')) ? params.get('road') : pickRoad(''));
   if (!params.has('road')) setInterval(() => setScene('road', pickRoad(state.road)), 44000);
-  const nextCar = (delay) => setTimeout(() => { passCar(); nextCar(45000 + Math.random() * 45000); }, delay);
-  nextCar(params.has('car') ? (Number(params.get('car')) || 0) * 1000 : 8000 + Math.random() * 8000);
+  every('car', [8, 16], [45, 90], () => pass('.hero-car', CAR_CHEERS, carReply));
+  every('dog', [30, 60], [80, 160], () => pass('.hero-dog', DOG_LINES, dogReply));
+  every('train', [40, 80], [120, 240], () => pass('.hero-train'));
+  setInterval(watch, 150);
   // 賽道起點（台東）的天氣：正在下雨時飄雨、跑者撐傘；
   // 雲量少時晚上有星星，雲多時飄雲並遮住一部分的太陽或月亮
   weatherFor([{ point: ROUTE.line[0], time: Date.now() }]).then((result) => {

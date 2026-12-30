@@ -392,7 +392,7 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
-  test('橫幅的路邊風景與小驚喜：白天三組風景擇一、沒有路燈；停下來喝水／拍照／補給車遞水；補給車經過會喊話', async () => {
+  test('橫幅的路邊風景與小驚喜：白天三組風景擇一、沒有路燈；停下來喝水／拍照／補給車遞水；補給車和狗經過會喊話、跑者回話；夜間導標、日出追到太陽、火車與海鳥', async () => {
     const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
     await routeContext(context, { external: [] });
     const page = await context.newPage();
@@ -458,11 +458,47 @@ describe('互動狀態（390px）', () => {
       await page.locator('main .hero[data-sky="night"] .hero-runner[data-stop="drink"]').waitFor();
       assert.equal(await page.locator('main .hero .hero-runner').evaluate((el) => getComputedStyle(el).animationName), 'runner-cross', '晚上沒有補給車的那一圈不停');
       await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
-      // 補給車開過跑者身邊時喊一句話
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&car=5`);
+      // 晚上路邊有反光導標，頭燈照到的才亮
+      await page.clock.setFixedTime(new Date('2026-12-29T22:00:00+08:00'));
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&cloud=5`);
+      await page.locator('main .hero[data-sky="night"] .hero-posts i.lit').first().waitFor({ timeout: 20000 });
+      const posts = await page.evaluate(() => {
+        const hero = document.querySelector('main .hero'); const all = [...hero.querySelectorAll('.hero-posts i')];
+        return { all: all.length, lit: all.filter((el) => el.classList.contains('lit')).length, mini: document.querySelectorAll('.mini-hero .hero-posts i').length };
+      });
+      assert.equal(posts.all, 9);
+      assert.equal(posts.mini, 9);
+      assert.ok(posts.lit >= 1 && posts.lit <= 3, `亮著的導標數：${posts.lit}`);
+      // 日出時跑到太陽下面：喊「追到了！」，太陽閃一下；這一圈只演一次
+      await page.clock.setFixedTime(new Date('2026-12-29T06:40:00+08:00'));
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=chase&cloud=5`);
+      await page.locator('main .hero[data-sky="sunrise"] .hero-sun.caught').waitFor({ timeout: 20000 });
+      assert.equal(await page.locator('main .hero .runner-say.saying').textContent(), '追到了！');
+      await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
+      // 補給車開過跑者身邊時喊一句話，跑者回一句
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&car=5`);
       const said = page.locator('main .hero .hero-car .car-say.saying');
       await said.waitFor({ state: 'attached', timeout: 20000 });
       assert.ok((await said.textContent()).length >= 2);
+      const reply = page.locator('main .hero .runner-say.saying');
+      await reply.waitFor({ state: 'attached', timeout: 10000 });
+      assert.ok((await reply.textContent()).length >= 2);
+      assert.equal(await page.locator('main .hero .hero-runner .runner-say').getAttribute('aria-hidden'), 'true');
+      // 狗追過去：邊跑邊叫，跑者回一句；跑完回到畫面外
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&dog=5`);
+      const bark = page.locator('main .hero .hero-dog .car-say.saying');
+      await bark.waitFor({ state: 'attached', timeout: 20000 });
+      assert.match(await bark.textContent(), /^汪/);
+      await page.locator('main .hero .runner-say.saying').waitFor({ state: 'attached', timeout: 10000 });
+      // 遠處的火車和海鳥只在大橫幅；火車開過去後回到畫面外
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=sea&train=0`);
+      await page.locator('main .hero .hero-train.passing').waitFor({ state: 'attached' });
+      const far = await page.evaluate(() => {
+        const css = (sel) => getComputedStyle(document.querySelector(sel));
+        return { birds: css('main .hero .hero-birds').animationName, miniBirds: css('.mini-hero .hero-birds').display, miniTrain: css('.mini-hero .hero-train').display };
+      });
+      assert.deepEqual(far, { birds: 'birds-fly', miniBirds: 'none', miniTrain: 'none' });
+      await noOverflow(page, '火車與海鳥');
       await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0`);
       await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
       assert.ok(['palm', 'rail', 'sea'].includes(await page.locator('main .hero').getAttribute('data-road')));
