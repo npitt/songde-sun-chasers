@@ -543,6 +543,8 @@ body:has(.practice) { box-shadow: inset 0 0 0 4px #a81f2d; }
 .chat-foot { margin: 0; padding: 0 0.9rem calc(0.6rem + env(safe-area-inset-bottom)); font-size: 0.8rem; }
 @media (max-width: 699px) {
   .chat-open { bottom: calc(4.9rem + env(safe-area-inset-bottom)); }
+  /* 頁面最下面多留一段，捲到底時最後一列不會被小幫手按鈕蓋住 */
+  body:has(.chat-open) { padding-bottom: calc(60px + 4.6rem + env(safe-area-inset-bottom)); }
   .chat { width: 100vw; max-width: 100vw; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
 }
 /* 編輯棒次表時底部是儲存列，按鈕會蓋住「取消／儲存」，先收起來 */

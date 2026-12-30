@@ -170,7 +170,7 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
       const swapped = slot?.runner && leg.runner !== slot.runner;
       const cell = (label, value, cls) => h('td', { 'data-label': label, class: cls }, value);
       const state = current > leg.leg ? 'done' : current === leg.leg ? 'now' : '';
-      const climb = leg.ascentM === null && leg.descentM === null ? '—' : `↑${leg.ascentM ?? '—'} ↓${leg.descentM ?? '—'} m`;
+      const climb = leg.ascentM === null && leg.descentM === null ? '—' : `↑${leg.ascentM ?? '—'} ↓${leg.descentM ?? '—'}\u00a0m`;
       const standby = standbyAt(i, { sheet: view.sheet, startTime: data.startTime, config: view.config });
       const runner = swapped ? [h('span', { class: 'swap-from' }, `原定 ${slot.runner} → `), leg.runner || '未定'] : leg.runner || '—';
       const actual = at[leg.leg];
