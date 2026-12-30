@@ -88,8 +88,12 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .hero[data-sky="dawn"] { background: linear-gradient(#0b1028 0%, #2d2a66 40%, #a9486d 72%, #f08a5a 100%); }
 .hero[data-sky="sunrise"] { background: linear-gradient(#2f5596 0%, #7fa0cf 45%, #f6c58a 78%, #ffe29a 100%); }
 .hero[data-sky="sunrise"] .hero-sun { background: #ffc65c; box-shadow: 0 0 2.5rem #ffd98a99; }
-.hero[data-sky="day"] { background: linear-gradient(#1b4a8a, #3b74b8); }
-.hero[data-sky="day"] .hero-sun { background: #fff3c4; box-shadow: 0 0 2.5rem #fff3c488; }
+/* 白天要一眼看得出是白天：明亮的天藍往地平線漸淡，太陽是金黃帶光暈（淡黃留給月亮），山用較淺的藍。上方留深一點，白字才清楚 */
+.hero[data-sky="day"] { background: linear-gradient(#2a6dbd 0%, #4a93dc 42%, #93c9f2 78%, #d6ecfb 100%); }
+.hero[data-sky="day"] .hero-sun { background: radial-gradient(circle, #fff6c2 0%, #ffd84a 42%, #ffb81f 100%); box-shadow: 0 0 0 0.45rem #ffd84a47, 0 0 0 1.05rem #ffd84a24, 0 0 3rem 0.6rem #ffc93caa; }
+.hero[data-sky="day"] .hero-art path:first-child { fill: #3f6b99; }
+.hero[data-sky="day"] .hero-art path:last-child { fill: #27507c; }
+.hero[data-sky="day"] h1, .hero[data-sky="day"] .hero-text p { text-shadow: 0 1px 4px #0d2f5ca6; }
 .hero[data-sky="sunset"] { background: linear-gradient(#27376f 0%, #7a4a86 40%, #e0633f 75%, #ff9a3c 100%); }
 .hero[data-sky="sunset"] .hero-sun { background: #ff6f3c; box-shadow: 0 0 3rem #ff7a3c99; }
 .hero[data-sky="dusk"] { background: linear-gradient(#0d1233 0%, #352a66 45%, #8a3a6a 78%, #d2553f 100%); }
@@ -552,6 +556,7 @@ body:has(.save-bar) .chat-open { display: none; }
 .mini-hero.shown { opacity: 1; visibility: visible; }
 .mini-hero::before { inset: 0; }
 .mini-hero .hero-sun { bottom: calc(var(--sun-y, 0.4rem) * 0.28 + 0.35rem); width: calc(var(--sun-size, 7rem) * 0.28); height: calc(var(--sun-size, 7rem) * 0.28); }
+.mini-hero[data-sky="day"] .hero-sun { box-shadow: 0 0 0 0.12rem #ffd84a59, 0 0 0.6rem 0.1rem #ffc93caa; }
 .mini-hero .moon { filter: drop-shadow(0 0 0.25rem #ffe9a866); }
 .mini-hero .cloud { width: 2.2rem; height: 0.6rem; }
 .mini-hero .cloud::before { left: 0.35rem; bottom: 0.2rem; width: 0.85rem; height: 0.85rem; }
