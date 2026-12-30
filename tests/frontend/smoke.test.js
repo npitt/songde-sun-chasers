@@ -507,6 +507,14 @@ describe('互動狀態（390px）', () => {
       });
       assert.deepEqual(far, { birds: 'birds-fly', miniBirds: 'none', miniTrain: 'none' });
       await noOverflow(page, '火車與海鳥');
+      // 海鳥只有白天和日出才飛：日落、黃昏、晚上都不飛
+      for (const [clock, flying] of [['06:40', 'block'], ['17:00', 'none'], ['18:30', 'none'], ['22:00', 'none']]) {
+        await page.clock.setFixedTime(new Date(`2026-12-29T${clock}:00+08:00`));
+        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=sea`);
+        await page.locator('main .hero[data-road="sea"][data-sky]').waitFor();
+        assert.equal(await page.locator('main .hero .hero-birds').evaluate((el) => getComputedStyle(el).display), flying, clock);
+      }
+      await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
       await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0`);
       await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
       assert.ok(['palm', 'rail', 'sea'].includes(await page.locator('main .hero').getAttribute('data-road')));

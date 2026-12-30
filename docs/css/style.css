@@ -249,11 +249,11 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .hero:not([data-sky="day"]) .hero-train { background: repeating-linear-gradient(90deg, #2c3460 0 0.5rem, #ffe7ad 0.5rem 0.85rem); }
 .hero-train.passing { animation: train-pass 14s linear 1; }
 @keyframes train-pass { from { left: 100%; } to { left: -9rem; } }
-/* 海邊那組風景才有的海鳥 */
+/* 海邊那組風景才有的海鳥：只有白天和日出才飛，日落之後就不飛了 */
 .hero-birds { position: absolute; left: -5rem; bottom: calc(var(--road-bottom, 0.6rem) + var(--road-h, 2.6rem) * 1.45); width: 3.4rem; aspect-ratio: 34 / 14; color: #ffffffd9; display: none; pointer-events: none; }
 .hero-birds svg { width: 100%; height: 100%; overflow: visible; }
 .hero-birds path { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
-.hero[data-road="sea"]:is([data-sky="day"], [data-sky="sunrise"], [data-sky="sunset"]) .hero-birds { display: block; animation: birds-fly 18s linear infinite; }
+.hero[data-road="sea"]:is([data-sky="day"], [data-sky="sunrise"]) .hero-birds { display: block; animation: birds-fly 18s linear infinite; }
 @keyframes birds-fly { 0% { left: -5rem; translate: 0 0; } 50% { translate: 0 -0.5rem; } 100% { left: 100%; translate: 0 0; } }
 /* 停下來拍照：舉起手機，閃光燈閃兩下。只有白天會停（見 runner-cross-day），這一圈做什麼由 data-stop 決定 */
 .hero-runner .photo { opacity: 0; }
