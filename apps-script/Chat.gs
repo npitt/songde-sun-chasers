@@ -213,7 +213,8 @@ function chatSystemPrompt_(user) {
     '查某一棒的時間：',
     '- 隊員問某一棒幾點起跑、幾點交棒（跑完）、幾點要到交接點待命時，呼叫 lookup_relay_time。你只要指出是第幾棒、問的是哪一種時間，畫面會顯示網站算好的時間卡。',
     '- 你看不到那張卡上的時間，所以回答裡不要寫任何時刻或分鐘數，也不要說是預估還是實際；一句話帶過就好，例如「第 10 棒的時間在下面這張卡。」',
-    '- 一次問好幾棒就每一棒各呼叫一次，最多三棒。隊員說「我那一棒」「我的下一棒」時，依「提問者暱稱」和「30 棒分配」找出是哪幾棒；找不到提問者的棒次就先問是第幾棒。',
+    '- 一次問好幾棒就每一棒各呼叫一次，最多三棒。隊員說「我那幾棒」「我跑的棒次」時，依「提問者暱稱」和「30 棒分配」找出是哪幾棒，照棒次順序各呼叫一次；找不到提問者的棒次就先問是第幾棒。',
+    '- 隊員說「我的下一棒」「我下一次幾點跑」時，which 用 my_next、leg 給 0：是哪一棒由畫面依目前進度決定，你不要自己判斷。',
     '- 只有第 1 到第 30 棒。棒次不在這個範圍或聽不出是第幾棒時不要呼叫，直接請對方說清楚。',
     '',
     '新增地點：',
@@ -242,13 +243,14 @@ var CHAT_TOOLS = [{
   input_schema: {
     type: 'object',
     properties: {
-      leg: { type: 'integer', description: '第幾棒，1 到 30' },
+      which: { type: 'string', enum: ['number', 'my_next'], description: 'number：指定第幾棒；my_next：提問者的下一棒（由畫面決定是哪一棒）' },
+      leg: { type: 'integer', description: 'which 是 number 時填第幾棒，1 到 30；which 是 my_next 時填 0' },
       what: {
         type: 'string', enum: CHAT_LOOKUP_KINDS,
         description: 'start：這一棒起跑；end：這一棒跑完交棒；standby：這一棒的跑者最晚幾點到交接點待命；all：沒有特別指定或都想知道'
       }
     },
-    required: ['leg', 'what'],
+    required: ['which', 'leg', 'what'],
     additionalProperties: false
   }
 }, {
@@ -321,9 +323,65 @@ function checkProposal_(input) {
 
 /** 查時間的參數一律重新檢查：模型只能指定第幾棒與種類，時間由前端的棒次表計算。 */
 function checkLookup_(input) {
-  if (!isPlainObject_(input) || !isInteger_(input.leg, 1, LEG_COUNT)) return null;
-  if (CHAT_LOOKUP_KINDS.indexOf(input.what) === -1) return null;
+  if (!isPlainObject_(input) || CHAT_LOOKUP_KINDS.indexOf(input.what) === -1) return null;
+  if (input.which === 'my_next') return input.leg === 0 ? { leg: 'my_next', what: input.what } : null;
+  if (input.which !== 'number' || !isInteger_(input.leg, 1, LEG_COUNT)) return null;
   return { leg: input.leg, what: input.what };
+}
+
+/**
+ * 防漏：模型沒有用查時間的工具，卻自己回答棒次的時間。那不是網站算的，整段換成請對方看棒次表，
+ * 不在後面加提醒——半夜掃一眼只會看到時刻，不會讀到提醒。
+ *
+ * 先看隊員最近問的是不是棒次或跑步的時間：是的話，沒有有效查詢就一律不採用模型的文字。
+ * 唯一的例外是明確問整隊的表定起跑時間，由程式照設定寫出固定句子。
+ * 其餘問法再看回答本身：提到棒次又帶時刻，或提到棒次卻被截斷，也不採用。
+ * 寧可誤擋，也不讓猜的時間出去；這只是防漏，語意模糊或多輪的問法擋不住全部。
+ */
+var CHAT_LEG_PATTERN = /第\s*[0-9０-９一二三四五六七八九十廿卅兩]{1,3}\s*棒|[0-9０-９]{1,2}\s*棒|[下這那上前後]\s*一?\s*棒|最後一棒/;
+var CHAT_CLOCK_PATTERN = new RegExp([
+  '[0-9０-９]{1,2}\\s*[:：]\\s*[0-9０-９]{1,2}',
+  '[0-9０-９]{1,2}\\s*[點時]',
+  // 「有兩點要注意」不是時刻
+  '[一二三四五六七八九十兩]{1,3}\\s*點(?!\\s*(要|需|該|注意|事|建議|原因|提醒|理由|重點|可以))',
+  '(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|午夜)\\s*[0-9０-９一二三四五六七八九十兩]{1,3}'
+].join('|'));
+var CHAT_TIME_FALLBACK = '這一題我沒辦法給你可靠的時間。各棒的起跑、交棒與待命時間請看「棒次表」頁，或直接問我「第幾棒幾點起跑」。';
+
+/** 隊員最近兩則問句（不含系統代記的「（我按了…）」）。 */
+function chatRecentQuestions_(messages) {
+  return messages.filter(function (m) { return m.role === 'user' && m.content.charAt(0) !== '（'; })
+    .slice(-2).map(function (m) { return m.content; }).join('\n');
+}
+
+/** 隊員最近在問時間，而且問的是棒次或跑步的事（起跑、交棒、待命、完賽…）。相對時間（多久、再幾分鐘）也算。 */
+var CHAT_WHEN_PATTERN = /幾點|幾時|何時|什麼時候|甚麼時候|啥時|多久|多晚|多早|幾分|時間|時刻|\bETA\b|eta/;
+var CHAT_RUN_TIME_PATTERN = /棒|起跑|開跑|交棒|接棒|交接|待命|完賽|終點|輪到|下一次|上場|跑/;
+/** 明確在問整隊的表定起跑時間：不指名哪一棒，也不是在問自己。 */
+var CHAT_TEAM_START_PATTERN = /(隊伍|我們|全隊|整隊|比賽|大會|活動).{0,8}(起跑|開跑|出發|開始)|(起跑|開跑)時間|^[\s]*幾點(起跑|開跑)[\s？?。！!]*$/;
+
+/** 起跑時間由程式照設定寫出固定句子（帶日期），不用模型寫的時刻。 */
+function chatStartTimeLine_(startTime) {
+  var ms = Date.parse(cellText_(startTime));
+  if (isNaN(ms)) return '隊伍的起跑時間還沒設定。各棒的時間請看「棒次表」頁。';
+  var local = new Date(ms + 8 * 3600 * 1000).toISOString();
+  return '隊伍的表定起跑時間是 ' + local.slice(5, 7) + '/' + local.slice(8, 10) + ' ' + local.slice(11, 16) +
+    '（台灣時間）。各棒的起跑、交棒與待命時間請看「棒次表」頁。';
+}
+
+function guardChatTimes_(reply, messages, truncated, startTime) {
+  var last = (messages || []).length ? chatRecentQuestions_(messages.slice(-1)) : '';
+  // 「那下一棒呢？」這種短追問要連同上一則一起看；換了話題的新問題只看它自己
+  var followUp = last.length <= 12 && /呢|那|他|她|它|[下上前後這]一棒/.test(last);
+  var asked = followUp ? chatRecentQuestions_(messages) : last;
+  // 問的是棒次或跑步的時間，卻沒有有效的查詢：不管模型寫了什麼都不採用（「約兩小時後」「預計中午」也是猜的）
+  if (CHAT_WHEN_PATTERN.test(asked) && CHAT_RUN_TIME_PATTERN.test(asked)) {
+    var team = CHAT_TEAM_START_PATTERN.test(last) && !CHAT_LEG_PATTERN.test(last) && !/我|你|下一/.test(last.replace(/我們/g, ''));
+    return team ? chatStartTimeLine_(startTime) : CHAT_TIME_FALLBACK;
+  }
+  // 沒被上面認出來的問法：回答自己提到棒次又帶時刻、或提到棒次卻被截斷，同樣不採用
+  if (!CHAT_LEG_PATTERN.test(reply)) return reply;
+  return truncated || CHAT_CLOCK_PATTERN.test(reply) ? CHAT_TIME_FALLBACK : reply;
 }
 
 function actionChat_(user, params) {
@@ -350,9 +408,10 @@ function actionChat_(user, params) {
       var proposal = checkProposal_(block.input);
       if (proposal) proposals.push(proposal);
     }
-    if (block.type === 'tool_use' && block.name === 'lookup_relay_time' && body.stop_reason === 'tool_use') {
+    if (block.type === 'tool_use' && block.name === 'lookup_relay_time') {
+      // 被截斷的回應也算「想查時間」：工具輸入不可信所以不出卡片，但模型的文字同樣不能用
       asked += 1;
-      var lookup = checkLookup_(block.input);
+      var lookup = body.stop_reason === 'tool_use' ? checkLookup_(block.input) : null;
       var repeated = lookup && lookups.some(function (item) { return item.leg === lookup.leg; });
       if (lookup && !repeated && lookups.length < CHAT_MAX_LOOKUPS) lookups.push(lookup);
     }
@@ -360,9 +419,14 @@ function actionChat_(user, params) {
   var reply = truncate_(texts.join('\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim(), LIMITS.chatAnswer);
   // 有時間卡時，模型的文字一律不用：它看不到卡片，寫出來的時刻只會是自己猜的
   if (lookups.length) {
-    reply = '第 ' + lookups.map(function (item) { return item.leg; }).join('、') + ' 棒的時間在下面，是網站照棒次表算的。';
+    reply = lookups.map(function (item) { return item.leg === 'my_next' ? '你的下一棒' : '第 ' + item.leg + ' 棒'; }).join('、') +
+      '的時間在下面，是網站照棒次表算的。';
   } else if (asked) {
-    reply = '只有第 1 到第 ' + LEG_COUNT + ' 棒，請告訴我是第幾棒。';
+    reply = body.stop_reason === 'tool_use'
+      ? '只有第 1 到第 ' + LEG_COUNT + ' 棒，請告訴我是第幾棒。'
+      : '這次沒有查成功，請再問一次，或直接到「棒次表」頁看各棒的時間。';
+  } else {
+    reply = guardChatTimes_(reply, messages, body.stop_reason === 'max_tokens', readSettings_().startTime);
   }
   if (!reply) {
     reply = proposals.length

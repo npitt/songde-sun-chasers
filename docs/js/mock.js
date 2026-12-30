@@ -590,6 +590,9 @@ const actions = {
         ? { reply: `第 ${lookups.map((x) => x.leg).join('、')} 棒的時間在下面，是網站照棒次表算的。`, proposals: [], lookups, remaining }
         : { reply: '只有第 1 到第 30 棒，請告訴我是第幾棒。', proposals: [], lookups: [], remaining };
     }
+    if (/我的?下一棒|我下一次/.test(last.text)) {
+      return { reply: '你的下一棒的時間在下面，是網站照棒次表算的。', proposals: [], lookups: [{ leg: 'my_next', what: 'all' }], remaining };
+    }
     const declined = messages.filter((m) => m.role === 'user' && /^（我按了「不用」/.test(m.text)).length;
     return { reply: `（示範回答）你問的是：${last.text}${declined ? `｜已知不加入 ${declined} 筆` : ''}`, proposals: [], remaining };
   },

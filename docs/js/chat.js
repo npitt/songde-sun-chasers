@@ -4,7 +4,8 @@
 import { api, errorText, ApiError } from './api.js';
 import { h, toast, withBusy } from './ui.js';
 import { createRaceStore, currentRaceStore } from './race-store.js';
-import { checkLookup, timeAnswer } from './relay-answer.js';
+import { checkLookup, resolveLookup, timeAnswer } from './relay-answer.js';
+import { clock } from './relay-calc.js';
 
 const MAX_QUESTION = 500; // 與後端相同
 const MAX_TURNS = 12; // 一次帶給後端的對話則數，與後端相同
@@ -112,32 +113,55 @@ export function mountChat(me) {
   }
   const relayLink = () => h('a', { href: './relay.html' }, '到棒次表看');
 
+  const liveCards = new Set(); // 畫面上的時間卡：進度更新時重畫，開著聊天等交棒也不會停在舊答案
+  let watched = null;
+  function watch(store) {
+    if (watched === store) return;
+    watched = store;
+    store.subscribe(() => { if (dialog.open) liveCards.forEach((render) => render(store)); });
+  }
+
   function timeCard(lookup) {
-    const card = h('div', { class: 'chat-card chat-time' }, h('p', { class: 'muted' }, `正在向棒次表查第 ${lookup.leg} 棒…`));
-    raceData().then((store) => {
-      if (!store) {
-        card.replaceChildren(h('p', {}, `現在讀不到棒次資料，沒辦法顯示第 ${lookup.leg} 棒的時間。 `, relayLink()));
+    const label = lookup.leg === 'my_next' ? '你的下一棒' : `第 ${lookup.leg} 棒`;
+    const card = h('div', { class: 'chat-card chat-time' }, h('p', { class: 'muted' }, `正在向棒次表查${label}…`));
+    const render = (store) => {
+      const view = store.view();
+      const found = resolveLookup(lookup, { view, data: store.data, nickname: me?.nickname || '' });
+      if (!found) {
+        card.replaceChildren(h('p', {}, '找不到你接下來要跑的棒次：可能還沒排你的棒次，或你的棒次都跑完了。 ', relayLink()));
         return;
       }
       const sync = store.sync;
-      const answer = timeAnswer(lookup, {
-        view: store.view(), data: store.data, pendingIds: store.pendingIds(),
-        status: { practice: store.practice, problem: sync.problem, lastSync: sync.lastSync, legsBehind: sync.legsBehind },
+      const answer = timeAnswer(found, {
+        view, data: store.data, pending: store.pendingEvents(),
+        status: { practice: store.practice, problem: sync.problem, lastSync: sync.lastSync, legsBehind: sync.legsBehind, hasTrack: sync.hasTrack },
       });
       card.dataset.leg = String(answer.leg);
       card.replaceChildren(...[
-        h('p', {}, h('strong', {}, answer.title)),
+        h('p', {}, h('strong', {}, answer.title), lookup.leg === 'my_next' ? h('span', { class: 'muted' }, '　你的下一棒') : null),
+        // 資料可能不是最新的、或建立在還沒確認的紀錄上：先講，再給數字
+        ...answer.notes.map((note) => h('p', { class: 'chat-note' }, note)),
         h('dl', { class: 'chat-times' }, answer.rows.flatMap((row) => [
           h('dt', { class: row.asked ? 'asked' : '' }, row.label),
           h('dd', { class: row.asked ? 'asked' : '', 'data-key': row.key, 'data-source': row.source },
             h('span', { class: 'chat-time-value' }, row.text), h('span', { class: 'muted' }, `　${row.sourceText}`)),
         ])),
         answer.plan ? h('p', { class: 'muted chat-plan' }, `原計畫：${answer.plan.text}`) : null,
-        ...answer.notes.map((note) => h('p', { class: 'chat-note' }, note)),
-        h('p', { class: 'muted' }, `${answer.scenario}・台灣時間・和棒次表同一套計算。 `, relayLink()),
+        h('p', { class: 'muted' }, `${answer.scenarioNote}台灣時間，${clock(answer.at)} 計算。 `, relayLink()),
       ].filter(Boolean));
+    };
+    liveCards.add(render);
+    raceData().then((store) => {
+      if (!store) {
+        liveCards.delete(render);
+        card.replaceChildren(h('p', {}, `現在讀不到棒次資料，沒辦法顯示${label}的時間。 `, relayLink()));
+        return;
+      }
+      render(store);
+      watch(store);
       scrollDown();
     }).catch(() => {
+      liveCards.delete(render);
       card.replaceChildren(h('p', {}, '時間卡顯示失敗。 ', relayLink()));
     });
     return card;
@@ -145,6 +169,7 @@ export function mountChat(me) {
 
   function draw() {
     list.replaceChildren();
+    liveCards.clear();
     if (!log.some((message) => !message.note)) {
       list.append(
         h('p', { class: 'muted' }, '我知道棒次表、車輛分配和地點清單。可以這樣問：'),

@@ -55,7 +55,10 @@ function useRaceTime({ startTime, config }) {
   const time = Date.parse(startTime ?? '');
   if (!Number.isNaN(time)) startAt = time;
   closeAt = finishCutoff(startTime, config).at ?? closeAt;
-  label.textContent = `距離 ${dateClock(startAt)}（台灣時間）還有`;
+  // 隊伍的起跑時間還沒設定時，倒數用的是預設值，要寫明是暫定
+  label.textContent = Number.isNaN(time)
+    ? `距離 ${dateClock(startAt)}（暫定，隊伍起跑時間還沒設定）還有`
+    : `距離 ${dateClock(startAt)}（台灣時間）還有`;
   tick();
 }
 tick();
