@@ -43,7 +43,11 @@ export function normalizeLegs(data) {
 
 const EMPTY = { v: 2, handoffs: [], missing: [], conflicts: [], ready: {}, log: [], current: 0, plan: null };
 
-export function createRaceStore(me, { practice = false } = {}) {
+let pageStore = null;
+/** 這一頁正在用的 store（首頁、棒次表）；沒有的頁面回傳 null。小幫手用它，答案才和畫面一致。 */
+export const currentRaceStore = () => pageStore;
+
+export function createRaceStore(me, { practice = false, page = true } = {}) {
   const listeners = new Set();
   const cache = !isMock;
   let data = null; // 棒次表（已補齊欄位）
@@ -374,7 +378,7 @@ export function createRaceStore(me, { practice = false } = {}) {
     flush();
   }
 
-  return {
+  const store = {
     me, practice, api,
     get data() { return data; },
     get fresh() { return fresh; },
@@ -393,6 +397,8 @@ export function createRaceStore(me, { practice = false } = {}) {
         memoryOnly: inMemoryOnly(),
         others: practice || isMock ? { count: 0, names: [] } : queuedByOthers(me.email),
         clockGap: practice ? 0 : clockGap,
+        /** 後端的棒次表版本比這台裝置新（正在重新讀取）。 */
+        legsBehind: !practice && server?.v === 2 && !!data?.v2 && server.legsVersion !== undefined && server.legsVersion !== data.version,
       };
     },
     retry(eventId) {
@@ -417,6 +423,8 @@ export function createRaceStore(me, { practice = false } = {}) {
       flush();
     },
     outcomeFor: (eventId) => outcomes.get(eventId) || '',
+    /** 這台裝置尚未送出的事件 id：用來標示「只記在這台手機」的時間。 */
+    pendingIds: () => new Set(mine().filter((item) => item.state !== 'blocked').map((item) => item.event.eventId)),
     now, track, view, scenario, send, flush, legacyCheckIn, loadLegs, loadTrack, refresh, restore, start, applyTrack,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** 預演用的假時間。 */
@@ -436,4 +444,6 @@ export function createRaceStore(me, { practice = false } = {}) {
       emit('track');
     },
   };
+  if (page) pageStore = store;
+  return store;
 }

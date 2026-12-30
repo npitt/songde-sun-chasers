@@ -526,6 +526,13 @@ body:has(.practice) { box-shadow: inset 0 0 0 4px #a81f2d; }
 .chat-card { align-self: stretch; border: 2px solid var(--primary); background: var(--accent-bg); border-radius: 12px; padding: 0.6rem 0.8rem; }
 .chat-card p { margin: 0 0 0.4rem; overflow-wrap: anywhere; }
 .chat-card .btn-row { margin: 0; }
+.chat-times { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.8rem; margin: 0 0 0.4rem; }
+.chat-times dt { color: var(--muted); }
+.chat-times dd { margin: 0; overflow-wrap: anywhere; }
+.chat-times .asked { font-weight: 700; }
+.chat-times dd .muted { font-weight: 400; }
+.chat-time-value { font-variant-numeric: tabular-nums; }
+.chat-note { font-weight: 600; }
 .chat-form { display: flex; gap: 0.5rem; align-items: flex-end; padding: 0.6rem 0.9rem; border-top: 1px solid var(--line); }
 .chat-form textarea { flex: 1; resize: none; max-height: 7rem; field-sizing: content; }
 .chat-foot { margin: 0; padding: 0 0.9rem calc(0.6rem + env(safe-area-inset-bottom)); font-size: 0.8rem; }

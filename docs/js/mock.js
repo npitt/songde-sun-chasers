@@ -581,6 +581,15 @@ const actions = {
       const name = wanted[1].replace(/[。.!！?？]+$/, '').trim().slice(0, 60);
       return { reply: `要把「${name}」加進美食清單嗎？`, proposals: [{ category: 'food', name, note: '' }], remaining };
     }
+    // 真的後端由模型判斷問的是第幾棒；示範模式用最簡單的比對代替
+    const asked = [...last.text.matchAll(/第\s*(\d{1,2})\s*棒/g)].map((m) => Number(m[1]));
+    if (asked.length && /幾點|何時|時間|待命|起跑|交棒/.test(last.text)) {
+      const what = /待命/.test(last.text) ? 'standby' : /起跑/.test(last.text) && !/交棒/.test(last.text) ? 'start' : /交棒|跑完/.test(last.text) && !/起跑/.test(last.text) ? 'end' : 'all';
+      const lookups = [...new Set(asked)].filter((leg) => leg >= 1 && leg <= 30).slice(0, 3).map((leg) => ({ leg, what }));
+      return lookups.length
+        ? { reply: `第 ${lookups.map((x) => x.leg).join('、')} 棒的時間在下面，是網站照棒次表算的。`, proposals: [], lookups, remaining }
+        : { reply: '只有第 1 到第 30 棒，請告訴我是第幾棒。', proposals: [], lookups: [], remaining };
+    }
     const declined = messages.filter((m) => m.role === 'user' && /^（我按了「不用」/.test(m.text)).length;
     return { reply: `（示範回答）你問的是：${last.text}${declined ? `｜已知不加入 ${declined} 筆` : ''}`, proposals: [], remaining };
   },

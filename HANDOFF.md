@@ -35,6 +35,7 @@
 - 讀棒次的跑者、車別、配速一律用「生效值」（與 `getLegs` 回傳一致：單棒有值用單棒，空白用棒位），不要直接讀 `Legs` 原始儲存格。
 - 交棒進度一律由 `TrackEvents` 歸納（與 `getTrack` 一致），不要直接讀 `trackLog`；「第 1 棒出發」不算完成一棒。
 - 預估時間只在前端 `docs/js/relay-calc.js` 計算；後端或 AI 小幫手不要另寫一套公式。
+- 小幫手回答「第 N 棒幾點起跑／交棒／待命」的做法（2026-12-30 與 Slack 上的 dot 討論後定案）：模型只呼叫 `lookup_relay_time` 回「第幾棒、哪一種時間」，後端檢查後原樣交給前端，並把模型自己寫的文字換掉；時間由 `docs/js/relay-answer.js` 從 `store.view()` 取出顯示成卡片。不要把預估時間放進提示或工具結果，也不要在前端用規則比對問句來代替模型。對話紀錄只存查詢參數，卡片每次顯示時重算。固定案例在 `tests/unit/relay-answer.test.js`。
 - 不要自動補建 `Legs`、`Users` 等核心工作表（預檢靠「表不存在」判斷資料異常）；只有功能自己的新表可自動建立。
 - 新的前端檔案加入 `docs/sw.js` 的預快取清單；任何 API、天氣、聊天等請求不可被 Service Worker 快取；最後重算 `VERSION`（UPGRADE-V2.md 第 5 節）。
 - 登入憑證、登出、換帳號相關的改動，要確認離線佇列仍只以原帳號送出（`docs/js/race-store.js`、`relay-queue.js`、`auth.js`、`session.js`），且登出時清掉該使用者的暫存。

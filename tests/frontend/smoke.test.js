@@ -391,6 +391,67 @@ describe('互動狀態（390px）', () => {
     } finally { await context.close(); }
   });
 
+  test('AI 小幫手問棒次時間：答案卡的時間取自棒次表同一份推算，換頁會重算，預演會標示', async () => {
+    const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
+    const fromStore = () => page.evaluate(async () => {
+      const [{ currentRaceStore }, { dateClock }] = await Promise.all([import('./js/race-store.js'), import('./js/relay-calc.js')]);
+      const store = currentRaceStore();
+      const row = store.view().main.rows[9];
+      return { start: row.start === null ? '無法預估' : dateClock(row.start), end: row.end === null ? '無法預估' : dateClock(row.end), practice: store.practice };
+    });
+    try {
+      await page.locator('#chat-open').click();
+      const chat = page.locator('#chat');
+      await chat.locator('textarea').fill('第 10 棒幾點起跑？');
+      await chat.getByRole('button', { name: '送出' }).click();
+      const card = chat.locator('.chat-time[data-leg="10"]');
+      await card.waitFor();
+      // 沒有棒次資料的頁面：小幫手自己讀，格式固定是「月/日 時:分」或明講無法預估
+      const start = card.locator('dd[data-key="start"] .chat-time-value');
+      assert.match(await start.textContent(), /^(\d\d\/\d\d \d\d:\d\d|無法預估)$/);
+      assert.match(await card.locator('dd[data-key="start"]').getAttribute('class'), /asked/);
+      assert.doesNotMatch(await card.locator('dd[data-key="end"]').getAttribute('class'), /asked/);
+      assert.match(await card.innerText(), /和棒次表同一套計算/);
+      assert.doesNotMatch(await chat.locator('.chat-assistant').last().textContent(), /\d\d:\d\d/, '小幫手的文字不帶時刻');
+      // 棒號不存在：不出卡片
+      await chat.locator('textarea').fill('第 31 棒幾點交棒？');
+      await chat.getByRole('button', { name: '送出' }).click();
+      await chat.locator('.chat-assistant', { hasText: '只有第 1 到第 30 棒' }).waitFor();
+      assert.equal(await chat.locator('.chat-time').count(), 1);
+      assert.doesNotMatch(await chat.innerText(), /\[object |^\s*(false|undefined|null)\s*$/m);
+
+      // 換到棒次表：對話還在，卡片用這一頁的資料重算，數字和這一頁的推算相同
+      await page.goto(`${site.origin}/docs/relay.html?mock=1&role=member`);
+      await page.locator('.site-header').waitFor();
+      await settle(page);
+      await page.locator('#chat-open').click();
+      await card.waitFor();
+      const live = await fromStore();
+      assert.equal(live.practice, false);
+      assert.equal(await start.textContent(), live.start);
+      assert.equal(await card.locator('dd[data-key="end"] .chat-time-value').textContent(), live.end);
+      assert.equal(await card.getByText('預演資料').count(), 0);
+
+      // 預演模式：卡片用預演的資料，並且寫明不是真實進度；離開預演後不沿用
+      await page.goto(`${site.origin}/docs/relay.html?mock=1&role=member&practice=1`);
+      await page.locator('.site-header').waitFor();
+      await settle(page);
+      await page.locator('#chat-open').click();
+      await card.waitFor();
+      await card.getByText('這是預演資料，不是真實進度。').waitFor();
+      const rehearsal = await fromStore();
+      assert.equal(rehearsal.practice, true);
+      assert.equal(await start.textContent(), rehearsal.start);
+      await page.goto(`${site.origin}/docs/relay.html?mock=1&role=member`);
+      await page.locator('.site-header').waitFor();
+      await settle(page);
+      await page.locator('#chat-open').click();
+      await card.waitFor();
+      assert.equal(await card.getByText('預演資料').count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
   test('AI 小幫手：提問、提議地點要按加入才寫入、換頁保留對話、XSS 字串只顯示為文字', async () => {
     const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
     try {
@@ -554,6 +615,7 @@ describe('互動狀態（390px）', () => {
       const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
       await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=${phase}`);
       await page.locator('.nav-more-btn').waitFor();
+      await page.locator('#chat-open').waitFor(); // 小幫手是另外載入的，先等它出現，下面「讓開」的檢查才有意義
       const shown = await page.locator('nav > ul > li > a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-short').textContent));
       assert.deepEqual(shown, bar, phase);
       assert.equal(await page.locator('.nav-more-list a').first().isVisible(), false);

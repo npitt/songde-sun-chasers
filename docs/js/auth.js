@@ -41,7 +41,7 @@ let chatMounted = false;
 function syncChat(me) {
   if (chatMounted || !hasRole(me, 'member')) return;
   chatMounted = true;
-  import('./chat.js').then((chat) => chat.mountChat()).catch(() => { chatMounted = false; });
+  import('./chat.js').then((chat) => chat.mountChat(me)).catch(() => { chatMounted = false; });
 }
 
 function setMe(me) {

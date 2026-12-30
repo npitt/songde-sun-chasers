@@ -136,7 +136,7 @@ describe('AI 小幫手讀到的隊伍資料（v2）', () => {
     assert.match(line(text, 13), /8 km.*上坡 345 m.*下坡 20 m/);
     assert.ok(text.includes('隊員甲：第 3、23 棒'));
     assert.ok(text.includes('上坡最多的前三名：第13棒（345 m）'));
-    assert.match(text, /不要自己推算各棒的預計起跑/);
+    assert.match(text, /不要自己推算或說出任何一棒的起跑/);
   });
   test('進度和狀態卡一致：起跑不算完成一棒；有漏報時看目前棒次', () => {
     const w = chatWorld();
