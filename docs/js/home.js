@@ -165,6 +165,15 @@ if (hero && sun) {
 
 // 點跑者幫他加油：跳一下並冒出一句話
 const runner = document.getElementById('runner');
+// 白天喝水的停點：每跑一圈換一個位置（畫面 14% 到 76% 之間），不要每次都停在同一處。
+// 在一圈剛開始、跑者還在畫面外時換，才不會跳一下；跑姿與喝水兩組動畫也會冒泡上來，只認跑者自己的那一個。
+function randomStop(el) {
+  const pick = () => el.style.setProperty('--stop-x', `${(14 + Math.random() * 62).toFixed(1)}%`);
+  pick();
+  el.addEventListener('animationiteration', (event) => { if (event.target === el) pick(); });
+}
+document.querySelectorAll('.hero-runner').forEach(randomStop);
+
 const cheer = document.getElementById('cheer');
 const CHEERS = ['加油！', '衝啊！', '追日成功！', '你最棒！', '記得補水！', '快到了！', '穩穩跑！'];
 let cheerTimer = 0;

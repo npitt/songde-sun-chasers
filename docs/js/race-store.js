@@ -148,8 +148,9 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     confirmed = server.v === 2 ? 'v2' : 'old';
     trackError = null;
     noteOk('track');
-    // 棒次表上次沒讀到，但後端說版本沒變：手上的就是最新的，不必一直掛著失敗。版本不同時下面會重讀
-    if (data && (next.legsVersion === undefined || next.legsVersion === data.version)) setIssue('legs', '');
+    // 棒次表上次因為連不上沒讀到，而後端明確說版本和手上的一樣：手上的就是最新的，不必一直掛著「離線」。
+    // 登入或權限的錯誤不在此列；後端沒給版本時也不能當成相同，留著提示，等重新連線時重讀
+    if (data && issues.legs?.problem === 'offline' && next.legsVersion !== undefined && next.legsVersion === data.version) setIssue('legs', '');
     if (cache) writeTrackCache(me.email, server, lastSync);
     emit('track');
     // 別人改了棒次表、或後端換了版本才重抓，平常只輪詢進度
@@ -389,7 +390,12 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     if (started) return;
     started = true;
     if (practice) { setInterval(() => emit('tick'), 1000); return; }
-    const wake = () => { flush(); if (document.visibilityState === 'visible') loadTrack(); };
+    const wake = () => {
+      flush();
+      if (document.visibilityState !== 'visible') return;
+      loadTrack();
+      if (issues.legs) loadLegs({ silent: true }).catch(() => {}); // 上次沒讀到棒次表：回到畫面或恢復連線時再讀一次
+    };
     setInterval(() => { emit('tick'); wake(); }, REFRESH_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
     window.addEventListener('online', wake);
