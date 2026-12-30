@@ -191,29 +191,46 @@ describe('AI 小幫手 chat', () => {
     // 被截斷：時刻可能寫到一半
     blocked(said('第10棒幾點起跑', '預計 12:3', 'max_tokens'), '截斷');
     blocked(said('問', '第 10 棒 12:3', 'max_tokens'), '截斷且回答有棒次');
+    // 問的是棒次時間而沒有查詢：回答裡沒有時刻也不採用（dot 複驗 d996d6c 第 1 點）
+    blocked(said('第10棒幾點起跑', '第十棒約兩小時後出發'), '相對時間');
+    blocked(said('第10棒幾點起跑', '第10棒預計中午'), '時段');
+    blocked(said('第10棒幾點起跑', '這個我查不到，請到棒次表看。'), '一律用固定句');
+    blocked(said('我大概多久後要上場', '再一個多小時。'), '多久');
     // 不該擋的
     const fine = [
       ['問', '第 3 棒是隊員乙。'], ['東河包子幾點開', '東河包子早上 6:30 開。'], ['哪一棒最長', '第 10 棒最長，8.9 km。'],
       ['問', '起跑時間是 2027-04-10 08:00。'], ['第 13 棒要注意什麼', '第 13 棒有兩點要注意：連續上坡、交棒點腹地小。'],
       ['A 車誰開', 'A 車由馬克杯開，跑第 1 到 5 棒。'], ['我跑哪幾棒', '你跑第 3、13、23 棒，共 21.1 km。'],
-      ['第10棒幾點起跑', '這個我查不到，請到棒次表看。'],
     ];
     for (const [question, reply] of fine) assert.equal(said(question, reply), reply, question);
+    // 問完時間換了話題：新問題只看它自己，不受上一則影響
+    const history = [{ role: 'user', text: '第 9 棒幾點交棒' }, { role: 'assistant', text: '第 9 棒的時間在下面。' }];
+    assert.equal(said('A 車誰開', 'A 車由馬克杯開。', 'end_turn', history), 'A 車由馬克杯開。');
+    assert.equal(said('幫我看一下東河包子幾點開', '早上 6:30 開。', 'end_turn', history), '早上 6:30 開。');
   });
-  test('隊伍的起跑時間是資料裡有的：沒有指名哪一棒時可以回答，指名了就不行', () => {
-    const { b, a } = world();
-    const legs = b.call('getLegs', a).data;
-    const setup = (t) => {
+  test('問整隊的起跑時間：由程式照設定寫固定句子，不用模型寫的時刻；指名某一棒或問自己就不適用', () => {
+    const setup = (t, startTime = '2027-04-10T08:00:00+08:00') => {
       const w = world(() => answer([text(t)]));
       const l = w.b.call('getLegs', w.a).data;
-      assert.equal(code(w.b.call('saveLegs', w.a, { version: l.version, startTime: '2027-04-10T08:00:00+08:00', cars: l.cars, legs: l.legs })), 'OK');
+      assert.equal(code(w.b.call('saveLegs', w.a, { version: l.version, startTime, cars: l.cars, legs: l.legs })), 'OK');
       return (q) => w.b.call('chat', w.m, ask(q)).data.reply;
     };
-    assert.ok(legs);
-    assert.equal(setup('我們 04/10 08:00 起跑。')('我們幾點起跑'), '我們 04/10 08:00 起跑。');
-    assert.equal(setup('起跑時間是 2027-04-10 08:00。')('比賽幾點開跑'), '起跑時間是 2027-04-10 08:00。');
-    assert.match(setup('我們 08:00 起跑，你大約 09:10 接棒。')('我們幾點起跑'), /沒辦法給你可靠的時間/);
-    assert.match(setup('第 1 棒 08:00 起跑。')('第 1 棒幾點起跑'), /沒辦法給你可靠的時間/);
+    const line = /^隊伍的表定起跑時間是 04\/10 08:00（台灣時間）。/;
+    // 模型寫錯日期、寫對、亂寫，結果都一樣
+    assert.match(setup('隊伍預計 4/11 08:00 起跑')('隊伍幾點起跑'), line);
+    assert.match(setup('我們 04/10 08:00 起跑。')('我們幾點起跑'), line);
+    assert.match(setup('大概早上吧')('比賽幾點開跑？'), line);
+    assert.match(setup('08:00')('幾點起跑？'), line);
+    assert.match(setup('起跑時間是 2027-04-10 08:00。')('起跑時間是什麼時候'), line);
+    assert.doesNotMatch(setup('隊伍預計 4/11 08:00 起跑')('隊伍幾點起跑'), /4\/11/);
+    // 還沒設定就說還沒設定
+    assert.match(setup('應該是 06:00', null)('我們幾點起跑'), /^隊伍的起跑時間還沒設定。/);
+    // 問的是自己或某一棒：不是整隊起跑
+    for (const q of ['我下一次幾點跑', '我幾點起跑', '第 1 棒幾點起跑', '那我們下一棒幾點起跑']) {
+      const reply = setup('你 08:00 出發')(q);
+      assert.match(reply, /沒辦法給你可靠的時間/, q);
+      assert.doesNotMatch(reply, /08:00/, q);
+    }
   });
   test('我的下一棒：只回 my_next，由畫面依進度決定是哪一棒', () => {
     const lookup = (input) => ({ type: 'tool_use', id: 't', name: 'lookup_relay_time', input });

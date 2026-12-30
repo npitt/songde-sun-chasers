@@ -330,16 +330,15 @@ function checkLookup_(input) {
 }
 
 /**
- * 防漏：模型沒有用查時間的工具，卻自己寫出時刻。那不是網站算的，整段換成請對方看棒次表，
+ * 防漏：模型沒有用查時間的工具，卻自己回答棒次的時間。那不是網站算的，整段換成請對方看棒次表，
  * 不在後面加提醒——半夜掃一眼只會看到時刻，不會讀到提醒。
  *
- * 判斷看兩邊：回答提到棒次，或隊員最近問的是棒次、起跑、交棒、待命這類事（模型常只回「預計 12:30 起跑」，
- * 不重複棒次）。符合時，回答裡有時刻、或回答被截斷，就不採用。
- * 隊伍的起跑時間是資料裡本來就有的；沒有指名哪一棒時，回答這個時間不算猜。
- * 寧可誤擋，也不讓猜的時間出去；這只是防漏，不保證擋得住每一種寫法。
+ * 先看隊員最近問的是不是棒次或跑步的時間：是的話，沒有有效查詢就一律不採用模型的文字。
+ * 唯一的例外是明確問整隊的表定起跑時間，由程式照設定寫出固定句子。
+ * 其餘問法再看回答本身：提到棒次又帶時刻，或提到棒次卻被截斷，也不採用。
+ * 寧可誤擋，也不讓猜的時間出去；這只是防漏，語意模糊或多輪的問法擋不住全部。
  */
 var CHAT_LEG_PATTERN = /第\s*[0-9０-９一二三四五六七八九十廿卅兩]{1,3}\s*棒|[0-9０-９]{1,2}\s*棒|[下這那上前後]\s*一?\s*棒|最後一棒/;
-var CHAT_RUN_PATTERN = /棒|起跑|出發|開跑|交棒|接棒|待命|跑完|輪到|幾點.{0,3}跑|幾點.{0,3}到|何時.{0,3}跑|什麼時候.{0,3}跑|下一次/;
 var CHAT_CLOCK_PATTERN = new RegExp([
   '[0-9０-９]{1,2}\\s*[:：]\\s*[0-9０-９]{1,2}',
   '[0-9０-９]{1,2}\\s*[點時]',
@@ -355,17 +354,34 @@ function chatRecentQuestions_(messages) {
     .slice(-2).map(function (m) { return m.content; }).join('\n');
 }
 
+/** 隊員最近在問時間，而且問的是棒次或跑步的事（起跑、交棒、待命、完賽…）。相對時間（多久、再幾分鐘）也算。 */
+var CHAT_WHEN_PATTERN = /幾點|幾時|何時|什麼時候|甚麼時候|啥時|多久|多晚|多早|幾分|時間|時刻|\bETA\b|eta/;
+var CHAT_RUN_TIME_PATTERN = /棒|起跑|開跑|交棒|接棒|交接|待命|完賽|終點|輪到|下一次|上場|跑/;
+/** 明確在問整隊的表定起跑時間：不指名哪一棒，也不是在問自己。 */
+var CHAT_TEAM_START_PATTERN = /(隊伍|我們|全隊|整隊|比賽|大會|活動).{0,8}(起跑|開跑|出發|開始)|(起跑|開跑)時間|^[\s]*幾點(起跑|開跑)[\s？?。！!]*$/;
+
+/** 起跑時間由程式照設定寫出固定句子（帶日期），不用模型寫的時刻。 */
+function chatStartTimeLine_(startTime) {
+  var ms = Date.parse(cellText_(startTime));
+  if (isNaN(ms)) return '隊伍的起跑時間還沒設定。各棒的時間請看「棒次表」頁。';
+  var local = new Date(ms + 8 * 3600 * 1000).toISOString();
+  return '隊伍的表定起跑時間是 ' + local.slice(5, 7) + '/' + local.slice(8, 10) + ' ' + local.slice(11, 16) +
+    '（台灣時間）。各棒的起跑、交棒與待命時間請看「棒次表」頁。';
+}
+
 function guardChatTimes_(reply, messages, truncated, startTime) {
-  var asked = chatRecentQuestions_(messages || []);
-  var namesLeg = CHAT_LEG_PATTERN.test(reply) || CHAT_LEG_PATTERN.test(asked);
-  if (!namesLeg && !CHAT_RUN_PATTERN.test(asked)) return reply;
-  if (truncated) return CHAT_TIME_FALLBACK;
-  var text = reply;
-  var start = cellText_(startTime);
-  if (!namesLeg && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(start)) {
-    text = text.split(start).join('').split(start.slice(0, 10) + ' ' + start.slice(11, 16)).join('').split(start.slice(11, 16)).join('');
+  var last = (messages || []).length ? chatRecentQuestions_(messages.slice(-1)) : '';
+  // 「那下一棒呢？」這種短追問要連同上一則一起看；換了話題的新問題只看它自己
+  var followUp = last.length <= 12 && /呢|那|他|她|它|[下上前後這]一棒/.test(last);
+  var asked = followUp ? chatRecentQuestions_(messages) : last;
+  // 問的是棒次或跑步的時間，卻沒有有效的查詢：不管模型寫了什麼都不採用（「約兩小時後」「預計中午」也是猜的）
+  if (CHAT_WHEN_PATTERN.test(asked) && CHAT_RUN_TIME_PATTERN.test(asked)) {
+    var team = CHAT_TEAM_START_PATTERN.test(last) && !CHAT_LEG_PATTERN.test(last) && !/我|你|下一/.test(last.replace(/我們/g, ''));
+    return team ? chatStartTimeLine_(startTime) : CHAT_TIME_FALLBACK;
   }
-  return CHAT_CLOCK_PATTERN.test(text) ? CHAT_TIME_FALLBACK : reply;
+  // 沒被上面認出來的問法：回答自己提到棒次又帶時刻、或提到棒次卻被截斷，同樣不採用
+  if (!CHAT_LEG_PATTERN.test(reply)) return reply;
+  return truncated || CHAT_CLOCK_PATTERN.test(reply) ? CHAT_TIME_FALLBACK : reply;
 }
 
 function actionChat_(user, params) {

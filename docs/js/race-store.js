@@ -97,12 +97,13 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
   /**
    * 這一項讀成功了：只清自己的失敗，另一項的要留著。只有進度成功才算「已同步」。
    * 「其他」裡的離線可以順便清（有回應就是連得上）；登入過期、送出失敗不可以——
-   * 憑證被清掉之前發出的舊請求可能晚到才成功，那不代表現在還登入著。
+   * 憑證被清掉之前發出的舊請求可能晚到才成功，那不代表現在還登入著；
+   * 新憑證還沒確認是本人之前也先留著提示。
    */
   function noteOk(kind) {
     setIssue(kind, '');
     const other = issues.other?.problem;
-    if (other === 'offline' || (other === 'expired' && getToken() && tokenBelongsTo(me.email) !== false)) setIssue('other', '');
+    if (other === 'offline' || (other === 'expired' && getToken() && tokenBelongsTo(me.email) === true)) setIssue('other', '');
     if (kind === 'track') lastSync = Date.now();
   }
 
