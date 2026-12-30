@@ -359,7 +359,7 @@ describe('互動狀態（390px）', () => {
     try {
       await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
       for (const name of ['relay', 'prep', 'route', 'info', 'gallery', 'admin', 'privacy']) {
-        await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=admin&rain=1&road=palm&car=1`);
+        await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=admin&rain=1&road=palm&car=0&extra=buddy&stop=aid`);
         await page.locator('.mini-hero.shown[data-rain]').waitFor();
         await page.locator('.mini-hero .hero-car.passing').waitFor({ state: 'attached' }); // 補給車開過去
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-hero')).opacity === '1');
@@ -377,11 +377,12 @@ describe('互動狀態（390px）', () => {
             inHeader: box.top >= head.top && box.bottom <= head.bottom, wide: box.width > 60, low: box.height <= 40,
             // 晚上：路燈亮著，小橫幅就不放路邊風景；補給車開大燈
             road: small.dataset.road, lamp: small.querySelector('.lamp:last-child').checkVisibility(), scenery: gear('.hero-road'),
-            beam: gear('.hero-car .car-beam'), carIn: small.querySelector('.hero-car').getBoundingClientRect().height <= box.height,
+            beam: gear('.hero-car .car-beam'), buddy: gear('.hero-runner .buddy'), aid: gear('.hero-aid'), // 晚上有人陪跑，補給車不停靠
+            carIn: small.querySelector('.hero-car').getBoundingClientRect().height <= box.height,
           };
         });
         assert.deepEqual(seen, {
-          road: 'palm', lamp: true, scenery: 'none', beam: 'inline', carIn: true,
+          road: 'palm', lamp: true, scenery: 'none', beam: 'inline', buddy: 'inline', aid: 'none', carIn: true,
           count: 1, sky: 'night', rain: '1', moon: true, moonShown: true, night: 'inline', umbrella: 'inline',
           running: 'runner-cross', stop: true, hidden: 'true', buttons: 0, inHeader: true, wide: true, low: true,
         }, name);
@@ -390,7 +391,7 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
-  test('橫幅的路邊風景：白天三組擇一顯示、沒有路燈；補給車開過去後回到畫面外', async () => {
+  test('橫幅的路邊風景與小驚喜：白天三組風景擇一、沒有路燈；停下來喝水／拍照／補給車遞水；補給車經過會喊話', async () => {
     const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
     await routeContext(context, { external: [] });
     const page = await context.newPage();
@@ -415,7 +416,36 @@ describe('互動狀態（390px）', () => {
         assert.deepEqual(seen, { shown: 1, lamps: 'none', beam: 'none', same: true, carOut: true, behind: '1' }, road);
         await noOverflow(page, `風景 ${road}`);
       }
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=1`);
+      // 停下來做的事每圈不同：喝水、拍照、補給車停靠遞水；路邊有隊友揮手
+      const stopAt = async (query) => {
+        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=palm&${query}`);
+        await page.locator('main .hero[data-road] .hero-runner[data-stop]').waitFor();
+        return page.evaluate(() => {
+          const hero = document.querySelector('main .hero'); const mini = document.querySelector('.mini-hero');
+          const anim = (root, sel) => getComputedStyle(root.querySelector(sel)).animationName;
+          const aid = hero.querySelector('.hero-aid');
+          return {
+            stop: hero.querySelector('.hero-runner').dataset.stop, drinking: anim(hero, '.hero-runner .drinking'), photo: anim(hero, '.hero-runner .photo'),
+            flash: anim(hero, '.hero-runner .flash'), aid: getComputedStyle(aid).display, aidMove: getComputedStyle(aid).animationName, crew: anim(hero, '.aid-crew'),
+            say: aid.querySelector('.car-say').textContent.length > 0, miniSay: mini.querySelector('.hero-aid .car-say').textContent.length <= 5,
+            sameStop: mini.querySelector('.hero-runner').dataset.stop === hero.querySelector('.hero-runner').dataset.stop,
+            fan: hero.querySelector('.hero-fan').hasAttribute('data-on'), buddy: getComputedStyle(hero.querySelector('.hero-runner .buddy')).display,
+            oneRunnerArt: hero.querySelectorAll('.hero-runner svg').length,
+          };
+        });
+      };
+      const common = { say: true, miniSay: true, sameStop: true, buddy: 'none', oneRunnerArt: 1 };
+      assert.deepEqual(await stopAt('stop=drink&extra=none'), { ...common, stop: 'drink', drinking: 'runner-show-at-stop', photo: 'none', flash: 'none', aid: 'none', aidMove: 'none', crew: 'none', fan: false });
+      assert.deepEqual(await stopAt('stop=photo&extra=fan'), { ...common, stop: 'photo', drinking: 'none', photo: 'runner-show-at-stop', flash: 'photo-flash', aid: 'none', aidMove: 'none', crew: 'none', fan: true });
+      assert.deepEqual(await stopAt('stop=aid&extra=buddy'), { ...common, stop: 'aid', drinking: 'runner-show-at-stop', photo: 'none', flash: 'none', aid: 'flex', aidMove: 'aid-visit', crew: 'aid-crew', fan: false });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('main .hero .hero-fan')).opacity === '0');
+      await noOverflow(page, '補給車停靠');
+      // 補給車開過跑者身邊時喊一句話
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&car=5`);
+      const said = page.locator('main .hero .hero-car .car-say.saying');
+      await said.waitFor({ state: 'attached', timeout: 20000 });
+      assert.ok((await said.textContent()).length >= 2);
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0`);
       await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
       assert.ok(['palm', 'rail', 'sea'].includes(await page.locator('main .hero').getAttribute('data-road')));
       await page.clock.fastForward(1000);

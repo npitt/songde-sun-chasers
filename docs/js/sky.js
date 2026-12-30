@@ -71,7 +71,7 @@ function addMoon(sun) {
 const clouds = () => h('div', { class: 'hero-clouds', 'aria-hidden': 'true' },
   h('span', { class: 'cloud cloud-cover' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }), h('span', { class: 'cloud' }));
 
-// 跑者：兩個跑姿交替；白天中途停下來喝水；晚上有頭燈、尾燈、反光條；下雨撐傘。和首頁大橫幅裡的是同一張圖。
+// 跑者：兩個跑姿交替；白天中途停下來喝水或拍照；晚上有頭燈、尾燈、反光條，偶爾多一位陪跑的隊友；下雨撐傘。
 const RUNNER_ART = `<svg xmlns="${SVG_NS}" viewBox="-4 -8 34 32" aria-hidden="true" focusable="false">
   <g class="running">
     <g class="umbrella"><path class="canopy" d="M4.5 0.5 Q14.5 -11.5 24.5 0.5 Z"/><path d="M14.5 -0.5 L15.6 9"/></g>
@@ -79,12 +79,22 @@ const RUNNER_ART = `<svg xmlns="${SVG_NS}" viewBox="-4 -8 34 32" aria-hidden="tr
     <circle class="body-fill" cx="14.5" cy="3.6" r="2.1"/>
     <g class="pose pose-a"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L16.2 10.2 L18.2 8"/><path d="M13 8.5 L9.6 9.2 L7.4 11.6"/><path d="M10.5 14 L14.4 16 L15.2 21"/><path d="M10.5 14 L7.4 17 L3.4 17.4"/></g>
     <g class="pose pose-b"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L13.6 12 L16 12.6"/><path d="M13 8.5 L11 11.4 L9.4 13"/><path d="M10.5 14 L12 17.6 L10.4 21.4"/><path d="M10.5 14 L9.4 17.6 L6.8 19"/></g>
+    <g class="buddy" transform="translate(-13 0.6) scale(0.94)">
+      <circle class="body-fill" cx="14.5" cy="3.6" r="2.1"/><circle class="headlamp" cx="16.4" cy="3.3" r="0.9"/>
+      <g class="pose pose-b"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L16.2 10.2 L18.2 8"/><path d="M13 8.5 L9.6 9.2 L7.4 11.6"/><path d="M10.5 14 L14.4 16 L15.2 21"/><path d="M10.5 14 L7.4 17 L3.4 17.4"/></g>
+      <g class="pose pose-a"><path d="M13.5 7 L10.5 14"/><path d="M13 8.5 L13.6 12 L16 12.6"/><path d="M13 8.5 L11 11.4 L9.4 13"/><path d="M10.5 14 L12 17.6 L10.4 21.4"/><path d="M10.5 14 L9.4 17.6 L6.8 19"/></g>
+    </g>
     <g class="night-gear"><path class="reflect" d="M13.1 8 L12.4 9.6 M12 10.6 L11.3 12.2"/><circle class="headlamp" cx="16.4" cy="3.3" r="0.9"/><circle class="taillight" cx="9.9" cy="12.6" r="1.1"/></g>
   </g>
   <g class="drinking">
     <circle class="body-fill" cx="12.6" cy="3.9" r="2.1"/>
     <path d="M12 7.2 L12 14.2"/><path d="M12 8.6 L15.4 9.8 L15.6 6.2"/><path d="M12 8.6 L10.6 13"/><path d="M12 14.2 L10.8 21.4"/><path d="M12 14.2 L13.6 21.4"/>
     <path class="bottle" d="M15.7 5.6 L15.9 2.6"/>
+  </g>
+  <g class="photo">
+    <circle class="body-fill" cx="12.6" cy="3.9" r="2.1"/>
+    <path d="M12 7.2 L12 14.2"/><path d="M12 8.6 L15.4 8.2 L17.6 6"/><path d="M12 8.6 L15 10 L17.6 7"/><path d="M12 14.2 L10.8 21.4"/><path d="M12 14.2 L13.6 21.4"/>
+    <path class="phone" d="M17.3 4.2 H19.1 V7.6 H17.3 Z"/><circle class="flash" cx="19.8" cy="4.6" r="2.2"/>
   </g>
 </svg>`;
 const art = (markup) => document.importNode(new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement, true);
@@ -113,7 +123,39 @@ const CAR = `<svg xmlns="${SVG_NS}" viewBox="0 0 44 20">
   <circle class="car-wheel" cx="11" cy="16" r="3.2"/><circle class="car-wheel" cx="34" cy="16" r="3.2"/>
   <circle class="car-tail" cx="2.6" cy="11.5" r="1.1"/><circle class="car-head" cx="42.2" cy="12.6" r="1"/>
 </svg>`;
-const car = () => h('span', { class: 'hero-car', 'aria-hidden': 'true' }, art(CAR));
+const car = () => h('span', { class: 'hero-car', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), art(CAR));
+// 車上隊友喊的話，每次隨機一句。小橫幅很窄，只用短的。
+const CAR_CHEERS = ['加油！', '衝啊！', '跑快一點！', '我阿嬤都比你快！', '要不要上車？', '車上有冷氣喔', '終點有啤酒！', '便當幫你留了',
+  '腳還在嗎？', '帥喔！', '再撐一下！', '太陽快追到了！', '慢慢來比較快', '前面有超商！', '姿勢滿分！', '別偷走路！', '等你喔！', '穩穩跑！'];
+const AID_CHEERS = ['補水！', '喝口水！', '辛苦了！', '慢慢喝！', '冰的喔！', '要香蕉嗎？', '鹽糖拿去！', '毛巾給你！'];
+const SHORT = 5; // 小橫幅一句最多幾個字
+const sayFor = (scene, list) => oneOf(scene.classList.contains('mini-hero') ? list.filter((text) => text.length <= SHORT) : list);
+const oneOf = (list) => list[Math.floor(Math.random() * list.length)];
+/** 補給車開過跑者身邊（兩個都在畫面裡）時，車上喊一句加油。 */
+function cheerWhenPassing(scene, el) {
+  const runner = scene.querySelector('.hero-runner');
+  const say = el.querySelector('.car-say');
+  if (!runner || !say) return;
+  say.classList.remove('saying');
+  const timer = setInterval(() => {
+    if (!el.classList.contains('passing')) { clearInterval(timer); return; }
+    const c = el.getBoundingClientRect();
+    const r = runner.getBoundingClientRect();
+    const box = scene.getBoundingClientRect();
+    if (!c.width || c.left < box.left || r.left < box.left || c.right < r.left || c.left > r.right) return;
+    clearInterval(timer);
+    say.textContent = sayFor(scene, CAR_CHEERS);
+    say.classList.add('saying');
+  }, 120);
+}
+// 補給車停靠：車先開到跑者要停的地方等，隊友下車遞水，跑者喝完車再開走
+const CREW = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 24"><circle class="body-fill" cx="8" cy="3.6" r="2.1"/><path d="M8 6.8 V14.2"/><path d="M8 8.4 L4.6 9.4 L2.2 7.6"/><path d="M8 8.4 L9.6 12.6"/><path d="M8 14.2 L6.6 22"/><path d="M8 14.2 L9.6 22"/><path class="bottle" d="M2 7.4 L1.6 4.6"/></svg>`;
+const aid = () => h('div', { class: 'hero-aid', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), h('span', { class: 'aid-crew' }, art(CREW)), h('span', { class: 'aid-car' }, art(CAR)));
+// 路邊幫忙加油的隊友：雙手揮舞，偶爾出現在某一圈
+const FAN = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 24"><circle class="body-fill" cx="7" cy="3.6" r="2.1"/><path d="M7 6.8 V14.2"/><path d="M7 14.2 L5.4 22"/><path d="M7 14.2 L8.6 22"/><g class="pose pose-a"><path d="M7 8.4 L3.4 5 L2.6 1.6"/><path d="M7 8.4 L10.6 5 L11.4 1.6"/></g><g class="pose pose-b"><path d="M7 8.4 L2.8 6.4 L0.8 3.6"/><path d="M7 8.4 L11.2 6.4 L13.2 3.6"/></g></svg>`;
+const fan = () => h('span', { class: 'hero-fan', 'aria-hidden': 'true' }, art(FAN));
+const extras = () => [road(), lamps(), car(), aid(), fan()];
+
 function passCar() {
   for (const scene of scenes) {
     const el = scene.querySelector('.hero-car');
@@ -121,28 +163,50 @@ function passCar() {
     el.classList.remove('passing');
     void el.offsetWidth; // 重新觸發動畫
     el.classList.add('passing');
+    cheerWhenPassing(scene, el);
   }
 }
-// 示範模式可用 ?road=palm 指定風景、?car=1 讓補給車馬上出現
+// 示範模式可用 ?road=palm 指定風景、?car=5 讓補給車 5 秒後出現
 const params = isMock ? new URLSearchParams(location.search) : new URLSearchParams();
 const pickRoad = (not) => {
   const rest = ROADS.filter((name) => name !== not);
   return rest[Math.floor(Math.random() * rest.length)];
 };
 
-// 白天喝水的停點：每跑一圈換一個位置（畫面 14% 到 76% 之間），不要每次都停在同一處。
-// 在一圈剛開始、跑者還在畫面外時換，才不會跳一下；跑姿與喝水兩組動畫也會冒泡上來，只認跑者自己的那一個。
-function randomStop(el) {
-  const pick = () => el.style.setProperty('--stop-x', `${(14 + Math.random() * 62).toFixed(1)}%`);
-  pick();
-  el.addEventListener('animationiteration', (event) => { if (event.target === el) pick(); });
+// 每跑一圈換一次情境，都在一圈剛開始、跑者還在畫面外時換，才不會跳一下：
+// ・白天中途停下來的位置（畫面 14% 到 62% 之間，右邊留位置給補給車）和做的事：喝水、拍照、補給車停靠遞水
+// ・小驚喜：路邊有隊友揮手加油；晚上偶爾多一位隊友陪跑
+// 示範模式可用 ?stop=photo、?extra=fan 指定
+const STOPS = ['drink', 'photo', 'aid'];
+const chance = (p) => Math.random() < p;
+function newLap(scene, runner) {
+  const x = `${(14 + Math.random() * 48).toFixed(1)}%`;
+  const stop = STOPS.includes(params.get('stop')) ? params.get('stop') : STOPS[Math.floor(Math.random() * STOPS.length)];
+  const extra = params.get('extra');
+  runner.style.setProperty('--stop-x', x);
+  runner.dataset.stop = stop;
+  runner.toggleAttribute('data-buddy', extra ? extra === 'buddy' : chance(0.3));
+  const aidEl = scene.querySelector('.hero-aid');
+  aidEl?.style.setProperty('--stop-x', x);
+  aidEl?.toggleAttribute('data-on', stop === 'aid');
+  if (aidEl) aidEl.querySelector('.car-say').textContent = sayFor(scene, AID_CHEERS);
+  const fanEl = scene.querySelector('.hero-fan');
+  fanEl?.style.setProperty('--fan-x', `${(12 + Math.random() * 74).toFixed(1)}%`);
+  fanEl?.toggleAttribute('data-on', extra ? extra === 'fan' : chance(0.35));
+}
+function laps(scene) {
+  const runner = scene.querySelector('.hero-runner');
+  if (!runner) return;
+  newLap(scene, runner);
+  // 跑姿等動畫也會冒泡上來，只認跑者自己的那一個
+  runner.addEventListener('animationiteration', (event) => { if (event.target === runner) newLap(scene, runner); });
 }
 
 let started = false;
 function addScene(scene) {
   scenes.push(scene);
   for (const [key, value] of Object.entries(state)) scene.dataset[key] = value;
-  scene.querySelectorAll('.hero-runner').forEach(randomStop);
+  laps(scene);
   scene.querySelector('.hero-car')?.addEventListener('animationend', (event) => event.currentTarget.classList.remove('passing'));
   paintSky();
   if (started) return;
@@ -152,7 +216,7 @@ function addScene(scene) {
   setScene('road', ROADS.includes(params.get('road')) ? params.get('road') : pickRoad(''));
   if (!params.has('road')) setInterval(() => setScene('road', pickRoad(state.road)), 44000);
   const nextCar = (delay) => setTimeout(() => { passCar(); nextCar(45000 + Math.random() * 45000); }, delay);
-  nextCar(params.has('car') ? 0 : 8000 + Math.random() * 8000);
+  nextCar(params.has('car') ? (Number(params.get('car')) || 0) * 1000 : 8000 + Math.random() * 8000);
   // 賽道起點（台東）的天氣：正在下雨時飄雨、跑者撐傘；
   // 雲量少時晚上有星星，雲多時飄雲並遮住一部分的太陽或月亮
   weatherFor([{ point: ROUTE.line[0], time: Date.now() }]).then((result) => {
@@ -166,7 +230,9 @@ function addScene(scene) {
 export function mountHero(hero, sun) {
   addMoon(sun);
   sun.after(clouds());
-  hero.append(road(), lamps(), car());
+  hero.append(...extras());
+  // 大橫幅的跑者換成和小橫幅同一張圖（網頁裡原本那張只是程式還沒載入時的備用）
+  hero.querySelector('.hero-runner svg')?.replaceWith(runnerArt());
   addScene(hero);
 }
 
@@ -180,7 +246,7 @@ export function mountMini() {
   if (!brand || top.querySelector('.mini-hero')) return null;
   const mini = h('div', { class: 'hero mini-hero', 'aria-hidden': 'true' },
     addMoon(h('div', { class: 'hero-sun', 'aria-hidden': 'true' })), clouds(),
-    road(), lamps(), car(), h('span', { class: 'hero-runner' }, runnerArt()));
+    ...extras(), h('span', { class: 'hero-runner' }, runnerArt()));
   brand.after(mini);
   // 瀏覽器還留著舊的樣式檔時，小橫幅會變成一大塊；高度不對就不顯示，等下次載到新樣式
   if (mini.getBoundingClientRect().height > 60) {

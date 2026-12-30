@@ -202,16 +202,54 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .lamp::after { content: ""; position: absolute; left: 75%; bottom: -5%; width: 300%; height: 13%; translate: -50% 0; border-radius: 50%; background: radial-gradient(#ffdf9a5e, #ffdf9a00 70%); }
 .hero-car { position: absolute; left: -6rem; bottom: var(--road-bottom, 0.6rem); height: calc(var(--road-h, 2.6rem) * 0.6); aspect-ratio: 44 / 20; pointer-events: none; }
 .hero-car svg { width: 100%; height: 100%; overflow: visible; }
-.hero-car .car-body { fill: #eef2fb; }
-.hero-car .car-win { fill: #56779f; }
-.hero-car .car-wheel { fill: #0b1028; }
-.hero-car .car-tail { fill: #ff4d4d; }
-.hero-car .car-head { fill: #fffbe0; }
-.hero-car .car-beam { fill: #fff6b0; opacity: 0.3; display: none; }
-.hero:not([data-sky="day"]) .hero-car .car-body { fill: #aab3dc; }
-.hero:not([data-sky="day"]) .hero-car .car-beam { display: inline; }
+.hero .car-body { fill: #eef2fb; }
+.hero .car-win { fill: #56779f; }
+.hero .car-wheel { fill: #0b1028; }
+.hero .car-tail { fill: #ff4d4d; }
+.hero .car-head { fill: #fffbe0; }
+.hero .car-beam { fill: #fff6b0; opacity: 0.3; display: none; }
+.hero:not([data-sky="day"]) .car-body { fill: #aab3dc; }
+.hero:not([data-sky="day"]) .car-beam { display: inline; }
 .hero-car.passing { animation: car-pass 7s linear 1; }
 @keyframes car-pass { from { left: -6rem; } to { left: 100%; } }
+/* 車上喊的話：補給車開過跑者身邊時、停靠遞水時各冒一句 */
+.car-say { position: absolute; left: 50%; bottom: 105%; transform: translateX(-50%); padding: 0.1rem 0.5rem; border-radius: 999px; background: #fff; color: #16204a; font-size: var(--say-size, 0.8rem); font-weight: 700; line-height: 1.3; white-space: nowrap; opacity: 0; }
+.car-say.saying { animation: cheer-pop 1.8s ease-out forwards; }
+.hero-aid .car-say { left: 1.4em; bottom: 140%; }
+.hero-aid[data-on] .car-say { animation: aid-say 22s linear infinite; }
+@keyframes aid-say { 0%, 42% { opacity: 0; } 43.5% { opacity: 1; } 50% { opacity: 1; } 52%, 100% { opacity: 0; } }
+/* 停下來拍照：舉起手機，閃光燈閃兩下。只有白天會停（見 runner-cross-day），這一圈做什麼由 data-stop 決定 */
+.hero-runner .photo { opacity: 0; }
+.hero-runner .phone { fill: #dfe7ff; stroke: #dfe7ff; stroke-width: 0.6; }
+.hero-runner .flash { fill: #fff; stroke: none; opacity: 0; }
+.hero[data-sky="day"] .hero-runner[data-stop="photo"] .drinking { animation: none; }
+.hero[data-sky="day"] .hero-runner[data-stop="photo"] .photo { animation: runner-show-at-stop 22s steps(1) infinite; }
+.hero[data-sky="day"] .hero-runner[data-stop="photo"] .flash { animation: photo-flash 22s linear infinite; }
+.hero[data-rain][data-sky="day"] .hero-runner .photo, .hero[data-rain][data-sky="day"] .hero-runner .flash { animation: none; }
+@keyframes photo-flash { 0%, 46.4% { opacity: 0; } 46.6% { opacity: 0.95; } 47.6% { opacity: 0; } 50.4% { opacity: 0; } 50.6% { opacity: 0.95; } 51.6%, 100% { opacity: 0; } }
+/* 晚上陪跑的隊友：跟在後面半步 */
+.hero-runner .buddy { display: none; color: #9fe1ff; }
+.hero-runner .buddy .body-fill { fill: currentColor; }
+.hero-runner .buddy path { stroke: currentColor; }
+.hero:not([data-sky="day"]) .hero-runner[data-buddy] .buddy { display: inline; }
+/* 補給車停靠遞水：和跑者同一個 22 秒的節奏，車在跑者到之前先停好，隊友下車，跑者離開後車再開走 */
+.hero-aid { position: absolute; left: -9rem; bottom: var(--road-bottom, 0.6rem); height: calc(var(--road-h, 2.6rem) * 0.6); display: none; align-items: flex-end; gap: 0.1em; pointer-events: none; }
+.hero[data-sky="day"]:not([data-rain]) .hero-aid[data-on] { display: flex; animation: aid-visit 22s linear infinite; }
+.aid-car { height: 100%; aspect-ratio: 44 / 20; }
+.aid-crew { height: 118%; aspect-ratio: 14 / 24; opacity: 0; color: #ffe08a; }
+.hero-aid[data-on] .aid-crew { animation: aid-crew 22s steps(1) infinite; }
+.hero-aid svg, .hero-fan svg { width: 100%; height: 100%; overflow: visible; }
+.aid-crew path, .hero-fan path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.aid-crew .body-fill, .hero-fan .body-fill { fill: currentColor; }
+.aid-crew path.bottle { stroke: #9fe1ff; stroke-width: 1.8; }
+@keyframes aid-visit { 0% { left: -9rem; } 30% { left: calc(var(--stop-x, 40%) + var(--runner-w, 3.1rem) * 0.72); } 62% { left: calc(var(--stop-x, 40%) + var(--runner-w, 3.1rem) * 0.72); } 92%, 100% { left: 105%; } }
+@keyframes aid-crew { 0% { opacity: 0; } 33% { opacity: 1; } 59% { opacity: 0; } }
+/* 路邊揮手加油的隊友 */
+.hero-fan { position: absolute; left: var(--fan-x, 70%); bottom: var(--road-bottom, 0.6rem); height: calc(var(--road-h, 2.6rem) * 0.72); aspect-ratio: 14 / 24; color: #ffe08a; opacity: 0; transition: opacity 0.8s; pointer-events: none; }
+.hero-fan[data-on] { opacity: 1; }
+.hero:not([data-sky="day"]) .hero-fan { color: #cfd6ff; }
+.hero-fan .pose { animation: runner-stride 0.7s steps(1) infinite; }
+.hero-fan .pose-b { animation-delay: -0.35s; }
 @media (prefers-reduced-motion: reduce) { .road-set { transition: none; } }
 @keyframes runner-cross { from { left: -3.5rem; } to { left: 100%; } }
 /* 白天停下來喝水的位置每一圈都不同：--stop-x 由 home.js 在每圈開始時隨機設定 */
@@ -597,7 +635,7 @@ body:has(.save-bar) .chat-open { display: none; }
 .mini-hero { flex: 1; min-width: 0; height: 2.25rem; padding: 0; border-radius: 999px; text-align: left; opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0.4s; }
 .mini-hero.shown { opacity: 1; visibility: visible; }
 /* 小橫幅很窄：風景貼著底邊並縮小，路燈只留一盞；路燈亮著時不放風景，一次只看一樣 */
-.mini-hero { --road-h: 1.2rem; --road-bottom: 0rem; }
+.mini-hero { --road-h: 1.2rem; --road-bottom: 0rem; --runner-w: 1.55rem; --say-size: 0.6rem; }
 .mini-hero:is([data-sky="dusk"], [data-sky="night"], [data-sky="dawn"]) .hero-road { display: none; }
 .mini-hero .lamp:nth-child(1) { display: none; }
 .mini-hero .road-palm svg:nth-child(2), .mini-hero .road-sea svg:nth-child(1) { display: none; }
