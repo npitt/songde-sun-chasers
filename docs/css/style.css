@@ -175,7 +175,8 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 @keyframes runner-blink { 0%, 59.9% { opacity: 1; } 60%, 100% { opacity: 0.15; } }
 /* 用 left 的百分比才會以橫幅寬度為準（transform 的百分比是以跑者自己的寬度計算） */
 @keyframes runner-cross { from { left: -3.5rem; } to { left: 100%; } }
-@keyframes runner-cross-day { 0% { left: -3.5rem; } 42% { left: 40%; } 56% { left: 40%; } 100% { left: 100%; } }
+/* 白天停下來喝水的位置每一圈都不同：--stop-x 由 home.js 在每圈開始時隨機設定 */
+@keyframes runner-cross-day { 0% { left: -3.5rem; } 42% { left: var(--stop-x, 40%); } 56% { left: var(--stop-x, 40%); } 100% { left: 100%; } }
 @keyframes runner-hide-at-stop { 0% { opacity: 1; } 42% { opacity: 0; } 56% { opacity: 1; } }
 @keyframes runner-show-at-stop { 0% { opacity: 0; } 42% { opacity: 1; } 56% { opacity: 0; } }
 /* 開啟「減少動態效果」的裝置：跑者仍然會跑（小而慢的裝飾），只關掉閃爍與跳動 */
