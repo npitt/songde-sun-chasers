@@ -26,12 +26,31 @@ const carW = (width) => (width >= 560 ? 84 : 72);
 /** 消波塊左緣（母圖寬 780／1920、x 540／1359，比例 = 高 ÷ 720），車要停在它左邊 6px 以外。 */
 const blocksLeft = (width, height) => width - (width >= 560 ? 1920 - 1359 : 780 - 540) * (height / 720);
 const EVENT_KEYS = { car: 'car', dog: 'dog', train: 'train', aid: 'aidCar' };
+// 手機（排程寬度 <560）：跑速固定 34 px/秒，圈長跟著距離走；桌機 22／26 秒、減少動態 70 秒
+const SPEED = 34;
+const isPhone = (width) => width < 560;
+const dogSeconds = (width) => (isPhone(width) ? 7 : 9);
+/** 補給圈整串往後挪幾秒（跑者趕不到 6.9 秒時）。 */
+const aidDelay = (width, stopX) => (isPhone(width) ? Math.max(0, (stopX + 42) / SPEED + 0.2 - 6.9) : 0);
+/** 依規格算這一圈該多長。 */
+function lapSeconds({ width, reduced }, { event, stop, stopX, buddy }) {
+  if (reduced) return 70;
+  if (!isPhone(width)) return stop ? 26 : 22;
+  const distance = width + 50 + (buddy ? 30 : 0);
+  if (event === 'aid') {
+    const late = Math.max(0, 6.7 - (stopX + 42) / SPEED); // 跑者太早到就晚一點進場
+    return Math.max(late + distance / SPEED + 4.4, 15.2 + aidDelay(width, stopX));
+  }
+  return stop ? distance / SPEED + 4.4 : Math.max(10, distance / SPEED);
+}
 
 function checkLap(lap, input, label) {
   const { width, height, rain, tone, reduced } = input;
   const { tracks, event, buddy, chase, stop, stopX, carX, duration, says } = lap;
   assert.ok(['none', 'car', 'aid', 'dog', 'train'].includes(event), label);
-  assert.equal(duration, reduced ? 70 : stop ? 26 : 22, `${label} 圈長`);
+  const want = lapSeconds(input, lap);
+  assert.ok(Math.abs(duration - want) < 1e-9, `${label} 圈長 ${duration}，應為 ${want}`);
+  const d = event === 'aid' ? aidDelay(width, stopX) : 0;
   // 每圈最多一件事：軌跡只有該事件的
   const moving = ['car', 'dog', 'train', 'aidCar'].filter((key) => tracks[key]);
   assert.deepEqual(moving, event === 'none' ? [] : [EVENT_KEYS[event]], `${label} ${event} 的軌跡`);
@@ -52,19 +71,39 @@ function checkLap(lap, input, label) {
   const runner = tracks.runner;
   assert.ok(runner[0].t === 0 && runner[0].x + 38 <= 0, `${label} 跑者起點`);
   assert.ok(runner.at(-1).t === duration && runner.at(-1).x >= width, `${label} 跑者終點`);
+  // 手機：跑動段一律 34 px/秒（煞車、起步段平均一半），停住的段不動
+  if (isPhone(width) && !reduced) {
+    for (let i = 1; i < runner.length; i += 1) {
+      const [a, b] = [runner[i - 1], runner[i]];
+      const speed = (b.x - a.x) / (b.t - a.t);
+      const waiting = Math.abs(b.x - a.x) < 1e-9; // 停靠，或晚進場時在畫面外等
+      const easing = a.ease !== 'linear';
+      if (!waiting) assert.ok(Math.abs(speed - (easing ? SPEED / 2 : SPEED)) < 1e-6, `${label} 第 ${i} 段跑速 ${speed}`);
+    }
+    const still = runner.slice(1).map((b, i) => [runner[i], b]).filter(([a, b]) => Math.abs(b.x - a.x) < 1e-9);
+    const late = event === 'aid' ? Math.max(0, 6.7 - (stopX + 42) / SPEED) : 0;
+    assert.equal(still.length, (stop ? 1 : 0) + (late > 0 ? 1 : 0), `${label} 只有停靠（與晚進場）時不動`);
+    if (late > 0) assert.ok(Math.abs(still[0][1].t - late) < 1e-9, `${label} 晚 ${late} 秒進場`);
+    if (!stop) {
+      // 不足 10 秒時，起終點各往外推一半多出的路程
+      const pad = (SPEED * duration - (width + 50 + (buddy ? 30 : 0))) / 2;
+      assert.ok(Math.abs(runner[0].x - (-42 - pad)) < 1e-6 && Math.abs(runner.at(-1).x - (width + 8 + (buddy ? 30 : 0) + pad)) < 1e-6, `${label} 起終點`);
+    }
+  }
   if (buddy) {
     assert.ok(tracks.buddy.at(-1).x >= width, `${label} 陪跑要跑出畫面`);
-    for (const t of [3, 9, 15]) assert.ok(Math.abs(P.xAt(runner, t) - P.xAt(tracks.buddy, t) - 30) < 1e-6, `${label} 陪跑在後面 30px`);
+    for (const t of [0.15, 0.45, 0.75].map((k) => k * duration)) assert.ok(Math.abs(P.xAt(runner, t) - P.xAt(tracks.buddy, t) - 30) < 1e-6, `${label} 陪跑在後面 30px`);
     assert.ok(['dusk', 'night', 'dawn'].includes(tone), `${label} 陪跑只在黃昏、夜晚、破曉`);
     assert.notEqual(event, 'aid', `${label} 補給圈不陪跑`);
   }
   if (event === 'train') assert.ok(['sunset', 'dusk'].includes(tone), `${label} 火車只在山景`);
   if (event === 'train') {
     const [from, to] = tracks.train;
-    assert.ok(Math.abs(to.t - from.t - 18) < 1e-9, `${label} 火車 18 秒`);
+    const seconds = isPhone(width) ? Math.min(18, duration) : 18;
+    assert.ok(Math.abs(to.t - from.t - seconds) < 1e-9, `${label} 火車 ${seconds} 秒`);
     assert.ok(from.x >= width && to.x + 900 * (height / 720) <= 0, `${label} 火車完整進出`);
   }
-  for (const [name, seconds, size] of [['car', 7, carW(width)], ['dog', 9, 34]]) {
+  for (const [name, seconds, size] of [['car', 7, carW(width)], ['dog', dogSeconds(width), 34]]) {
     const track = tracks[name];
     if (!track) continue;
     assert.ok(Math.abs(track.at(-1).t - track[0].t - seconds) < 1e-9, `${label} ${name} ${seconds} 秒通過`);
@@ -91,13 +130,16 @@ function checkLap(lap, input, label) {
     assert.ok(carX <= base + EPS && carX >= base - 0.08 * width - EPS, `${label} 停靠位置 ${carX}，基準 ${base}`);
     assert.ok(carX >= Math.min(80, base) - EPS, `${label} 下限 ${carX}`);
     assert.equal(stopX, Math.max(4, carX - 62), `${label} 跑者位置`);
-    assert.ok(Math.abs(P.xAt(tracks.crew, 7) - (carX - 28)) < 1e-6 && carX - 28 >= 0, `${label} 隊友位置`);
+    assert.ok(Math.abs(P.xAt(tracks.crew, 7 + d) - (carX - 28)) < 1e-6 && carX - 28 >= 0, `${label} 隊友位置`);
     const aid = tracks.aidCar;
-    for (const t of [2.95, 7, 12.2]) assert.ok(Math.abs(P.xAt(aid, t) - carX) < 1e-6, `${label} 車 ${t} 秒要停著`);
-    assert.ok(P.xAt(aid, 2.5) < carX && P.xAt(aid, 12.6) > carX, `${label} 車 2.95 前進站、12.2 後開走`);
-    assert.ok(aid[0].x + carW(width) <= 0 && Math.abs(aid.at(-1).t - 15.2) < 1e-9 && aid.at(-1).x >= width, `${label} 車 15.2 秒離場`);
-    assert.deepEqual(lap.opacity.crew.map((k) => [k.t, k.opacity]), [[0, 0], [4, 1], [11.6, 0], [duration, 0]], `${label} 隊友出現 4 秒、消失 11.6 秒`);
-    assert.deepEqual([stop.from, stop.to], [6.9, 10.9], `${label} 跑者 6.9 到、10.9 走`);
+    const close = (got, expected) => got.length === expected.length && got.every((v, i) => Math.abs(v - expected[i]) < 1e-9);
+    assert.ok(close(aid.map((k) => k.t), [0, 2.5 + d, 2.95 + d, 12.2 + d, 12.55 + d, 15.2 + d]), `${label} 車的時刻（延後 ${d}）${aid.map((k) => k.t)}`);
+    for (const t of [2.95, 7, 12.2]) assert.ok(Math.abs(P.xAt(aid, t + d) - carX) < 1e-6, `${label} 車 ${t}+${d} 秒要停著`);
+    assert.ok(P.xAt(aid, 2.5 + d) < carX && P.xAt(aid, 12.6 + d) > carX, `${label} 車 2.95 前進站、12.2 後開走`);
+    assert.ok(aid[0].x + carW(width) <= 0 && Math.abs(aid.at(-1).t - 15.2 - d) < 1e-9 && aid.at(-1).x >= width, `${label} 車 15.2+${d} 秒離場`);
+    assert.ok(close(lap.opacity.crew.flatMap((k) => [k.t, k.opacity]), [0, 0, 4 + d, 1, 11.6 + d, 0, duration, 0]), `${label} 隊友出現 4+${d} 秒、消失 11.6+${d} 秒`);
+    assert.ok(close([stop.from, stop.to], [6.9 + d, 10.9 + d]), `${label} 跑者 6.9+${d} 到、10.9+${d} 走：${stop.from}, ${stop.to}`);
+    assert.ok(close(says.filter((v) => v.who === 'aidCar').map((v) => v.at), [7.2 + d]), `${label} 遞水喊話時刻`);
   }
   if (chase) {
     assert.equal(tone, 'sunrise', `${label} 追太陽只在日出`);
@@ -292,8 +334,11 @@ test('進站前後速度接得上：開始減速、停住、起步、恢復等�
   for (const width of [288, 390, 736, 960]) {
     for (const force of [{ stop: 'aid' }, { stop: 'drink', event: 'none' }]) {
       const lap = P.planLap({ now: 0, tone: 'day', width, height: 357, random: seeded(width), force });
-      const cases = [['runner', [6.5, 6.9, 10.9, 11.3]]];
-      if (lap.event === 'aid') cases.push(['aidCar', [2.5, 2.95, 12.2, 12.55]]);
+      const { from, to } = lap.stop;
+      const cases = [['runner', [from - 0.4, from, to, to + 0.4]]];
+      const d = lap.event === 'aid' ? aidDelay(width, lap.stopX) : 0;
+      if (lap.event === 'aid') cases.push(['aidCar', [2.5 + d, 2.95 + d, 12.2 + d, 12.55 + d]]);
+      if (!isPhone(width)) assert.deepEqual([from, to], [6.9, 10.9], `${width} 桌機停靠時刻`);
       for (const [name, times] of cases) {
         for (const t of times) {
           const before = speed(lap.tracks[name], t, -1);
@@ -338,7 +383,7 @@ test('拍照閃兩下，喝水不閃', () => {
 });
 
 test('改寬度 358→380→700→358：原出發時間仍合規就不變；改回原寬度，軌跡相同', () => {
-  for (const [event, seconds] of [['car', 7], ['dog', 9]]) {
+  for (const [event, secondsAt] of [['car', () => 7], ['dog', dogSeconds]]) {
     const random = seeded(23);
     let legal = 0;
     for (let i = 0; i < 300; i += 1) {
@@ -353,6 +398,7 @@ test('改寬度 358→380→700→358：原出發時間仍合規就不變；改�
         checkLap(next, { ...geo(width), tone, rain: true, reduced: false }, `${event} #${i} →${width}`);
         // 以「原出發時間」在新寬度是否合規：相遇、回話時跑者與車狗都整個在畫面內
         const size = event === 'dog' ? 34 : carW(width);
+        const seconds = secondsAt(width);
         const track = [{ t: departure, x: -size - 6, ease: 'linear' }, { t: departure + seconds, x: width + 6, ease: 'linear' }];
         const at = P.meetAt(track, next.tracks.runner, size / 2, 19);
         const inside = (tr, t, w) => P.xAt(tr, t) >= 0 && P.xAt(tr, t) + w <= width;
@@ -363,5 +409,148 @@ test('改寬度 358→380→700→358：原出發時間仍合規就不變；改�
       assert.deepEqual(P.layoutLap(lap.draw, geo(358)).tracks, lap.tracks, `${event} #${i} 改回原寬度`);
     }
     assert.ok(legal > 300, `${event} 合規的情況只有 ${legal} 次，檢查不夠`);
+  }
+});
+
+test('手機圈長：390 寬不停約 12 秒；不足 10 秒墊到 10 秒、速度不變；補給遠近兩種對齊；560 起回到 22／26 秒', () => {
+  const lap = (width, force, random = () => 0.5) => P.planLap({ now: 0, tone: 'night', width, height: 357, random, force });
+  const none = { event: 'none', buddy: false };
+  assert.ok(Math.abs(lap(358, none).duration - 408 / 34) < 1e-9);
+  assert.ok(Math.abs(lap(358, { ...none, buddy: true }).duration - 438 / 34) < 1e-9);
+  for (const width of [100, 200, 288, 289]) assert.equal(lap(width, none).duration, 10, `${width} 下限`);
+  assert.ok(Math.abs(lap(291, none).duration - 341 / 34) < 1e-9);
+  assert.ok(Math.abs(lap(559, none).duration - 609 / 34) < 1e-9);
+  assert.equal(lap(560, none).duration, 22);
+  assert.equal(lap(560, { stop: 'drink', event: 'none' }).duration, 26);
+  // 窄：跑者太早到，晚進場、車照原時刻；寬：跑者趕不到，車與隊友一起延後
+  const early = lap(288, { stop: 'aid' });
+  const late = lap(559, { stop: 'aid' });
+  assert.ok((early.stopX + 42) / 34 < 6.7 && early.tracks.runner[1].x === -42 && Math.abs(early.stop.from - 6.9) < 1e-9);
+  assert.ok((late.stopX + 42) / 34 > 6.7 && late.stop.from > 6.9 + 0.5);
+  checkLap(early, { width: 288, height: 357, tone: 'night' }, '288 補給');
+  checkLap(late, { width: 559, height: 357, tone: 'night' }, '559 補給');
+});
+
+test('手機的狗與車：各寬度出發時間仍有足夠的隨機範圍', () => {
+  for (const event of ['car', 'dog']) {
+    // 規格沒有給秒數；門檻 2 秒、20 種是本測試自訂的下限（改短圈長前約 8 秒）
+    for (const width of [320, 358, 430, 559]) {
+      const random = seeded(width);
+      const starts = Array.from({ length: 200 }, () => P.planLap({ now: 0, tone: 'night', width, height: 357, rain: true, random, force: { event } }).tracks[event][0].t);
+      const distinct = new Set(starts.map((t) => t.toFixed(1))).size;
+      assert.ok(distinct > 20 && Math.max(...starts) - Math.min(...starts) > 2, `${event} ${width}：${distinct} 種、範圍 ${(Math.max(...starts) - Math.min(...starts)).toFixed(1)} 秒`);
+    }
+  }
+});
+
+// ── 重排（手機轉向）時逐階段銜接 ──
+const WIDE = { width: 812, height: 357, desktop: true, sunX: 600 };
+const NARROW = { width: 358, height: 368, desktop: false, sunX: 250 };
+const phaseOf = (lap, t) => (!lap.stop ? 'run' : t < lap.stop.from ? 'before' : t <= lap.stop.to ? 'during' : 'after');
+/** 跑者在這一段路程裡走了幾成：整圈，或停靠點前後各一段。 */
+function progress(lap, t, phase) {
+  const r = lap.tracks.runner;
+  const x = P.xAt(r, t);
+  const [from, to] = [r[0].x, r.at(-1).x];
+  if (phase === 'run') return (x - from) / (to - from);
+  if (phase === 'before') return (x - from) / (lap.stopX - from);
+  if (phase === 'during') return (x - lap.stopX) / (to - from);
+  return (x - lap.stopX) / (to - lap.stopX);
+}
+/**
+ * 容許的相對位置誤差。不停的圈兩邊都是等速，按時間比例就等於走過的比例，應該一致。
+ * 停靠圈三段各按時間比例：停靠前桌機的煞車段佔時間與路程的比例和手機略有出入（4% 內）；
+ * 停靠後桌機的圈在跑者出畫面後還有約 2 秒空檔、手機沒有（14% 內）。補給圈另有車離場要對齊（20% 內）。
+ */
+const CARRY = [
+  ['一般圈', 'night', { event: 'none', buddy: false }, { run: 0.001 }],
+  ['陪跑', 'night', { event: 'none', buddy: true }, { run: 0.001 }],
+  ['追太陽', 'sunrise', { event: 'none', chase: true }, { run: 0.001 }],
+  ['停靠', 'day', { event: 'none', stop: 'drink' }, { before: 0.04, during: 1e-6, after: 0.14 }],
+  ['有車', 'night', { event: 'car', buddy: false }, { run: 0.001 }],
+  ['有狗', 'night', { event: 'dog', buddy: false }, { run: 0.001 }],
+  ['有火車', 'dusk', { event: 'train', buddy: false }, { run: 0.001 }],
+  ['停靠＋車', 'day', { event: 'car', stop: 'drink' }, { before: 0.04, during: 1e-6, after: 0.14 }],
+  ['停靠＋狗', 'day', { event: 'dog', stop: 'photo' }, { before: 0.04, during: 1e-6, after: 0.14 }],
+  ['補給（停靠中與之後）', 'day', { stop: 'aid' }, { during: 1e-6, after: 0.2 }], // 停靠前轉向是已知例外：手機版刻意晚進場
+];
+/** 和場景一樣：圈長或停靠時刻變了才取消路過的事件重排，否則原樣沿用同一份抽籤。 */
+function eachCarry(force, tone, run) {
+  const random = seeded(31);
+  for (let i = 0; i < 100; i += 1) {
+    for (const [dir, a, b] of [['812→358', WIDE, NARROW], ['358→812', NARROW, WIDE]]) {
+      const { draw } = P.drawLap({ now: 0, tone, ...a, random, force, state: { laps: 3, car: 1e9, dog: 1e9, train: 1e9 } });
+      const old = P.layoutLap(draw, a);
+      let next = P.layoutLap(draw, b);
+      assert.equal(P.sameTiming(old, next), false, '手機與桌機的圈長或停靠時刻一定不同');
+      next = P.layoutLap(P.dropPassing(draw), b);
+      // 路過的車、狗、火車、追太陽與它們的喊話都取消；補給、停靠、陪跑照舊
+      assert.deepEqual(Object.keys(next.tracks).filter((k) => ['car', 'dog', 'train'].includes(k)), [], `${dir} #${i}`);
+      assert.equal(next.chase, null, `${dir} #${i} 追太陽`);
+      assert.deepEqual(next.says.map((v) => v.kind).filter((k) => k !== 'aid'), [], `${dir} #${i} 喊話`);
+      assert.deepEqual([next.event === 'aid', Boolean(next.stop), Boolean(next.buddy)], [old.event === 'aid', Boolean(old.stop), Boolean(old.buddy)], `${dir} #${i} 補給、停靠、陪跑`);
+      run(old, next, `${dir} #${i}`);
+    }
+  }
+}
+for (const [name, tone, force, allow] of CARRY) {
+  test(`carryOver ${name}：停留前中後不互換、喊過的不重播、走掉的車不再來、不提早結束`, () => {
+    eachCarry(force, tone, (old, next, label) => {
+      let last = 0;
+      for (let t = 0; t < old.duration; t += 0.05) {
+        const u = P.carryOver(old, next, t);
+        const at = `${label} t=${t.toFixed(2)}→${u.toFixed(2)}`;
+        assert.ok(u >= last - 1e-9, `${at} 倒退`);
+        assert.ok(u < next.duration, `${at} 提早結束這一圈`);
+        last = u;
+        // 恰好落在時刻上的不算
+        const side = (x, mark) => (Math.abs(x - mark) < 1e-6 ? 0 : Math.sign(x - mark));
+        const same = (a, b, what) => { if (a !== undefined && b !== undefined && side(t, a)) assert.equal(side(u, b), side(t, a), `${at} ${what}`); };
+        same(old.stop?.from, next.stop?.from, '停靠開始');
+        same(old.stop?.to, next.stop?.to, '停靠結束');
+        for (const say of old.says) {
+          const other = next.says.find((v) => v.kind === say.kind);
+          const long = say.kind === 'aid' ? P.SAY.aid : P.SAY.other;
+          same(say.at, other?.at, `喊話 ${say.kind} 開始`);
+          same(say.at + long, other && other.at + long, `喊話 ${say.kind} 結束`);
+        }
+        for (const car of ['car', 'dog', 'aidCar']) same(old.tracks[car]?.at(-1).t, next.tracks[car]?.at(-1).t, `${car} 走掉`);
+      }
+    });
+  });
+  test(`carryOver ${name}：跑者相對位置連續`, () => {
+    const worst = {};
+    eachCarry(force, tone, (old, next, label) => {
+      for (let t = 0; t < old.duration; t += 0.05) {
+        const phase = phaseOf(old, t);
+        if (!(phase in allow)) continue;
+        const u = P.carryOver(old, next, t);
+        const off = Math.abs(progress(old, t, phase) - progress(next, u, phase));
+        if (off > (worst[phase]?.off ?? allow[phase])) worst[phase] = { off: Number(off.toFixed(3)), where: `${label} t=${t.toFixed(2)}→${u.toFixed(2)}` };
+      }
+    });
+    assert.deepEqual(worst, {});
+  });
+}
+
+test('dropPassing 只取消路過的事件與追太陽，抽籤的其他內容不動、原物件不改', () => {
+  for (const event of ['none', 'car', 'aid', 'dog', 'train']) {
+    const draw = { tone: 'dusk', event, chase: true, buddy: true, stopKind: 'drink', stopAt: 0.3, retreat: 0.4, meet: 0.5, trainAt: 0.6, passStart: 3, reduced: false };
+    const copy = { ...draw };
+    assert.deepEqual(P.dropPassing(draw), { ...copy, event: event === 'aid' ? 'aid' : 'none', chase: false });
+    assert.deepEqual(draw, copy);
+  }
+});
+
+test('時刻沒變（桌機拉寬）就原樣沿用：sameTiming、carryOver 不動時間', () => {
+  for (const [force, tone] of [[{ event: 'car' }, 'night'], [{ event: 'dog', stop: 'drink' }, 'day'], [{ stop: 'aid' }, 'day'], [{ event: 'train' }, 'dusk']]) {
+    const { draw } = P.drawLap({ now: 0, tone, width: 960, height: 357, desktop: true, random: seeded(4), force, state: { laps: 3, car: 1e9, dog: 1e9, train: 1e9 } });
+    const a = P.layoutLap(draw, { width: 960, height: 357, desktop: true });
+    for (const width of [592, 700, 812]) {
+      const b = P.layoutLap(draw, { width, height: 357, desktop: true });
+      assert.equal(P.sameTiming(a, b), true, `${tone} ${width}`);
+      for (const t of [0, 3.3, 9, a.duration]) assert.equal(P.carryOver(a, b, t), t);
+    }
+    assert.equal(P.sameTiming(a, P.layoutLap(draw, { width: 358, height: 368, desktop: false })), false);
   }
 });

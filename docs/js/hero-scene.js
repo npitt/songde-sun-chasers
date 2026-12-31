@@ -10,7 +10,7 @@ import { sunRise, sunSet, dawnAt, moonHidden, msToNext } from './sky-clock.js';
 import { moonPath } from './moon.js';
 import { makeStage, makeScene, setCar, fillImages, setUrls, drawStars } from './hero-art.js';
 import { TONES, CARS, BREAKS } from './hero-images.js';
-import { drawLap, layoutLap, initialState, parkedCarX, xAt, SIZE } from './hero-plan.js';
+import { drawLap, layoutLap, carryOver, sameTiming, dropPassing, initialState, parkedCarX, xAt, SIZE, SAY } from './hero-plan.js';
 
 // 示範模式的網址參數；正式模式一律不讀
 const params = isMock ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -290,7 +290,13 @@ export async function mountScene(hero) {
   /** 依目前尺寸排出這一圈的全部動畫；改寬度時重排，時間接著走。 */
   function layout() {
     const geo = geometry();
-    const plan = layoutLap(lap.draw, geo);
+    let plan = layoutLap(lap.draw, geo);
+    // 重排時圈長或停靠時刻變了（手機轉向）：取消路過的事件，挪動這一圈的起點接在跑者的同一個進度上
+    if (lap.plan && !sameTiming(lap.plan, plan)) {
+      lap.draw = dropPassing(lap.draw);
+      plan = layoutLap(lap.draw, geo);
+      lap.start = now() - carryOver(lap.plan, plan, now() - lap.start);
+    }
     const { duration, tracks, stop, says } = plan;
     const old = lap.moves;
     lap.plan = plan;
@@ -310,6 +316,9 @@ export async function mountScene(hero) {
 
     travel($('.sb-runner'), tracks.runner).onfinish = safe(nextLap);
     if (tracks.buddy) travel($('.sb-buddy'), tracks.buddy);
+    // 這一圈沒出場的陪跑與狗停掉小循環（在畫面外也照樣耗效能）
+    $('.sb-buddy').toggleAttribute('data-off', !tracks.buddy);
+    $('.sb-dog').toggleAttribute('data-off', !tracks.dog);
     // 頭燈的光束伸在人前面，進場時淡入才不會突然冒出來
     for (const beam of root.querySelectorAll('.sb-fig .sb-beam-fade')) appear(beam, [[0, 0], [0.1, 1]], 1);
     if (stop) {
@@ -346,7 +355,7 @@ export async function mountScene(hero) {
       el.textContent = lap.words[kind];
       const half = el.offsetWidth / 2;
       if (2 * half > geo.width - 12) continue; // 放不下就不說
-      const long = who === 'aidCar' ? 2.6 : 1.8;
+      const long = who === 'aidCar' ? SAY.aid : SAY.other;
       // 說話的人在移動：泡泡夾在橫幅內，左右各留 6px
       play(el, [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1].map((share, i, all) => {
         const t = at + share * long;

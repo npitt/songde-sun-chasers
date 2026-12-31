@@ -17,8 +17,6 @@ export const IMAGES = {
   'dog': { file: 'img/hero/dog.2ae8d565.svg', bytes: 3410 },
   'fields-desktop': { file: 'img/hero/fields-desktop.39502851.webp', bytes: 33580 },
   'fields-mobile': { file: 'img/hero/fields-mobile.38a29ad3.webp', bytes: 15944 },
-  'foam-desktop': { file: 'img/hero/foam-desktop.887d177a.webp', bytes: 36088 },
-  'foam-mobile': { file: 'img/hero/foam-mobile.00d4cb13.webp', bytes: 16378 },
   'headland-desktop': { file: 'img/hero/headland-desktop.429e81df.webp', bytes: 17668 },
   'headland-mobile': { file: 'img/hero/headland-mobile.7ce4cb14.webp', bytes: 9184 },
   'photo': { file: 'img/hero/photo.b7bd5e3a.svg', bytes: 2892 },
@@ -41,6 +39,13 @@ export const IMAGES = {
   'shore-desktop': { file: 'img/hero/shore-desktop.ef48d2d4.webp', bytes: 6478 },
   'shore-mobile': { file: 'img/hero/shore-mobile.50e86c22.webp', bytes: 2942 },
   'sunglint': { file: 'img/hero/sunglint.f37a285d.webp', bytes: 5654 },
+  'surf-burst': { file: 'img/hero/surf-burst.e05efd90.webp', bytes: 21858 },
+  'surf-slap': { file: 'img/hero/surf-slap.89d6cabd.webp', bytes: 4352 },
+  'surf-wash-a': { file: 'img/hero/surf-wash-a.45d4a560.webp', bytes: 2998 },
+  'surf-wash-b': { file: 'img/hero/surf-wash-b.50715407.webp', bytes: 3332 },
+  'surf-wash-c': { file: 'img/hero/surf-wash-c.40f085fc.webp', bytes: 2676 },
+  'surf-wave-a': { file: 'img/hero/surf-wave-a.ee5bcc78.webp', bytes: 3672 },
+  'surf-wave-b': { file: 'img/hero/surf-wave-b.5419946a.webp', bytes: 3598 },
   'train': { file: 'img/hero/train.3b470457.webp', bytes: 14686 },
   'train-glow': { file: 'img/hero/train-glow.6546ec10.webp', bytes: 2424 },
   'umbrella': { file: 'img/hero/umbrella.55c56259.svg', bytes: 1632 },
@@ -62,7 +67,8 @@ export function setFor(tone, width, car) {
     ? ['west-cloud-a', 'west-cloud-b', ...sized(['ridge-far', 'ridge-mid', 'ridge-near', 'fields', 'rim', 'rail'], BREAKS.west),
       ...sized(['road'], BREAKS.wide), 'train', 'train-glow']
     : [...['cloud-a', 'cloud-b', 'cloud-c', 'blocks'].map((name) => (dawn ? `${name}-sunrise` : name)),
-      ...sized(['headland', 'sea', 'ripple', 'foam', 'shore'], BREAKS.wide), 'sunglint'];
+      ...sized(['headland', 'sea', 'ripple', 'shore'], BREAKS.wide), ...(tone === 'dawn' || tone === 'night' ? [] : ['sunglint']), // 破曉、夜晚不顯示日光倒影
+      'surf-burst', 'surf-slap', 'surf-wave-a', 'surf-wave-b', 'surf-wash-a', 'surf-wash-b', 'surf-wash-c'];
   const body = car === 'white' ? ['white-body', 'white-gloss'] : ['car-body', dawn ? 'car-gloss-sunrise' : 'car-gloss'];
   return [...scene, ...body, 'car-wheel', 'crew', 'dog', 'photo', 'umbrella'];
 }

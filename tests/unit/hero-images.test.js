@@ -58,12 +58,16 @@ test('每個時段 × 各寬度 × 兩台車：圖都存在、只含一台車、
   assert.deepEqual(Object.keys(M.IMAGES).filter((n) => !used.has(n)), []);
 });
 
-test('同組時段共用圖：破曉沿用日出、黃昏沿用日落', () => {
+test('同組時段共用圖：破曉＝日出減 sunglint、夜晚＝白天減 sunglint、黃昏＝日落完全相同', () => {
   for (const width of WIDTHS) {
     for (const car of CARS) {
-      assert.deepEqual(M.setFor('dawn', width, car), M.setFor('sunrise', width, car));
+      // 破曉、夜晚沒有日光倒影，不下載 sunglint；日出與白天要有
+      for (const [dim, lit] of [['dawn', 'sunrise'], ['night', 'day']]) {
+        const full = M.setFor(lit, width, car);
+        assert.equal(full.filter((n) => n === 'sunglint').length, 1, `${lit} ${width} ${car} 要有 sunglint`);
+        assert.deepEqual(M.setFor(dim, width, car), full.filter((n) => n !== 'sunglint'), `${dim} ${width} ${car}`);
+      }
       assert.deepEqual(M.setFor('dusk', width, car), M.setFor('sunset', width, car));
-      assert.deepEqual(M.setFor('night', width, car), M.setFor('day', width, car));
     }
   }
 });
@@ -88,4 +92,16 @@ test('雨傘 SVG 的動畫都包在 prefers-reduced-motion: no-preference 裡（
     outside = outside.slice(0, found.index) + outside.slice(end);
   }
   assert.doesNotMatch(outside, /animation(-[a-z]+)?\s*:|@keyframes|<animate|<set[\s>]/i);
+});
+
+test('浪花圖只在四個海邊時段；舊的 foam 圖不再發布', () => {
+  const surf = ['surf-burst', 'surf-slap', 'surf-wash-a', 'surf-wash-b', 'surf-wash-c', 'surf-wave-a', 'surf-wave-b'];
+  for (const tone of TONES) {
+    for (const width of WIDTHS) {
+      const names = M.setFor(tone, width, 'suv');
+      const got = names.filter((n) => n.startsWith('surf-')).sort();
+      assert.deepEqual(got, tone === 'sunset' || tone === 'dusk' ? [] : surf, `${tone} ${width}`);
+      assert.deepEqual(names.filter((n) => n.startsWith('foam')), [], `${tone} ${width}`);
+    }
+  }
 });

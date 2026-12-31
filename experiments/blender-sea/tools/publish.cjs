@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 
 const SOURCE = path.join(__dirname, '..');
 const DOCS = path.join(SOURCE, '..', '..', 'docs');
-const DIRS = ['layers', 'layers-west', 'extras'];
+const DIRS = ['layers', 'layers-west', 'layers-surf', 'extras'];
 const OUT = 'img/hero';
 const LIMIT = 180 * 1024;
 
@@ -28,7 +28,8 @@ function setFor(tone, width, car) {
     ? ['west-cloud-a', 'west-cloud-b', ...sized(['ridge-far', 'ridge-mid', 'ridge-near', 'fields', 'rim', 'rail'], BREAKS.west),
       ...sized(['road'], BREAKS.wide), 'train', 'train-glow']
     : [...['cloud-a', 'cloud-b', 'cloud-c', 'blocks'].map((name) => (dawn ? `${name}-sunrise` : name)),
-      ...sized(['headland', 'sea', 'ripple', 'foam', 'shore'], BREAKS.wide), 'sunglint'];
+      ...sized(['headland', 'sea', 'ripple', 'shore'], BREAKS.wide), ...(tone === 'dawn' || tone === 'night' ? [] : ['sunglint']), // 破曉、夜晚不顯示日光倒影
+      'surf-burst', 'surf-slap', 'surf-wave-a', 'surf-wave-b', 'surf-wash-a', 'surf-wash-b', 'surf-wash-c'];
   const body = car === 'white' ? ['white-body', 'white-gloss'] : ['car-body', dawn ? 'car-gloss-sunrise' : 'car-gloss'];
   return [...scene, ...body, 'car-wheel', 'crew', 'dog', 'photo', 'umbrella'];
 }
@@ -105,7 +106,8 @@ function main() {
   const used = new Set(TONES.flatMap((tone) => CARS.flatMap((car) => [0, BREAKS.west, BREAKS.wide].flatMap((w) => setFor(tone, w, car)))));
   const absent = [...used].filter((name) => !images.has(name));
   if (absent.length) throw new Error(`對照表用到但找不到的圖：${absent.join('、')}`);
-  for (const name of images.keys()) if (!used.has(name)) console.warn(`提醒：沒有任何時段用到 ${name}`);
+  // 沒有時段用到的圖（例如試做頁才用的 foam-*）不發布
+  for (const name of [...images.keys()]) if (!used.has(name)) { console.warn(`略過：沒有任何時段用到 ${name}`); images.delete(name); }
 
   const out = path.join(DOCS, OUT);
   const wanted = new Map([...images.values()].map(({ file, body }) => [path.basename(file), body]));

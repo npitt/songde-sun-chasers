@@ -98,6 +98,8 @@ python3 -m http.server 8000
 
 成品放在 `layers-west/`，清單是 `layers-west/manifest.json`。車身與車輪沿用 `layers/` 的海邊版本，所以重算山景前要先有 `layers/`。
 
+首頁的浪花另有一支，不需要 Blender，只要 numpy 與 Pillow：`python3 blender/surf.py --css`。成品放在 `layers-surf/`（水花序列圖、碎浪、泡沫），並印出要貼進 `docs/css/hero-scene.css` 的 `sb-burst`、`sb-slap`。`layers/foam-*` 只剩試做頁使用，不會發布到 `docs/`。
+
 ## 圖層與成本
 
 數字取自 `layers/manifest.json`。KB = bytes ÷ 1024。「共用」指桌機與手機都用同一張。

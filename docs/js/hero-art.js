@@ -2,6 +2,7 @@
 // 只負責產生元素與填圖；時段、天氣、換場、播放與暫停由 hero-scene.js 控制。
 // 類別與 id 一律加 sb- 前綴，不和舊橫幅、小橫幅的樣式相撞。
 import { IMAGES, setFor } from './hero-images.js';
+import { MOBILE_SPEED } from './hero-plan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const isWest = (tone) => tone === 'sunset' || tone === 'dusk';
@@ -85,10 +86,63 @@ const STRIDE = [
 ];
 // sb-near 是靠鏡頭的手：下雨撐傘時換成傘圖裡的那隻
 const near = (d, r) => `<g class="sb-near">${arm(d)}${hand(d, r)}</g>`;
-const RUNNING = `<g class="sb-running">${[0, 1].map((side) => STRIDE.map((p, i) => {
+const WIDE_POSES = [0, 1].map((side) => STRIDE.map((p, i) => {
   const other = 1 - side;
   return `<g class="sb-pose sb-p${side * 3 + i + 1}">${far(arm(p.arms[side]) + hand(p.arms[side]))}${far(leg(p.legs[side]))}${leg(p.legs[other])}${torso(p.body, p.sash[side])}${head(...p.head)}${near(p.arms[other])}</g>`;
-}).join('')).join('')}</g>`;
+}).join('')).join('');
+
+// ── 手機版的小步慢跑：路面不動、人移動得慢，支撐腳每秒往後的距離要等於跑速，才不會原地踏步 ──
+// 一個週期 12 格；每隻腳著地 5 格（兩腳之間騰空 1 格，看起來是跑不是走）。cycle 是週期秒數
+const JOG = { cycle: 0.87 };
+const UNIT = 0.95; // viewBox 一單位 = 0.95px
+const STEP = (MOBILE_SPEED * JOG.cycle) / 12 / UNIT; // 著地時每格往後的距離
+// 腳踝 [x, y, 腳掌角度]。0–4 著地（x 由 STEP 決定），5–11 往前擺（x 是相對中線的比例）
+const STANCE = [[43.8, -4], [43.8, 0], [43.8, 0], [43.4, 9], [42.4, 28]];
+const SWING = [[-2.75, 40, 48], [-2.85, 36.8, 62], [-2.1, 35.6, 48], [-0.5, 35.8, 24], [1.2, 37.3, 4], [2.25, 39.6, -10], [2.35, 42, -10]];
+const HIP = [25.7, 26.3, 26.5, 26.1, 25.3, 24.7]; // 上下起伏：著地中段最低、騰空最高
+const n = (value) => value.toFixed(1);
+const pt = (x, y) => `${n(x)} ${n(y)}`;
+function jogLeg(frame, hipY) {
+  const [x, y, pitch] = frame < 5 ? [18.5 + STEP * (2 - frame), ...STANCE[frame]] : [18.5 + STEP * SWING[frame - 5][0], SWING[frame - 5][1], SWING[frame - 5][2]];
+  // 兩節腿的反向運動學，膝蓋朝前
+  const BONE = 9.65;
+  const dx = x - 18;
+  const dy = y - hipY;
+  const far = Math.hypot(dx, dy);
+  const reach = Math.min(far, 2 * BONE - 0.02);
+  const bend = Math.sqrt(BONE * BONE - (reach / 2) ** 2);
+  const ux = dx / far;
+  const uy = dy / far;
+  const [kx, ky] = [18 + (ux * reach) / 2 + uy * bend, hipY + (uy * reach) / 2 - ux * bend];
+  const [sx, sy] = [(x - kx) / Math.hypot(x - kx, y - ky), (y - ky) / Math.hypot(x - kx, y - ky)];
+  const cos = Math.cos((pitch * Math.PI) / 180);
+  const sin = Math.sin((pitch * Math.PI) / 180);
+  const toe = (px, py) => pt(x + px * cos - py * sin, y + px * sin + py * cos);
+  return [`M${pt(18, hipY)} L${pt(kx, ky)} L${pt(x, y)}`,
+    `M${pt(x - sx * 3.8 + sy * 1.5, y - sy * 3.8 - sx * 1.5)} L${pt(x - sx * 3.8 - sy * 1.5, y - sy * 3.8 + sx * 1.5)}`,
+    `M${pt(18, hipY)} L${pt(18 + (kx - 18) * 0.62, hipY + (ky - hipY) * 0.62)}`,
+    `M${toe(-0.6, 0.5)} L${toe(3.6, -0.1)}`, `M${toe(-1, 1.8)} L${toe(3.8, 1.2)}`];
+}
+/** swing 是 -1（最後）到 1（最前）；擺幅比桌機版小 */
+function jogArm(swing) {
+  const upper = ((-6 + 23 * swing) * Math.PI) / 180;
+  const fore = upper + (84 * Math.PI) / 180;
+  const [ex, ey] = [21.5 + 6 * Math.sin(upper), 15.6 + 6 * Math.cos(upper)];
+  return `M21.5 15.6 L${pt(ex, ey)} L${pt(ex + 5.7 * Math.sin(fore), ey + 5.7 * Math.cos(fore))}`;
+}
+const JOG_POSES = Array.from({ length: 12 }, (_, i) => {
+  const hipY = HIP[i % 6];
+  const swing = Math.cos((2 * Math.PI * i) / 12); // 0 格時近側腳在前、近側手在後
+  const p = STRIDE[2];
+  const up = (part) => `<g transform="translate(0 ${n(hipY - 25)})">${part}</g>`;
+  // 12 格橫向排成一長條，一格 40 單位
+  return `<g class="sb-step" transform="translate(${40 * i} 0)">${up(far(arm(jogArm(swing)) + hand(jogArm(swing))))}${far(leg(jogLeg((i + 6) % 12, hipY)))}${leg(jogLeg(i, hipY))}`
+    + up(`${torso(p.body, p.sash[i < 6 ? 0 : 1])}${head(...p.head)}${near(jogArm(-swing))}`) + '</g>';
+}).join('');
+// 兩套跑姿擇一顯示（見 hero-scene.css）
+const RUNNING = `<g class="sb-running"><g class="sb-stride">${WIDE_POSES}</g></g>`;
+// 小步慢跑是另一張長圖，用 transform 一格一格平移（合成器執行，不必每格重算樣式）
+const STRIP = `<span class="sb-running sb-jog" style="--c: ${JOG.cycle}s"><span class="sb-strip"><svg viewBox="0 0 480 48" focusable="false">${JOG_POSES}</svg></span></span>`;
 const DRINKING = `<g class="sb-drinking">${far(leg(['M18 26.6 L20.3 35.9 L21 45.5', 'M22.6 41.7 L19.5 42', 'M18 26.6 L19.5 32.4', 'M20.4 46 L24.6 45.7', 'M20 47.3 L24.8 47']))}${far(arm('M18.3 17 L13.2 22 L17 26'))}`
   + leg(['M18 26.6 L17.3 36.2 L16.7 45.8', 'M18.8 42.2 L15.6 42', 'M18 26.6 L17.6 32.6', 'M16.1 46.3 L20.3 46.3', 'M15.7 47.6 L20.5 47.6'])
   + torso(['M14.9 28.3 L15.1 23.6 L21.1 23.8 L20.8 28Z', 'M15.1 24.5 L14.7 19.8 L15.4 16.1 L18.4 15 L21 16.2 L22 19.8 L21 24.7Z',
@@ -97,7 +151,7 @@ const DRINKING = `<g class="sb-drinking">${far(leg(['M18 26.6 L20.3 35.9 L21 45.
   + near('M18.3 17 L24 20.5 L25 13.2', 1.7) + '</g>';
 // 人物的框是 38×46，頭燈、背後紅燈、光束的位置都以這個框計算
 const figure = (art, more = '') => `<span class="sb-fig" aria-hidden="true"><span class="sb-shadow"></span><span class="sb-beam-fade"><span class="sb-beam"></span></span>`
-  + `<svg viewBox="0 0 40 48" focusable="false">${art}</svg>${more}${img('umbrella', 'sb-umbrella')}<i class="sb-headlamp"></i><i class="sb-backlight"></i></span>`;
+  + `<svg viewBox="0 0 40 48" focusable="false">${art}</svg>${STRIP}${more}${img('umbrella', 'sb-umbrella')}<i class="sb-headlamp"></i><i class="sb-backlight"></i></span>`;
 
 // ── 車、路燈與其他角色 ──
 
@@ -194,11 +248,59 @@ const gold = () => GOLD.split(',').map((item) => {
   return `<rect${bright ? ' class="sb-hi"' : ''} x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>`;
 }).join('');
 
+// 夜晚月光的倒影：斷開、長短粗細不一的碎光，遠（上）窄近（下）寬，中間露出深色海水。固定種子，每次一樣
+function glade() {
+  let seed = 9137;
+  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const out = [];
+  for (let y = 1; y < 144; y += 1.8 + (y / 147) * 2.6 + random() * 2.2) {
+    const depth = y / 147;
+    const half = 7 + depth * 84; // 這一排散開的半寬
+    const pieces = 2 + Math.floor(random() * (2.2 + depth * 3.5));
+    for (let i = 0; i < pieces; i += 1) {
+      // 每排一兩段碎浪，長短差很多；其餘是小光點
+      const w = i < 2 ? 4 + random() ** 2.2 * (18 + depth * 40) : 3 + random() ** 2 * 5;
+      const h = Math.min(w * 0.32, 0.9 + random() ** 1.7 * (2.6 + depth * 4.2)); // 一定扁扁的，不出現直立細片或圓點
+      const spread = (random() + random() - 1) * (i ? 1 : 0.4); // 第一段靠中線，其餘往外散
+      const x = clampTo(100 + spread * half - w / 2, 0, 200 - w);
+      const shade = (0.35 + random() * 0.65) * (1 - 0.4 * Math.abs(spread)) * (1 - 0.25 * depth);
+      // 兩端收尖、肚子偏一邊的水紋，不用等寬的圓角條
+      const lean = 0.25 + random() * 0.5;
+      const tilt = (random() - 0.5) * Math.min(1.4, h * 0.6);
+      out.push(`<path d="M${n(x)} ${n(y + (random() - 0.5) * 4)}q${n(w * lean)} ${n(-h)} ${n(w)} ${n(tilt)}q${n(-w * (1 - lean))} ${n(h * (0.5 + random() * 0.8))} ${n(-w)} ${n(-tilt)}z" opacity="${shade.toFixed(2)}"/>`);
+    }
+  }
+  return out.join('');
+}
+const clampTo = (value, low, high) => Math.min(high, Math.max(low, value));
+
 const layer = (name, content) => `<div class="sb-layer sb-${name}">${content}</div>`;
 // 循環圖層各三份並排，寬橫幅也不露空隙
 const track = (name) => `<div class="sb-track">${img(name).repeat(3)}</div>`;
 // 山景的橫長圖層：中間一份、左右各一份鏡射，漂移時也不露邊
 const tiles = (name, cls = name) => `<div class="sb-layer sb-tiles sb-${cls}">${img(name, 'sb-before')}${img(name, 'sb-main')}${img(name, 'sb-after')}</div>`;
+// 浪花：一處一組「碎浪推近 → 打上岸濺起 → 泡沫攤開退去」，三者共用同一個週期，先後才對得上。
+// x 是相對消波塊左緣的位置、y 是水面高度（母圖像素）、size 是整組大小；t 週期與 d 起點（秒）各組不同，不會同時拍岸。
+// hit：burst 大水花、slap 小拍打；wide 是只有桌機圖那麼寬才看得到的
+const surf = ({ x, y = 648, t, d, size = 1, wave = '', wash = '', hit = '', cls = '' }) => `<div class="sb-surf ${cls}" style="--x: ${x}; --y: ${y}; --t: ${t}s; --d: -${d}s; --size: ${size}"><div class="sb-vary">${wave && img(`surf-wave-${wave}`, 'sb-wave')}${wash && img(`surf-wash-${wash}`, 'sb-wash')}${hit && `<div class="sb-spray sb-${hit}">${img(`surf-${hit}`)}</div>`}</div></div>`;
+// 消波塊後面（朝海側）的浪與沿岸的小浪
+const SURF_BACK = [
+  { x: -1290, t: 6.1, d: 2.2, wave: 'a', wash: 'b', cls: 'sb-wide' },
+  { x: -1100, t: 5.3, d: 4.6, size: 0.8, wave: 'b', wash: 'c', hit: 'slap', cls: 'sb-wide' },
+  { x: -930, t: 6.7, d: 0.9, size: 1.1, wave: 'a', wash: 'a', cls: 'sb-wide' },
+  { x: -745, t: 5.9, d: 3.4, size: 0.9, wave: 'b', wash: 'b', hit: 'slap', cls: 'sb-wide' },
+  { x: -590, t: 6.9, d: 5.8, wave: 'a', wash: 'c', cls: 'sb-wide' },
+  { x: -455, t: 6.3, d: 1.6, size: 0.95, wave: 'b', wash: 'a', hit: 'slap' },
+  { x: -290, t: 5.1, d: 3.9, size: 0.75, wave: 'a', wash: 'c' },
+  { x: -165, t: 6.6, d: 0.2, size: 0.85, wave: 'b', wash: 'b', hit: 'slap' },
+  { x: 262, t: 5.6, d: 2.7, size: 0.8, wave: 'a', wash: 'c', hit: 'slap' },
+  { x: 400, t: 6.4, d: 5.1, size: 0.9, wave: 'b', wash: 'b', cls: 'sb-wide' },
+  { x: 100, y: 634, t: 7.3, d: 1.2, size: 0.7, wave: 'b', hit: 'burst', cls: 'sb-gap' },
+  { x: 2, y: 643, t: 5.7, d: 4.4, wave: 'a', wash: 'b', hit: 'burst', cls: 'sb-main' },
+];
+// 消波塊前面：後面撞上之後，才從縫隙擠過來的小水花與泡沫
+const SURF_FRONT = [{ x: 58, y: 651, t: 5.7, d: 3.95, size: 0.62, wash: 'a', hit: 'slap' }, { x: 150, y: 652, t: 7.3, d: 0.6, size: 0.5, wash: 'b', hit: 'slap' }];
+const foam = (list, cls) => layer(`foam ${cls}`, list.map(surf).join(''));
 const cloud = (name, cls) => `<div class="sb-cloud sb-${cls}">${img(name)}</div>`;
 
 // 農舍窗燈的位置（母圖像素）：桌機圖、手機圖
@@ -208,13 +310,13 @@ const windows = Object.entries(WINDOWS).flatMap(([size, list]) => list.map(([x, 
 // 遠景的疊放順序很重要：太陽要在海平線（稜線）後面，反光在海面上、浪花下
 const SEA = {
   sky: '<div class="sb-sky"></div>',
-  far: () => `<div class="sb-glow"></div><svg class="sb-stars" focusable="false"></svg>
+  far: (tone) => `<div class="sb-glow"></div><svg class="sb-stars" focusable="false"></svg>
     <div class="sb-sunbox"><div class="sb-sun"><i></i><svg class="sb-moon" viewBox="-2 -2 104 104" focusable="false"><circle class="sb-moon-dark" cx="50" cy="50" r="50"/><path class="sb-moon-lit"/></svg></div></div>
     ${cloud('cloud-a', 'cloud-a')}${cloud('cloud-b', 'cloud-b')}${cloud('cloud-c', 'cloud-c')}
     ${layer('headland', img('headland'))}<div class="sb-mist"></div>
     ${layer('sea', track('sea'))}<div class="sb-tint"></div>${layer('ripple', `<div class="sb-pulse">${track('ripple')}</div>`)}
-    <div class="sb-path"></div><svg class="sb-gold" viewBox="0 0 200 147" preserveAspectRatio="none" focusable="false">${gold()}</svg><div class="sb-sunglint">${img('sunglint')}</div>
-    ${layer('foam', `<div class="sb-bob">${track('foam')}</div>`)}<div class="sb-blocks">${img('blocks')}</div>
+    <svg class="sb-path" viewBox="0 0 200 147" preserveAspectRatio="none" focusable="false">${glade()}</svg><svg class="sb-gold" viewBox="0 0 200 147" preserveAspectRatio="none" focusable="false">${gold()}</svg><div class="sb-sunglint">${tone === 'sunrise' || tone === 'day' ? img('sunglint') : ''}</div>
+    ${foam(SURF_BACK, 'sb-foam-back')}<div class="sb-blocks">${img('blocks')}</div>${foam(SURF_FRONT, 'sb-foam-front')}
     <div class="sb-birds"><svg viewBox="0 0 48 20" focusable="false"><path d="M2 8 Q7 3 10 9 Q13 3 18 8"/><path d="M22 15 Q26 11 28.5 16 Q31 11 35 15"/><path d="M33 5 Q36 2 38 6 Q40 2 43 5"/></svg></div>`,
   // 左邊鏡射的那份只在橫幅比圖寬時用來補滿
   road: layer('shore', img('shore', 'sb-mirror') + img('shore', 'sb-main')),
@@ -244,7 +346,7 @@ export function makeScene(tone, { width, car = 'suv', born = 0 }) {
     fillImages(el, { tone, width, car });
     return el;
   };
-  return { sky: part('sky', art.sky), far: part('far', art.far()), road: part('road', art.road) };
+  return { sky: part('sky', art.sky), far: part('far', art.far(tone)), road: part('road', art.road) };
 }
 
 /**

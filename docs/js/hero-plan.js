@@ -21,7 +21,10 @@ export const DESKTOP_WIDTH = 560; // 沒指定 desktop 時的分界：視窗 592
 const MASTER = { mobile: { width: 780, blocksX: 540 }, desktop: { width: 1920, blocksX: 1359 } };
 
 export const LAP = { stopped: 26, moving: 22, calm: 70 };
-export const DURATION = { car: 7, dog: 9, train: 18 };
+export const DURATION = { car: 7, dog: 9, dogMobile: 7, train: 18 };
+// 手機寬度的跑速（px/秒）：圈長改由距離算（390 寬不停的一圈約 12 秒），腳步見 hero-art.js 的 JOG
+export const MOBILE_SPEED = 34;
+export const MOBILE_MIN_LAP = 10; // 極窄的橫幅：圈長不短於此，車才排得進去；多出的路程放在畫面外
 // 停下來的那一圈：跑者開始減速、到位、起步、恢復等速、出畫面
 export const RUNNER_TIMES = { brake: 6.5, arrive: 6.9, leave: 10.9, cruise: 11.3, exit: 24 };
 export const AID_TIMES = { brake: 2.5, parked: 2.95, crewIn: 4, say: 7.2, crewOut: 11.6, go: 12.2, cruise: 12.55, exit: 15.2 };
@@ -29,6 +32,7 @@ export const CREW_GAP = 28; // 遞水隊友在車左緣往左多少
 export const RUNNER_GAP = 62; // 停靠時跑者在車左緣往左多少
 export const BUDDY_GAP = 30;
 export const REPLY_DELAY = 1.1;
+export const SAY = { aid: 2.6, other: 1.8 }; // 泡泡停留秒數
 export const AID_MIN_CAR_X = 66; // 車左緣可放的位置小於這個值就擠不下補給
 const CAR_FLOOR = 80;
 // 事件間隔（秒）：第一次的範圍、之後每次的範圍
@@ -121,6 +125,28 @@ function stopTrack(from, stop, to, [brake, arrive, leave, cruise, exit]) {
   ];
 }
 
+/**
+ * 手機版的停靠：跑動段一律 MOBILE_SPEED，停留秒數同 RUNNER_TIMES。
+ * 補給時要配合車與隊友：跑得到得早就晚一點進場（到站時刻不變），到得晚就回傳 shift 讓補給往後挪。
+ */
+function pacedStop(from, stop, to, aid) {
+  const { brake, arrive, leave, cruise } = RUNNER_TIMES;
+  const [braking, stay, speeding] = [arrive - brake, leave - arrive, cruise - leave];
+  const need = (stop - from) / MOBILE_SPEED + braking / 2; // 從畫面外到停住要幾秒
+  const enter = aid ? Math.max(0, arrive - need) : 0;
+  const at = enter + need;
+  const off = at + stay + speeding;
+  const times = { brake: at - braking, arrive: at, leave: at + stay, cruise: off };
+  const rolled = stop + (MOBILE_SPEED * speeding) / 2;
+  times.exit = off + (to - rolled) / MOBILE_SPEED;
+  const track = [
+    key(0, from), ...(enter > 0 ? [key(enter, from)] : []),
+    key(times.brake, stop - (MOBILE_SPEED * braking) / 2, EASE.out), key(at, stop),
+    key(times.leave, stop, EASE.in), key(off, rolled), key(times.exit, to),
+  ];
+  return { track, times, shift: aid ? Math.max(0, at - arrive) : 0 };
+}
+
 /** 軌跡在時刻 t 的位置；t 超出範圍就停在頭尾。 */
 export function xAt(track, t) {
   if (t <= track[0].t) return track[0].x;
@@ -207,7 +233,7 @@ function passBy(runner, width, size, seconds, duration, pick, keep) {
 /**
  * 把抽籤結果換算成這個尺寸的軌跡。geo：{ width, height, desktop?, sunX? }
  * 回傳 { duration, stop, stopX, carX, event, buddy, chase, tracks, opacity, says }。
- * 寬度改變後擠不下補給時 event 變成 'none'，圈長不變，可接回原本的時間。
+ * 寬度改變後擠不下補給時 event 變成 'none'。手機的圈長跟著寬度走，接回進行中的一圈要用 carryOver 換算時間。
  */
 export function layoutLap(draw, geo) {
   const { width } = geo;
@@ -223,12 +249,22 @@ export function layoutLap(draw, geo) {
       ? clamp(width * (0.14 + 0.48 * draw.stopAt), low, width - SIZE.photo - 4)
       : Math.max(4, carX - RUNNER_GAP);
   }
-  const duration = draw.reduced ? LAP.calm : draw.stopKind ? LAP.stopped : LAP.moving;
   const from = -SIZE.runner - 4;
   const to = width + 8 + (buddy ? BUDDY_GAP : 0); // 陪跑的人也要跑出畫面
+  const jog = !draw.reduced && !isDesktop(geo); // 手機：跑動段固定速度，圈長跟著距離走
+  const paced = jog && stopX !== null ? pacedStop(from, stopX, to, event === 'aid') : null;
+  const stopTimes = paced?.times ?? RUNNER_TIMES;
+  // 跑者比較晚到停靠點時，整串補給跟著往後挪
+  const aidTimes = paced?.shift ? Object.fromEntries(Object.entries(AID_TIMES).map(([name, t]) => [name, t + paced.shift])) : AID_TIMES;
+  let duration = draw.reduced ? LAP.calm : draw.stopKind ? LAP.stopped : LAP.moving;
+  const run = (to - from) / MOBILE_SPEED; // 手機不停的圈跑完全程要幾秒
+  if (jog) duration = paced ? Math.max(paced.times.exit, event === 'aid' ? aidTimes.exit : 0) : Math.max(MOBILE_MIN_LAP, run);
   let runner;
-  if (stopX === null) {
-    runner = [key(0, from), key(duration, to)];
+  if (paced) {
+    runner = [...paced.track, ...(duration > paced.times.exit ? [key(duration, to)] : [])];
+  } else if (stopX === null) {
+    const pad = jog ? (MOBILE_SPEED * (duration - run)) / 2 : 0; // 圈長墊到下限時，起終點往畫面外推，跑速不變
+    runner = [key(0, from - pad), key(duration, to + pad)];
   } else {
     const { brake, arrive, leave, cruise, exit } = RUNNER_TIMES;
     runner = [...stopTrack(from, stopX, to, [brake, arrive, leave, cruise, exit]), key(duration, to)];
@@ -240,13 +276,13 @@ export function layoutLap(draw, geo) {
   let chase = null;
   let stop = null;
   if (draw.stopKind) {
-    const { arrive, leave } = RUNNER_TIMES;
+    const { arrive, leave } = stopTimes;
     stop = { kind: draw.stopKind, from: arrive, to: leave, flashes: draw.stopKind === 'photo' ? [arrive + 1.5, arrive + 2.5] : [] };
   }
   if (buddy) tracks.buddy = runner.map((k) => ({ ...k, x: k.x - BUDDY_GAP }));
 
   if (event === 'aid') {
-    const t = AID_TIMES;
+    const t = aidTimes;
     tracks.aidCar = stopTrack(-car - 6, carX, width + 6, [t.brake, t.parked, t.go, t.cruise, t.exit]);
     tracks.crew = [key(t.crewIn, carX - CREW_GAP), key(t.crewOut, carX - CREW_GAP)];
     const step = (at, value) => ({ t: at, opacity: value, ease: 'step-end' });
@@ -254,7 +290,8 @@ export function layoutLap(draw, geo) {
     says.push({ who: 'aidCar', at: t.say, kind: 'aid' });
   } else if (event === 'car' || event === 'dog') {
     const size = event === 'car' ? car : SIZE.dog;
-    const track = passBy(runner, width, size, DURATION[event], duration, draw.meet, draw.passStart);
+    const seconds = event === 'dog' && !isDesktop(geo) ? DURATION.dogMobile : DURATION[event]; // 手機的圈短，狗跑快一點，出發時間才有得挑
+    const track = passBy(runner, width, size, seconds, duration, draw.meet, draw.passStart);
     if (track) {
       tracks[event] = track;
       const at = meetAt(track, runner, size / 2, SIZE.runner / 2);
@@ -264,8 +301,9 @@ export function layoutLap(draw, geo) {
     }
   } else if (event === 'train') {
     const train = SIZE.trainArt * (geo.height / 720);
-    const start = draw.trainAt * (duration - DURATION.train);
-    tracks.train = [key(start, width + 8), key(start + DURATION.train, -train - 8)];
+    const seconds = Math.min(DURATION.train, duration); // 手機的圈較短，火車跟著快一點
+    const start = draw.trainAt * (duration - seconds);
+    tracks.train = [key(start, width + 8), key(start + seconds, -train - 8)];
   }
 
   if (draw.chase && sunReachable(geo)) {
@@ -276,6 +314,33 @@ export function layoutLap(draw, geo) {
   says.sort((a, b) => a.at - b.at);
   return { duration, stop, stopX, carX, event, buddy, chase, tracks, opacity, says };
 }
+
+/** 圈長與停靠時刻都沒變（例如桌機拉寬）：進行中的一圈原樣沿用。 */
+export const sameTiming = (a, b) => a.duration === b.duration && a.stop?.from === b.stop?.from && a.stop?.to === b.stop?.to;
+
+/**
+ * 圈長或停靠時刻變了（手機轉向）：回傳新排程的第幾秒，只以跑者為準。
+ * 不停的圈按時間比例（跑者等速，等於走過的比例）；停靠圈分停靠前、中、後三段各按比例；
+ * 補給圈再對齊補給車離場，停靠到車開走之間兩邊秒數相同。
+ * 路過車、狗、火車、追太陽不在這裡換算，由呼叫的人用 dropPassing 取消。
+ */
+export function carryOver(old, next, t) {
+  if (sameTiming(old, next)) return t;
+  const points = [[0, 0]];
+  if (old.stop && next.stop) {
+    points.push([old.stop.from, next.stop.from], [old.stop.to, next.stop.to]);
+    const [a, b] = [old, next].map(({ tracks: { aidCar } }) => aidCar?.[aidCar.length - 1].t);
+    if (a < old.duration - 1e-9 && b < next.duration - 1e-9) points.push([a, b]);
+  }
+  points.push([old.duration, next.duration]);
+  const at = clamp(t, 0, old.duration);
+  const i = Math.max(1, points.findIndex(([x]) => x >= at));
+  const [[a0, b0], [a1, b1]] = [points[i - 1], points[i]];
+  return b0 + ((at - a0) / (a1 - a0)) * (b1 - b0);
+}
+
+/** 圈長變了時，這一圈剩下的路過車、狗、火車、追太陽（連同喊話）都取消，免得跳位或重播；補給、停靠、陪跑照舊。下一圈照常抽籤。 */
+export const dropPassing = (draw) => ({ ...draw, event: draw.event === 'aid' ? 'aid' : 'none', chase: false });
 
 /** 排一圈：抽籤加換算。多回傳 draw（改寬度時交給 layoutLap）和新的事件狀態 state。 */
 export function planLap(input) {

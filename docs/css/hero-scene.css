@@ -96,25 +96,77 @@
 .sb-headland img { position: absolute; left: -8px; top: 0; width: var(--tile); height: 100%; animation: sb-drift 46s ease-in-out infinite alternate; }
 @keyframes sb-drift { from { transform: translateX(0); } to { transform: translateX(7px); } }
 .sb-sea, .sb-ripple { bottom: calc(75 * var(--u)); height: calc(140 * var(--u)); }
-.sb-foam { bottom: calc(70 * var(--u)); height: calc(60 * var(--u)); }
 .sb-track { position: relative; height: 100%; animation: sb-loop var(--t) linear infinite; }
 .sb-track img { position: absolute; top: 0; height: 100%; width: var(--tile); }
 .sb-track img:nth-child(1) { left: 0; }
 .sb-track img:nth-child(2) { left: var(--tile); }
 .sb-track img:nth-child(3) { left: calc(2 * var(--tile)); }
-.sb-sea .sb-track img, .sb-foam .sb-track img { width: calc(var(--tile) + 0.6px); }
+.sb-sea .sb-track img { width: calc(var(--tile) + 0.6px); }
 .sb-sea { --t: 90s; }
 .sb-ripple { --t: 34s; }
-.sb-foam .sb-track { animation: sb-sway 7.5s ease-in-out -3.75s infinite alternate; }
-.sb-foam .sb-track img:nth-child(1) { left: auto; right: var(--tile); }
-.sb-foam .sb-track img:nth-child(2) { left: auto; right: 0; }
-.sb-foam .sb-track img:nth-child(3) { left: auto; right: calc(-1 * var(--tile)); }
-@keyframes sb-sway { from { transform: translateX(-10px); } to { transform: translateX(10px); } }
 @keyframes sb-loop { from { transform: translateX(0); } to { transform: translateX(calc(-1 * var(--tile))); } }
 .sb-pulse { height: 100%; animation: sb-pulse 4.5s ease-in-out infinite; }
 @keyframes sb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
-.sb-bob { height: 100%; animation: sb-bob 3.8s ease-in-out infinite; }
-@keyframes sb-bob { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(calc(5 * var(--u))); opacity: 0.8; } }
+/* 浪花（元素與位置在 hero-art.js 的 SURF_*）。每處一輪：碎浪由外側推近（0–21%）→ 打上消波塊或堤岸濺起 → 泡沫攤開、往外退、變薄（–80%）→ 安靜。
+   圖由 blender/surf.py 產生；.sb-spray 是逐格播放的序列圖，sb-burst、sb-slap 由該程式印出，格數或時間改了要一起換。
+   推近加速、退水放慢，都寫成較密的停點，中間是等速 */
+.sb-foam { bottom: calc(70 * var(--u)); height: calc(130 * var(--u)); } /* 母圖 y 520–650 */
+.sb-surf { position: absolute; width: 0; height: 0; top: calc((var(--y) - 520) * var(--u)); right: calc((var(--mw) - var(--bx) - var(--x)) * var(--u)); transform: scale(var(--size)); }
+/* 三輪一個變化：大小、左右、位置都不同；換的那一刻整組都是透明的 */
+.sb-vary { position: absolute; animation: sb-vary calc(var(--t) * 3) step-end var(--d) infinite; }
+@keyframes sb-vary { 0% { transform: scale(0.88, 0.7); } 33.333% { transform: translateX(calc(24 * var(--u))) scale(-0.95, 0.85); } 66.667%, 100% { transform: translateX(calc(-16 * var(--u))) scale(1.12, 1.12); } }
+.sb-surf .sb-wave, .sb-surf .sb-wash { position: absolute; opacity: 0; transform-origin: 50% 90%; }
+.sb-surf .sb-wave { width: calc(380 * var(--u)); height: calc(34 * var(--u)); left: calc(-150 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wave var(--t) linear var(--d) infinite; }
+.sb-surf .sb-wash { width: calc(340 * var(--u)); height: calc(30 * var(--u)); left: calc(-170 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wash var(--t) linear var(--d) infinite; }
+@keyframes sb-wave {
+  0% { transform: translateY(calc(-34 * var(--u))) scale(0.86, 0.35); opacity: 0; }
+  2.25% { transform: translateY(calc(-32.9 * var(--u))) scale(0.868, 0.377); opacity: 0.082; }
+  4.5% { transform: translateY(calc(-30.9 * var(--u))) scale(0.882, 0.428); opacity: 0.234; }
+  6.75% { transform: translateY(calc(-27.9 * var(--u))) scale(0.903, 0.502); opacity: 0.457; }
+  9% { transform: translateY(calc(-24 * var(--u))) scale(0.93, 0.6); opacity: 0.75; }
+  12% { transform: translateY(calc(-21.4 * var(--u))) scale(0.938, 0.644); opacity: 0.777; }
+  15% { transform: translateY(calc(-16.5 * var(--u))) scale(0.952, 0.725); opacity: 0.828; }
+  18% { transform: translateY(calc(-9.38 * var(--u))) scale(0.973, 0.844); opacity: 0.902; }
+  21% { transform: translateY(calc(0 * var(--u))) scale(1, 1); opacity: 1; }
+  24% { transform: translateY(calc(2.06 * var(--u))) scale(1.02, 0.794); opacity: 0.828; }
+  27% { transform: translateY(calc(3 * var(--u))) scale(1.03, 0.7); opacity: 0.75; }
+  29.25% { transform: translateY(calc(2.5 * var(--u))) scale(1.04, 0.625); opacity: 0.562; }
+  31.5% { transform: translateY(calc(2 * var(--u))) scale(1.04, 0.55); opacity: 0.375; }
+  33.75% { transform: translateY(calc(1.5 * var(--u))) scale(1.04, 0.475); opacity: 0.188; }
+  36%, 100% { transform: translateY(calc(1 * var(--u))) scale(1.05, 0.4); opacity: 0; }
+}
+@keyframes sb-wash {
+  0%, 22% { transform: translateY(calc(2 * var(--u))) scale(0.8, 0.45); opacity: 0; }
+  24.25% { transform: translateY(calc(1.22 * var(--u))) scale(0.855, 0.587); opacity: 0.371; }
+  26.5% { transform: translateY(calc(0.625 * var(--u))) scale(0.896, 0.691); opacity: 0.653; }
+  28.75% { transform: translateY(calc(0.219 * var(--u))) scale(0.925, 0.762); opacity: 0.846; }
+  31% { transform: translateY(calc(0 * var(--u))) scale(0.94, 0.8); opacity: 0.95; }
+  37.25% { transform: translateY(calc(-1.09 * var(--u))) scale(0.956, 0.831); opacity: 0.895; }
+  43.5% { transform: translateY(calc(-3.5 * var(--u))) scale(0.99, 0.9); opacity: 0.775; }
+  49.75% { transform: translateY(calc(-5.91 * var(--u))) scale(1.02, 0.969); opacity: 0.655; }
+  56% { transform: translateY(calc(-7 * var(--u))) scale(1.04, 1); opacity: 0.6; }
+  62% { transform: translateY(calc(-7.94 * var(--u))) scale(1.05, 0.977); opacity: 0.506; }
+  68% { transform: translateY(calc(-10 * var(--u))) scale(1.07, 0.925); opacity: 0.3; }
+  74% { transform: translateY(calc(-12.1 * var(--u))) scale(1.09, 0.873); opacity: 0.0938; }
+  80%, 100% { transform: translateY(calc(-13 * var(--u))) scale(1.1, 0.85); opacity: 0; }
+}
+.sb-spray { position: absolute; overflow: hidden; }
+.sb-spray img { position: absolute; left: 0; top: 0; }
+.sb-burst { width: calc(176 * var(--u)); height: calc(112 * var(--u)); left: calc(-76 * var(--u)); top: calc(-104 * var(--u)); }
+.sb-burst img { width: 600%; height: 400%; animation: sb-burst var(--t) step-end var(--d) infinite; }
+.sb-slap { width: calc(124 * var(--u)); height: calc(46 * var(--u)); left: calc(-48 * var(--u)); top: calc(-42 * var(--u)); }
+.sb-slap img { width: 400%; height: 300%; animation: sb-slap var(--t) step-end var(--d) infinite; }
+/* 消波塊：平常只到一半高，三輪才一次大浪；撞點固定，不左右換 */
+.sb-main .sb-burst, .sb-gap .sb-burst { transform-origin: 43% 93%; animation: sb-power calc(var(--t) * 3) step-end var(--d) infinite; }
+.sb-main .sb-wave { left: calc(-105 * var(--u)); }
+.sb-main .sb-vary, .sb-gap .sb-vary { animation: none; }
+@keyframes sb-power { 0% { transform: scale(0.72, 0.6); } 33.333% { transform: scale(1.06, 0.96); } 66.667%, 100% { transform: scale(0.8, 0.5); } }
+/* 消波塊前緣的水貼著堤岸晃一下就散，不往上爬到石頭上 */
+.sb-foam-front .sb-wash { animation-name: sb-lap; }
+@keyframes sb-lap { 0%, 22% { transform: scale(0.7, 0.3); opacity: 0; } 32% { transform: scale(0.95, 0.65); opacity: 0.95; } 52% { transform: scale(1.04, 0.45); opacity: 0.7; } 72%, 100% { transform: scale(1.08, 0.3); opacity: 0; } }
+@media (max-width: 591px) { .sb-wide { display: none; } }
+@keyframes sb-burst { 0% { transform: translate(-83.33%, -75%); } 21.00% { transform: translate(0%, 0%); } 21.48% { transform: translate(-16.67%, 0%); } 21.96% { transform: translate(-33.33%, 0%); } 22.44% { transform: translate(-50%, 0%); } 23.04% { transform: translate(-66.67%, 0%); } 23.64% { transform: translate(-83.33%, 0%); } 24.36% { transform: translate(0%, -25%); } 25.08% { transform: translate(-16.67%, -25%); } 25.92% { transform: translate(-33.33%, -25%); } 26.76% { transform: translate(-50%, -25%); } 27.60% { transform: translate(-66.67%, -25%); } 28.56% { transform: translate(-83.33%, -25%); } 29.52% { transform: translate(0%, -50%); } 30.48% { transform: translate(-16.67%, -50%); } 31.56% { transform: translate(-33.33%, -50%); } 32.64% { transform: translate(-50%, -50%); } 33.84% { transform: translate(-66.67%, -50%); } 35.16% { transform: translate(-83.33%, -50%); } 36.60% { transform: translate(0%, -75%); } 38.16% { transform: translate(-16.67%, -75%); } 39.84% { transform: translate(-33.33%, -75%); } 41.76% { transform: translate(-50%, -75%); } 43.20% { transform: translate(-66.67%, -75%); } 44.40%, 100% { transform: translate(-83.33%, -75%); } }
+@keyframes sb-slap { 0% { transform: translate(-75%, -66.67%); } 22.00% { transform: translate(0%, 0%); } 22.99% { transform: translate(-25%, 0%); } 24.12% { transform: translate(-50%, 0%); } 25.40% { transform: translate(-75%, 0%); } 26.82% { transform: translate(0%, -33.33%); } 28.38% { transform: translate(-25%, -33.33%); } 30.08% { transform: translate(-50%, -33.33%); } 31.92% { transform: translate(-75%, -33.33%); } 33.90% { transform: translate(0%, -66.67%); } 36.02% { transform: translate(-25%, -66.67%); } 38.29% { transform: translate(-50%, -66.67%); } 40.13%, 100% { transform: translate(-75%, -66.67%); } }
 .sb-shore { bottom: 0; height: calc(140 * var(--u)); } /* manifest：y 580–720 */
 .sb-shore img { position: absolute; top: 0; height: 100%; width: var(--tile); right: 0; }
 .sb-shore .sb-mirror { right: calc(var(--tile) - 0.5px); transform: scaleX(-1); }
@@ -212,7 +264,7 @@
 .sb-gold rect { fill: #ffc24e; }
 .sb-gold rect.sb-hi { fill: #fff0b0; }
 :where(.sb-scene)[data-tone="sunrise"] .sb-sunglint { left: calc(var(--sun-x) - var(--gw) / 2); width: var(--gw); filter: sepia(1) saturate(5) hue-rotate(-12deg); mix-blend-mode: screen; transform: translateX(calc(var(--sdx) * var(--s))) scaleY(calc(0.4 + 0.6 * var(--s))); opacity: calc(0.4 + 0.6 * var(--s)); }
-:where(.sb-scene)[data-tone="sunrise"] .sb-foam { filter: sepia(0.3) saturate(1.5) hue-rotate(-18deg); }
+:where(.sb-scene)[data-tone="sunrise"] .sb-foam { filter: brightness(0.64) sepia(1) hue-rotate(178deg) saturate(0.62) drop-shadow(0.6px -0.6px 0 #ffd5a1cc); } /* 灰藍的水，只有朝陽的薄邊帶杏金 */
 :where(.sb-scene)[data-tone="sunrise"] .sb-shore { filter: brightness(0.94) sepia(0.22) saturate(1.25) hue-rotate(-6deg); }
 
 /* ── 夜晚：深藍天、星月、路燈與車燈 ── */
@@ -271,26 +323,14 @@
   background: linear-gradient(#34508c, #1c3270 45%, #15285c);
 }
 :where(.sb-scene)[data-tone="night"] .sb-ripple { filter: brightness(0.55) saturate(0.5) hue-rotate(20deg); opacity: 0.6; }
-/* 月亮下方的銀白反光帶，亮度跟著月相 */
+/* 月亮下方的倒影：一層很淡的柔光，上面是 svg 裡的碎光；亮度跟著月相。寬度不超過 --gw，右側不切邊 */
 :where(.sb-scene)[data-tone="night"] .sb-path {
-  display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - min(140px, 2 * (100cqw - var(--sun-x)) - 16px) / 2); width: min(140px, 2 * (100cqw - var(--sun-x)) - 16px);
-  mix-blend-mode: screen; opacity: calc(var(--lit, 0.9) * var(--mo));
-  background: radial-gradient(ellipse 50% 120% at 50% 0, #cddcffb3, #a8bcf04d 55%, #a8bcf000 100%);
-  clip-path: polygon(40% 0, 60% 0, 88% 100%, 12% 100%);
-  -webkit-mask-image: repeating-linear-gradient(#000 0 2px, #0003 2px 5px, #000 5px 6px, #0000 6px 9px); mask-image: repeating-linear-gradient(#000 0 2px, #0003 2px 5px, #000 5px 6px, #0000 6px 9px);
+  display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - min(330 * var(--u), var(--gw)) / 2); width: min(330 * var(--u), var(--gw));
+  fill: #dce6ff; opacity: calc(var(--lit, 0.9) * var(--mo));
+  background: radial-gradient(ellipse 24% 100% at 50% 0, rgba(190, 208, 255, 0.3), rgba(168, 188, 240, 0.1) 55%, rgba(168, 188, 240, 0) 100%);
 }
-:where(.sb-scene)[data-tone="night"] .sb-sunglint { left: calc(var(--sun-x) - var(--gw) / 2); width: var(--gw); filter: grayscale(1) sepia(0.4) hue-rotate(180deg) brightness(1.1); mix-blend-mode: screen; opacity: calc(var(--lit, 0.9) * 0.85 * var(--mo)); }
-@media (max-width: 591px) {
-  :where(.sb-scene)[data-tone="night"] .sb-path { display: none; }
-  :where(.sb-scene)[data-tone="night"] .sb-gold {
-    display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - min(300 * var(--u), var(--gw)) / 2); width: min(300 * var(--u), var(--gw));
-    opacity: calc(var(--lit, 0.9) * 0.75 * var(--mo)); filter: drop-shadow(0 0 2px #a8bcf0b3);
-    -webkit-mask-image: radial-gradient(ellipse 46% 108% at 50% 0, #000 25%, #0007 65%, #0000 100%); mask-image: radial-gradient(ellipse 46% 108% at 50% 0, #000 25%, #0007 65%, #0000 100%);
-  }
-  :where(.sb-scene)[data-tone="night"] .sb-gold rect { fill: #aec2f4; }
-  :where(.sb-scene)[data-tone="night"] .sb-gold rect.sb-hi { fill: #dfe8ff; }
-}
-:where(.sb-scene)[data-tone="night"] .sb-foam { filter: brightness(0.56) sepia(1) hue-rotate(180deg) saturate(0.7); }
+:where(.sb-scene)[data-tone="night"] .sb-sunglint { display: none; }
+:where(.sb-scene)[data-tone="night"] .sb-foam { filter: brightness(0.66) sepia(1) hue-rotate(175deg) saturate(0.9); opacity: 0.55; }
 :where(.sb-scene)[data-tone="night"] .sb-blocks { filter: brightness(0.46) saturate(0.6) hue-rotate(10deg); }
 :where(.sb-scene)[data-tone="night"] .sb-shore { filter: brightness(0.55) saturate(0.75) hue-rotate(10deg); }
 :where(.sb-scene)[data-tone="night"] .sb-birds { display: none; }
@@ -311,7 +351,7 @@
 :where(.sb-scene)[data-tone="dawn"] .sb-sea { filter: brightness(calc(0.44 + 0.24 * var(--dawn, 0.5))) saturate(0.95) hue-rotate(10deg); }
 :where(.sb-scene)[data-tone="dawn"] .sb-tint { opacity: calc(0.4 + 0.45 * var(--dawn, 0.5)); }
 :where(.sb-scene)[data-tone="dawn"] .sb-ripple { filter: brightness(0.75) sepia(0.5) saturate(1.4) hue-rotate(-40deg); opacity: calc(0.45 + 0.35 * var(--dawn, 0.5)); }
-:where(.sb-scene)[data-tone="dawn"] .sb-foam { filter: brightness(calc(0.54 + 0.3 * var(--dawn, 0.5))) sepia(0.4) saturate(1.2) hue-rotate(-50deg); }
+:where(.sb-scene)[data-tone="dawn"] .sb-foam { filter: brightness(calc(0.48 + 0.18 * var(--dawn, 0.5))) sepia(1) hue-rotate(190deg) saturate(0.85); opacity: calc(0.62 + 0.2 * var(--dawn, 0.5)); }
 :where(.sb-scene)[data-tone="dawn"] .sb-blocks { filter: brightness(calc(0.5 + 0.3 * var(--dawn, 0.5))) saturate(0.75); }
 :where(.sb-scene)[data-tone="dawn"] .sb-shore { filter: brightness(calc(0.55 + 0.27 * var(--dawn, 0.5))) saturate(0.9) hue-rotate(6deg); }
 :where(.sb-scene)[data-tone="dawn"] :is(.sb-sunglint, .sb-birds) { display: none; }
@@ -510,13 +550,14 @@
 /* 車頂與窗沿的一線冷光 */
 .sb-car-edge { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
 .sb-car-edge path { fill: none; stroke: #b9d6ff; stroke-width: 3.8; stroke-linecap: round; stroke-linejoin: round; }
-/* 光束只往車頭前方。比車長，進場時由 .sb-beam-fade 淡入才不會突然冒出來 */
+/* 光束只往車頭前方，略朝下。漸層在框的四邊之前就淡到 0，沒有硬邊，也不用 blur；
+   進場時由 .sb-beam-fade 淡入才不會突然冒出來 */
 .sb-car .sb-beam {
-  position: absolute; left: 95%; bottom: -5px; width: 92px; height: 26px;
-  background: radial-gradient(ellipse 100% 62% at 0 36%, #ffefb8b3, #ffe39a4d 45%, #ffe39a00 100%);
-  clip-path: polygon(0 26%, 5% 16%, 100% 0, 100% 100%, 30% 100%);
+  position: absolute; left: 95%; bottom: 3px; width: 66px; height: 18px; transform-origin: 0 50%; transform: rotate(7deg);
+  background: radial-gradient(ellipse 100% 50% at 0 50%, rgba(255, 236, 180, 0.56), rgba(255, 228, 160, 0.28) 35%, rgba(255, 226, 154, 0.1) 68%, rgba(255, 226, 154, 0) 100%);
 }
-.sb-car .sb-beam::after { content: ""; position: absolute; left: 22%; bottom: 0; width: 72%; height: 9px; border-radius: 50%; background: radial-gradient(closest-side, #ffe7a6a6, #ffe7a600); }
+/* 地面光斑：抵銷母層的 7 度，貼平路面，上緣接到光束 */
+.sb-car .sb-beam::after { content: ""; position: absolute; left: 14%; bottom: 0; width: 68%; height: 9px; transform: rotate(-7deg); border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 228, 160, 0.38), rgba(255, 228, 160, 0)); }
 /* 各時段的車身明暗 */
 .sb[data-tone="sunrise"] { --gloss: 0.85; --car-tone: brightness(0.95) drop-shadow(1px -1px 0 #ffd59a99); }
 .sb[data-tone="sunset"] { --gloss: 0.8; --car-tone: brightness(0.92) drop-shadow(1px -1px 0 #ffc07a99); }
@@ -592,8 +633,27 @@
 @keyframes sb-pose4 { 0% { opacity: 0; } 50% { opacity: 1; } 66.666667%, 100% { opacity: 0; } }
 @keyframes sb-pose5 { 0% { opacity: 0; } 66.666667% { opacity: 1; } 83.333333%, 100% { opacity: 0; } }
 @keyframes sb-pose6 { 0% { opacity: 0; } 83.333333% { opacity: 1; } 100% { opacity: 0; } }
+/* 手機寬度改用小步慢跑的 12 格（週期寫在 .sb-jog 的 --c）；桌機與減少動態效果沿用上面的六格 */
+.sb-jog { display: none; position: absolute; left: -3px; top: -4px; width: 44px; height: 54px; overflow: hidden; }
+.sb-strip { position: absolute; left: 3px; top: 6px; width: 456px; height: 46px; animation: sb-strip var(--c) steps(12) calc(-1 * var(--shift, 0s)) infinite; }
+.sb-fig .sb-strip svg { bottom: 0; }
+/* 長圖裡每格各自成層再合成，邊緣的反鋸齒才和逐格淡出淡入的畫法一致 */
+.sb-strip .sb-step { will-change: opacity; }
+@keyframes sb-strip { to { transform: translateX(-456px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .sb-jog { display: block; }
+  .sb-stride { display: none; }
+  /* 藏起來的六格跑姿不必再跑（592 以上仍用它） */
+  @media (max-width: 591.98px) { .sb-stride .sb-pose { animation: none; } }
+}
+@media (min-width: 592px) {
+  .sb-jog { display: none; }
+  .sb-stride { display: inline; }
+}
 /* 陪跑：換背心與帽子的顏色，步伐錯開半拍 */
 .sb-buddy .sb-pose { animation-delay: -0.36s; }
+.sb-buddy .sb-strip { --shift: calc(var(--c) / 2); }
+.sb-buddy[data-off] :is(.sb-pose, .sb-strip) { animation: none; }
 .sb-buddy .sb-vest { fill: #2f9fe8; }
 .sb-buddy .sb-vest-d { fill: #1a66a8; }
 .sb-buddy .sb-cap { fill: #ffd23f; }
@@ -606,6 +666,7 @@
 .sb-dog { position: absolute; left: 0; bottom: calc(var(--dog-road) * var(--u)); width: 34px; height: 22.1px; transform: translateX(-60px); }
 .sb-dog img { position: absolute; left: 0; top: 0; width: 34px; height: 23.8px; animation: sb-dog-a 0.3s steps(1) infinite; }
 .sb-dog img + img { animation-name: sb-dog-b; }
+.sb-dog[data-off] img { animation: none; }
 .sb-dog .sb-shadow { left: 2px; width: 30px; bottom: -3px; height: 6px; }
 @keyframes sb-dog-a { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
 @keyframes sb-dog-b { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
@@ -653,8 +714,12 @@
 
 /* 減少動態效果：跑者仍慢慢跑、雲極慢移動，其他停下；換場直接切換 */
 @media (prefers-reduced-motion: reduce) {
-  .sb-track, .sb-foam .sb-track, .sb-pulse, .sb-bob, .sb-headland img, .sb-birds, .sb-birds path, .sb-ridges, .sb-windows, .sb-twinkle, .sb-rain i, .sb-rain i:nth-child(2), .sb-dog img { animation: none; }
+  .sb-track, .sb-pulse, .sb-vary, .sb-spray, .sb-spray img, .sb-surf .sb-wave, .sb-surf .sb-wash, .sb-headland img, .sb-birds, .sb-birds path, .sb-ridges, .sb-windows, .sb-twinkle, .sb-rain i, .sb-rain i:nth-child(2), .sb-dog img { animation: none; }
   .sb-dog img + img { opacity: 0; }
+  .sb-spray { display: none; }
+  .sb-surf .sb-wash { opacity: 0.75; }
+  .sb-surf:nth-child(even) .sb-wash { opacity: 0.35; transform: translateY(calc(-8 * var(--u))) scale(0.8, 0.7); }
+  .sb-surf:nth-child(3n) .sb-wave { opacity: 0.85; transform: translateY(calc(-14 * var(--u))) scale(0.95, 0.7); }
   .sb-cloud { animation-duration: calc(var(--t) * 5); animation-delay: calc(var(--d) * 5); }
   .sb-pose { --c: 1.2s; }
   .sb-scene, .sb-scene.sb-enter, .sb-scene.sb-leave { animation: none; }
