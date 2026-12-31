@@ -31,11 +31,11 @@ describe('地點清單 listPlaces / savePlace / deletePlace', () => {
     assert.equal(seen[0].mapUrl, MAP);
     for (const t of [g, m2]) assert.doesNotMatch(JSON.stringify(b.call('listPlaces', t)), /@example\.com/);
   });
-  test('住宿與去程只有隊員以上看得到；親友只看得到美食與其他', () => {
+  test('住宿與去回程只有隊員以上看得到；親友只看得到美食、景點與其他', () => {
     const { b, g, m } = world();
-    for (const category of ['food', 'stay', 'trip', 'other']) b.call('savePlace', m, food({ category, name: `地點-${category}` }));
-    assert.deepEqual(list(b, m).map((p) => p.category).sort(), ['food', 'other', 'stay', 'trip']);
-    assert.deepEqual(list(b, g).map((p) => p.category).sort(), ['food', 'other']);
+    for (const category of ['food', 'sight', 'stay', 'trip', 'other']) b.call('savePlace', m, food({ category, name: `地點-${category}` }));
+    assert.deepEqual(list(b, m).map((p) => p.category).sort(), ['food', 'other', 'sight', 'stay', 'trip']);
+    assert.deepEqual(list(b, g).map((p) => p.category).sort(), ['food', 'other', 'sight']);
     assert.doesNotMatch(JSON.stringify(b.call('listPlaces', g)), /地點-(stay|trip)/);
   });
   test('親友不可新增或刪除', () => {
@@ -132,7 +132,7 @@ describe('貼上地圖連結自動帶出店名 lookupPlace', () => {
     assert.deepEqual(r.data, { mapUrl: MAP, name: '東河包子', category: 'food' });
     assert.deepEqual(asked, [MAP]);
   });
-  test('完整網址不必連線；加號當空白；依名稱猜住宿與去程', () => {
+  test('完整網址不必連線；加號當空白；依名稱猜住宿、去回程與景點', () => {
     const { b, m } = world();
     const asked = withHops(b, {});
     const at = (name) => b.call('lookupPlace', m, { mapUrl: `https://www.google.com/maps/place/${name}/@23,121,17z` }).data;
@@ -140,6 +140,9 @@ describe('貼上地圖連結自動帶出店名 lookupPlace', () => {
     assert.equal(at(encodeURIComponent('花蓮某某民宿')).category, 'stay');
     assert.equal(at(encodeURIComponent('蘇澳服務區')).category, 'trip');
     assert.equal(at(encodeURIComponent('池上飯包')).category, 'food');
+    assert.equal(at(encodeURIComponent('活水湖')).category, 'sight');
+    assert.equal(at(encodeURIComponent('安通溫泉飯店')).category, 'stay', '住宿優先於景點');
+    assert.equal(at(encodeURIComponent('南濱公園停車場')).category, 'trip', '去回程優先於景點');
     assert.equal(b.call('lookupPlace', m, { mapUrl: 'https://maps.google.com/?q=%E9%B9%BF%E9%87%8E%E9%AB%98%E5%8F%B0' }).data.name, '鹿野高台');
     assert.deepEqual(asked, []);
   });

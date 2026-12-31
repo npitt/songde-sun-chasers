@@ -927,7 +927,7 @@ describe('互動狀態（390px）', () => {
     assert.equal(await guest.page.locator('.place').count(), 2);
     assert.equal(await guest.page.locator('.place-form').count(), 0);
     assert.equal(await guest.page.locator('.place button').count(), 0);
-    assert.doesNotMatch(await guest.page.locator('#places').innerText(), /住宿|去程/);
+    assert.doesNotMatch(await guest.page.locator('#places').innerText(), /住宿|去回程/);
     await guest.context.close();
     const anon = await visit('route', 'none', VIEWPORTS.mobile);
     assert.equal(await anon.page.locator('#nearby a').count(), 5);
@@ -947,6 +947,21 @@ describe('互動狀態（390px）', () => {
     } finally { await context.close(); }
   });
 
+  test('路線與地點：有「景點」分類，排在美食後面；新增的景點出現在該區，親友也看得到', async () => {
+    const { page, context } = await visit('route', 'member', VIEWPORTS.mobile);
+    try {
+      const titles = await page.locator('#places section.card h2').allTextContents();
+      assert.deepEqual(titles.slice(0, 3), ['美食', '景點', '住宿']);
+      await page.locator('.place-form summary').click();
+      await page.locator('.place-form select').selectOption({ label: '景點' });
+      await page.locator('.place-form input').nth(1).fill('活水湖');
+      await page.getByRole('button', { name: '新增', exact: true }).click();
+      await page.getByText('已新增。').waitFor();
+      await page.locator('#places section[aria-label="景點"] .place', { hasText: '活水湖' }).waitFor();
+      const seen = await page.evaluate(async () => (await (await import('./js/api.js')).mockAs('guest', 'listPlaces', {})).places.map((p) => p.name));
+      assert.ok(seen.includes('活水湖'), `親友看到的地點 ${seen}`);
+    } finally { await context.close(); }
+  });
   test('即時進度：不是車長的隊員也有交棒按鈕，按下去會起跑', async () => {
     const { page, context } = await visit('relay', 'teammate', VIEWPORTS.mobile);
     try {

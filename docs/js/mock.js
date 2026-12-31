@@ -552,7 +552,7 @@ const actions = {
   },
   savePlace(me, { id, category, name, mapUrl = '', note = '', clearUrl = false }) {
     requireRole(me, 'member');
-    if (!['food', 'stay', 'trip', 'other'].includes(category) || !String(name || '').trim()) fail('BAD_REQUEST', '請填寫名稱');
+    if (!['food', 'sight', 'stay', 'trip', 'other'].includes(category) || !String(name || '').trim()) fail('BAD_REQUEST', '請填寫名稱');
     let place = id ? places.find((p) => p.id === id && !p.deleted) || fail('NOT_FOUND') : null;
     if (place && me.role !== 'admin' && place.ownerEmail !== me.email) fail('FORBIDDEN', '只能修改自己新增的地點');
     if (!place) { place = { id: `p${places.length + 1}`, ownerEmail: me.email, deleted: false }; places.push(place); }

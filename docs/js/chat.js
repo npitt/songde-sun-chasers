@@ -11,7 +11,7 @@ const MAX_QUESTION = 500; // 與後端相同
 const MAX_TURNS = 12; // 一次帶給後端的對話則數，與後端相同
 const STORE_KEY = 'chatLog';
 const CHAT_TIMEOUT_MS = 90000; // 等超過這麼久就當作沒回應，不讓畫面一直卡在「想一下」
-const CATEGORY = { food: '美食', stay: '住宿', trip: '去程路線與休息點', other: '其他' };
+const CATEGORY = { food: '美食', sight: '景點', stay: '住宿', trip: '去回程路線與休息點', other: '其他' };
 const EXAMPLES = ['我跑哪幾棒？', '哪一棒最長？', '幫我加東河包子'];
 const FRESH_MS = 30000; // 沒有棒次頁的 store 可用時，資料超過這麼久就重新讀一次
 

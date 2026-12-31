@@ -15,7 +15,7 @@ var CHAT_API_URL = 'https://api.anthropic.com/v1/messages';
 var CHAT_API_VERSION = '2026-10-21';
 var CHAT_MAX_TOKENS = 3000; // 含思考；回答本身由提示要求簡短
 var CHAT_MAX_PROPOSALS = 3;
-var CHAT_PLACE_LABELS = { food: '美食', stay: '住宿', trip: '去程路線與休息點', other: '其他' };
+var CHAT_PLACE_LABELS = { food: '美食', sight: '景點', stay: '住宿', trip: '去回程路線與休息點', other: '其他' };
 
 function chatUnavailable_(message) {
   return new ApiError('CHAT_UNAVAILABLE', message || '小幫手現在沒辦法回答，請稍後再試');
@@ -219,7 +219,7 @@ function chatSystemPrompt_(user) {
     '',
     '新增地點：',
     '- 隊員想把店家或地點加進清單時（例如「幫我加東河包子」「記一下這家咖啡」），呼叫 propose_place。這只是提議，畫面會跳出確認卡，隊員按下確認才會真的加入，所以不要說「已經加好了」。',
-    '- 分類：吃的喝的用 food，住的地方用 stay，從台北開車過去的集合點與休息站用 trip；便利商店、加油站、停車場、藥局這類補給點，以及其他不屬於前三類的，用 other。',
+    '- 分類：吃的喝的用 food，想去玩、泡水、看風景的地方用 sight，住的地方用 stay，去程和回程路上的集合點與休息站用 trip；便利商店、加油站、停車場、藥局這類補給點，以及其他不屬於前四類的，用 other。',
     '- 名稱用隊員說的店名，不要自己加地址或評價。備註只放隊員提到的資訊（例如在第幾棒附近、幾點開），沒有就留空字串。',
     '- 隊員沒說清楚是哪一家時先問，不要自己編店名。清單裡已經有同名的地點時提醒對方，不要重複提議。',
     '- 修改或刪除地點你做不到，請隊員到「地點」頁操作。',
@@ -261,7 +261,7 @@ var CHAT_TOOLS = [{
   input_schema: {
     type: 'object',
     properties: {
-      category: { type: 'string', enum: ['food', 'stay', 'trip', 'other'], description: '分類' },
+      category: { type: 'string', enum: ['food', 'sight', 'stay', 'trip', 'other'], description: '分類' },
       name: { type: 'string', description: '店名或地點名稱，60 字以內' },
       note: { type: 'string', description: '隊員提到的補充資訊，200 字以內；沒有就給空字串' }
     },

@@ -1,10 +1,10 @@
 /**
- * 地點清單：美食、住宿、去程路線與休息點。listPlaces、savePlace、deletePlace。
+ * 地點清單：美食、景點、住宿、去回程路線與休息點。listPlaces、savePlace、deletePlace。
  * 每一筆可以附一個 Google 地圖連結，前端用它開導航；沒有連結時用名稱搜尋。
  */
 
-var PLACE_CATEGORIES = ['food', 'stay', 'trip', 'other'];
-// 住宿與去程是隊伍的行蹤，親友身分看不到
+var PLACE_CATEGORIES = ['food', 'sight', 'stay', 'trip', 'other'];
+// 住宿與去回程是隊伍的行蹤，親友身分看不到
 var PLACE_MEMBER_ONLY = ['stay', 'trip'];
 
 function loadPlaces_() {
@@ -135,6 +135,7 @@ var PLACE_SHORT_HOST = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//;
 var PLACE_REDIRECT_OK = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|maps\.google\.com)[\/?]/;
 var PLACE_MAX_HOPS = 3;
 var PLACE_STAY_WORDS = /飯店|旅館|民宿|酒店|旅店|旅舍|會館|渡假|度假|青年旅|背包客|hotel|hostel|resort|villa|b&b|\binn\b/i;
+var PLACE_SIGHT_WORDS = /湖|潭|瀑布|步道|溫泉|海灘|沙灘|海岸|高台|風景區|遊憩區|公園|燈塔|森林|農場|牧場|觀景|景觀|老街|博物館|美術館/;
 var PLACE_TRIP_WORDS = /休息站|服務區|加油站|交流道|停車場|車站|轉運站|便利商店|7-eleven|全家便利|集合/i;
 
 /** 沿著短連結的轉址走，回傳最後的完整網址；連不上或轉到別處時回傳目前拿到的網址。 */
@@ -175,6 +176,7 @@ function placeNameFromUrl_(url) {
 function guessPlaceCategory_(name) {
   if (PLACE_STAY_WORDS.test(name)) return 'stay';
   if (PLACE_TRIP_WORDS.test(name)) return 'trip';
+  if (PLACE_SIGHT_WORDS.test(name)) return 'sight';
   return 'food'; // 清單以美食為主；猜錯時隊員在儲存前可以改
 }
 

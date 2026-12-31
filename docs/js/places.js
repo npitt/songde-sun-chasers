@@ -1,4 +1,4 @@
-// 路線頁：找附近（加油站、便利商店…）與隊上的地點清單（美食、住宿、去程）。
+// 路線頁：找附近（加油站、便利商店…）與隊上的地點清單（美食、景點、住宿、去回程）。
 // 所有導航都交給 Google 地圖；網站不讀取任何人的定位。
 import { api, errorText } from './api.js';
 import { initPage, fetchMe, hasRole } from './auth.js';
@@ -10,8 +10,9 @@ initPage();
 const NEARBY = ['加油站', '便利商店', '公共廁所', '停車場', '藥局'];
 const CATEGORIES = [
   ['food', '美食', '還沒有人推薦。'],
+  ['sight', '景點', '還沒有人推薦。想順路去玩、泡水、看風景的地方可以加在這裡。'],
   ['stay', '住宿', '還沒填。訂好飯店後加在這裡，大家就能直接導航過去。'],
-  ['trip', '去程路線與休息點', '還沒填。從台北開車過去的集合點、休息站可以加在這裡。'],
+  ['trip', '去回程路線與休息點', '還沒填。去程和回程的集合點、休息站可以加在這裡。'],
   ['other', '其他', ''],
 ];
 const LIMITS = { name: 60, note: 200 }; // 與後端相同
@@ -28,7 +29,7 @@ async function start() {
   let me = null;
   try { me = await fetchMe(); } catch { /* 首頁會顯示錯誤，這裡當作未登入 */ }
   if (!me || !hasRole(me, 'guest')) {
-    root.replaceChildren(h('p', { class: 'muted' }, '登入並經核准後，可以看到隊上整理的美食、住宿與去程地點。 ',
+    root.replaceChildren(h('p', { class: 'muted' }, '登入並經核准後，可以看到隊上整理的美食、景點、住宿與去回程地點。 ',
       h('a', { href: './index.html#login' }, '前往登入')));
     return;
   }
@@ -153,7 +154,7 @@ async function start() {
   function render() {
     const sections = CATEGORIES.map(([value, label, empty]) => {
       const items = places.filter((p) => p.category === value);
-      // 親友看不到住宿與去程；沒有內容的「其他」不顯示
+      // 親友看不到住宿與去回程；沒有內容的「其他」不顯示
       if (!items.length && (!empty || (!canWrite && value !== 'food'))) return null;
       return h('section', { class: 'card', 'aria-label': label },
         h('h2', {}, label),
