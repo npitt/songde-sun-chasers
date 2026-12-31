@@ -501,7 +501,7 @@
    node -e "const f=require('fs'),h=require('crypto').createHash('sha256');for(const p of f.readFileSync('docs/sw.js','utf8').match(/FILES = \[([^\]]*)\]/)[1].match(/[\w./-]+(?=')/g))h.update(p+'\n').update(f.readFileSync('docs/'+p)).update('\n');console.log(h.digest('hex').slice(0,12))"
    ```
 
-2. 把印出的值填到 `docs/sw.js` 的 `const VERSION = '…';`。
+2. 把印出的值填到 `docs/sw.js` 的 `const VERSION = '…';`。若動到首頁橫幅的圖檔，上面兩步改成執行 `node experiments/blender-sea/tools/publish.cjs`（會發布圖檔並更新 `VERSION`）。
 3. 執行 `npm test`，全部通過才推送或合併。
 
 不要直接在 GitHub 網頁上改 `docs/` 的檔案，除非你也同時更新 `VERSION`。

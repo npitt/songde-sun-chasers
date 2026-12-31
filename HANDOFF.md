@@ -44,7 +44,7 @@
 - 預估時間只在前端 `docs/js/relay-calc.js` 計算；後端或 AI 小幫手不要另寫一套公式。
 - 小幫手回答「第 N 棒幾點起跑／交棒／待命」的做法（2026-12-30 與 Slack 上的 dot 討論後定案）：模型只呼叫 `lookup_relay_time` 回「第幾棒、哪一種時間」，後端檢查後原樣交給前端，並把模型自己寫的文字換掉；時間由 `docs/js/relay-answer.js` 從 `store.view()` 取出顯示成卡片。不要把預估時間放進提示或工具結果，也不要在前端用規則比對問句來代替模型。模型的文字只在沒有任何 `lookup_relay_time` 區塊時才採用，而且回答提到棒次、或隊員最近問的是棒次時間，而回答裡出現時刻或被截斷時，後端會整段換成請看棒次表（`guardChatTimes_`，只是防漏，不保證擋得住每一種寫法）；「我的下一棒」用 `which: my_next`，由前端依畫面上的進度決定棒次。卡片上的提醒（預演、舊資料、未同步或有衝突的上游交棒）排在數字前面。對話紀錄只存查詢參數，卡片每次顯示時重算。固定案例在 `tests/unit/relay-answer.test.js`。
 - 不要自動補建 `Legs`、`Users` 等核心工作表（預檢靠「表不存在」判斷資料異常）；只有功能自己的新表可自動建立。
-- 新的前端檔案加入 `docs/sw.js` 的預快取清單；任何 API、天氣、聊天等請求不可被 Service Worker 快取；最後重算 `VERSION`（UPGRADE-V2.md 第 5 節）。
+- 新的前端檔案加入 `docs/sw.js` 的預快取清單（首頁橫幅圖檔 `docs/img/hero/` 除外，用到才快取）；任何 API、天氣、聊天等請求不可被 Service Worker 快取；最後重算 `VERSION`（UPGRADE-V2.md 第 5 節）。
 - 登入憑證、登出、換帳號相關的改動，要確認離線佇列仍只以原帳號送出（`docs/js/race-store.js`、`relay-queue.js`、`auth.js`、`session.js`），且登出時清掉該使用者的暫存。
 - 懸浮按鈕或新的固定列不可遮住交棒大按鈕、編輯頁的「取消／儲存」與「有新版本」提示（以 390×844 檢查）。
 - 回給非管理員的資料不可含 email 或 Google 姓名；送給外部服務（例如 AI）的內容同樣不可含。
@@ -59,7 +59,7 @@
 - 線上資料只用 `previewRelayV2()`、`upgradeRelayV2()`。不要跑 `setup()`。這兩個函式需要隊長在編輯器裡執行並授權。
 - 預覽出現 `舊網站已清除全部打卡，換新場次`，先停下來向隊長確認。
 - 改部署、合併到 `main`、退版之前，先向隊長確認。升級期間請隊長通知全隊不要打卡。
-- 改了 `docs/` 任何被快取的檔案要重算 `docs/sw.js` 的 `VERSION`（UPGRADE-V2.md 第 5 節）。
+- 改了 `docs/` 任何被快取的檔案要重算 `docs/sw.js` 的 `VERSION`（UPGRADE-V2.md 第 5 節）。首頁橫幅的圖檔有變動時，改跑 `node experiments/blender-sea/tools/publish.cjs`（會一併更新 `VERSION`）。新版橫幅尚未開啟，開關與做法見 [FEATURES.md](FEATURES.md)。
 - 完成的定義：UPGRADE-V2.md 第 2.8 節核對清單全過、第 2.10 節設定完成、第 4 節實機驗證逐項有記錄。
 
 主控者與隊長已決定（不要重新討論）：

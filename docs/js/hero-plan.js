@@ -1,0 +1,284 @@
+// 首頁橫幅每一圈的排程：抽這一圈要演什麼，再換算成各角色的軌跡與喊話時刻。
+// 全是純函式，不碰 DOM；亂數與時間由呼叫的人傳入。
+// 抽籤（drawLap，和寬度無關）與換算像素（layoutLap）分開：寬度改變時用同一份抽籤結果重算。
+// 時間單位是秒；x 是元素左緣相對橫幅左緣的像素。
+
+export const TONES = ['dawn', 'sunrise', 'day', 'sunset', 'dusk', 'night'];
+const TRAIN_TONES = ['sunset', 'dusk'];
+const BUDDY_TONES = ['dusk', 'night', 'dawn'];
+const EVENTS = ['none', 'car', 'aid', 'dog', 'train'];
+
+// cubic-bezier 的兩個控制點橫座標在 1/3、2/3，所以位置是時間的二次式：out 等減速、in 等加速
+export const EASE = {
+  linear: 'linear',
+  out: 'cubic-bezier(0.333333, 0.666667, 0.666667, 1)',
+  in: 'cubic-bezier(0.333333, 0, 0.666667, 0.333333)',
+};
+
+// 各角色的元素寬（px）；車寬分手機、桌機。火車寬跟著橫幅高度走（900 個母圖像素）。
+export const SIZE = { runner: 38, photo: 42, crew: 38, dog: 34, carMobile: 72, carDesktop: 84, trainArt: 900 };
+export const DESKTOP_WIDTH = 560; // 沒指定 desktop 時的分界：視窗 592 扣掉左右各 16
+const MASTER = { mobile: { width: 780, blocksX: 540 }, desktop: { width: 1920, blocksX: 1359 } };
+
+export const LAP = { stopped: 26, moving: 22, calm: 70 };
+export const DURATION = { car: 7, dog: 9, train: 18 };
+// 停下來的那一圈：跑者開始減速、到位、起步、恢復等速、出畫面
+export const RUNNER_TIMES = { brake: 6.5, arrive: 6.9, leave: 10.9, cruise: 11.3, exit: 24 };
+export const AID_TIMES = { brake: 2.5, parked: 2.95, crewIn: 4, say: 7.2, crewOut: 11.6, go: 12.2, cruise: 12.55, exit: 15.2 };
+export const CREW_GAP = 28; // 遞水隊友在車左緣往左多少
+export const RUNNER_GAP = 62; // 停靠時跑者在車左緣往左多少
+export const BUDDY_GAP = 30;
+export const REPLY_DELAY = 1.1;
+export const AID_MIN_CAR_X = 66; // 車左緣可放的位置小於這個值就擠不下補給
+const CAR_FLOOR = 80;
+// 事件間隔（秒）：第一次的範圍、之後每次的範圍
+export const INTERVALS = {
+  car: { first: [8, 16], again: [45, 90] },
+  dog: { first: [30, 60], again: [80, 160] },
+  train: { first: [40, 80], again: [120, 240] },
+};
+
+const between = ([low, high], random) => low + random() * (high - low);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const isDesktop = (geo) => geo.desktop ?? geo.width >= DESKTOP_WIDTH;
+const carWidth = (geo) => (isDesktop(geo) ? SIZE.carDesktop : SIZE.carMobile);
+/** 車最右可以停到哪（左緣）：消波塊左邊再讓 6px。 */
+export function carLimit(geo) {
+  const master = isDesktop(geo) ? MASTER.desktop : MASTER.mobile;
+  return geo.width - (master.width - master.blocksX) * (geo.height / 720) - 6 - carWidth(geo);
+}
+/** 車停路邊的位置（左緣）；retreat 是 0–1 的往左退讓。 */
+export function parkedCarX(geo, retreat = 0) {
+  const base = Math.min((isDesktop(geo) ? 0.62 : 0.58) * geo.width - carWidth(geo) / 2, carLimit(geo));
+  return Math.min(Math.max(base - retreat * 0.08 * geo.width, CAR_FLOOR), carLimit(geo));
+}
+const sunReachable = (geo) => geo.sunX >= SIZE.runner / 2 && geo.sunX <= geo.width - SIZE.runner / 2;
+
+/** 開頁時的事件狀態。first 可指定某個事件幾秒後到期（示範用），有指定就不固定第一圈是路過車。 */
+export function initialState(now, random = Math.random, first = {}) {
+  const state = { laps: Object.keys(first).length ? 1 : 0 };
+  for (const [name, { first: range }] of Object.entries(INTERVALS)) {
+    state[name] = now + (name in first ? first[name] : between(range, random));
+  }
+  return state;
+}
+
+/**
+ * 抽一圈的籤。input：{ now, tone, width, height, desktop?, rain?, sunX?, reduced?, force?, state?, random? }
+ * 回傳 { draw, state }；draw 只有選擇、0–1 的亂數和時刻，不含像素。
+ */
+export function drawLap(input) {
+  const { now, tone, rain = false, reduced = false, force = {}, random = Math.random } = input;
+  const state = { ...(input.state ?? initialState(now, random)) };
+  const draw = {
+    tone, reduced, event: 'none', stopKind: null, buddy: false, chase: false,
+    stopAt: random(), retreat: random(), meet: random(), trainAt: random(),
+  };
+  if (reduced) return { draw, state };
+
+  const stop = ['drink', 'photo', 'aid'].includes(force.stop) ? force.stop : null;
+  const asked = EVENTS.includes(force.event) ? force.event : stop === 'aid' ? 'aid' : null;
+  const allowed = {
+    none: true, car: true, dog: true,
+    aid: !rain && carLimit(input) >= AID_MIN_CAR_X,
+    train: TRAIN_TONES.includes(tone),
+  };
+  const first = state.laps === 0;
+  const canChase = tone === 'sunrise' && sunReachable(input);
+  let event = asked && allowed[asked] ? asked : first ? 'car' : null;
+  // 追太陽的那一圈不排車與狗；指定的事件與第一圈的路過車優先
+  if (canChase && event !== 'car' && event !== 'dog') draw.chase = force.chase ?? random() < 0.6;
+  if (!event && allowed.aid && !stop && random() < 1 / 3) event = 'aid';
+  if (!event) {
+    const due = Object.keys(INTERVALS)
+      .filter((name) => allowed[name] && state[name] <= now && !(draw.chase && name !== 'train'))
+      .sort((a, b) => state[a] - state[b]);
+    event = due[0] ?? 'none';
+  }
+  draw.event = event;
+  if (INTERVALS[event]) state[event] = now + between(INTERVALS[event].again, random);
+  state.laps += 1;
+
+  if (event === 'aid') draw.stopKind = 'drink';
+  else if (!rain && (stop === 'drink' || stop === 'photo')) draw.stopKind = stop;
+  else if (!rain && tone === 'day') draw.stopKind = random() < 0.5 ? 'drink' : 'photo';
+  if (event !== 'aid') draw.buddy = force.buddy ?? (BUDDY_TONES.includes(tone) && random() < 0.3);
+  // 路過車與狗的出發時間在抽籤時就定好，改寬度重算才不會跳位
+  if (event === 'car' || event === 'dog') draw.passStart = layoutLap(draw, input).tracks[event]?.[0].t;
+  return { draw, state };
+}
+
+const key = (t, x, ease = EASE.linear) => ({ t, x, ease });
+
+/** 進站減速、停住、加速離開。times 是 [開始減速, 停住, 起步, 恢復等速, 出畫面]。 */
+function stopTrack(from, stop, to, [brake, arrive, leave, cruise, exit]) {
+  // 加減速段的距離是等速時的一半，段頭段尾速度才接得上
+  const inShare = (arrive - brake) / 2 / (brake + (arrive - brake) / 2);
+  const outShare = (cruise - leave) / 2 / (exit - cruise + (cruise - leave) / 2);
+  return [
+    key(0, from), key(brake, stop - (stop - from) * inShare, EASE.out), key(arrive, stop),
+    key(leave, stop, EASE.in), key(cruise, stop + (to - stop) * outShare), key(exit, to),
+  ];
+}
+
+/** 軌跡在時刻 t 的位置；t 超出範圍就停在頭尾。 */
+export function xAt(track, t) {
+  if (t <= track[0].t) return track[0].x;
+  for (let i = 1; i < track.length; i += 1) {
+    const b = track[i];
+    if (t > b.t) continue;
+    const a = track[i - 1];
+    const u = (t - a.t) / (b.t - a.t);
+    const p = a.ease === EASE.out ? u * (2 - u) : a.ease === EASE.in ? u * u : u;
+    return a.x + (b.x - a.x) * p;
+  }
+  return track[track.length - 1].x;
+}
+
+/**
+ * 兩條軌跡第一次相遇的時刻；da、db 是各自要對齊的點離左緣多遠（通常是寬的一半）。
+ * 只看兩者都有資料的時段；沒有相遇回傳 null。
+ */
+export function meetAt(a, b, da = 0, db = 0) {
+  const start = Math.max(a[0].t, b[0].t);
+  const end = Math.min(a[a.length - 1].t, b[b.length - 1].t);
+  if (start > end) return null;
+  const marks = [...new Set([start, end, ...[...a, ...b].map((k) => k.t).filter((t) => t > start && t < end)])]
+    .sort((x, y) => x - y);
+  const gap = (t) => xAt(a, t) + da - xAt(b, t) - db;
+  if (Math.abs(gap(start)) < 1e-9) return start;
+  for (let i = 1; i < marks.length; i += 1) {
+    const [t0, t1] = [marks[i - 1], marks[i]];
+    // 段內兩邊最多是二次式，取三點就能解出差值
+    const [f0, fm, f1] = [gap(t0), gap((t0 + t1) / 2), gap(t1)];
+    const qa = 2 * f0 - 4 * fm + 2 * f1;
+    const qb = -3 * f0 + 4 * fm - f1;
+    let roots = [];
+    if (Math.abs(qa) < 1e-9) {
+      if (Math.abs(qb) > 1e-12) roots = [-f0 / qb];
+    } else if (qb * qb >= 4 * qa * f0) {
+      const d = Math.sqrt(qb * qb - 4 * qa * f0);
+      roots = [(-qb - d) / (2 * qa), (-qb + d) / (2 * qa)];
+    }
+    const hit = roots.filter((u) => u >= -1e-9 && u <= 1 + 1e-9).sort((x, y) => x - y)[0];
+    if (hit !== undefined) return t0 + (t1 - t0) * clamp(hit, 0, 1);
+  }
+  return null;
+}
+
+/**
+ * 排路過的車或狗：挑一個跑者在畫面裡的時刻相遇，往回推出發時間。
+ * keep 是抽籤時定好的出發時間：仍合規就照用，否則換最接近的合法值。
+ */
+function passBy(runner, width, size, seconds, duration, pick, keep) {
+  const from = -size - 6;
+  const to = width + 6;
+  const inside = (x, w) => x >= 0 && x + w <= width;
+  // 在時刻 t 相遇時的出發時間；good 表示回話時車或狗還整個在畫面裡。不合規則回傳 null
+  const at = (t) => {
+    const center = xAt(runner, t) + SIZE.runner / 2;
+    const start = t - (seconds * (center - size / 2 - from)) / (to - from);
+    if (start < 0 || start + seconds > duration) return null;
+    if (!inside(xAt(runner, t), SIZE.runner) || !inside(center - size / 2, size)) return null;
+    if (!inside(xAt(runner, t + REPLY_DELAY), SIZE.runner)) return null;
+    const later = center - size / 2 + ((to - from) / seconds) * REPLY_DELAY;
+    return { start, good: inside(later, size) };
+  };
+  const options = [];
+  const loose = []; // 回話時車或狗已經開出去一些的時刻，沒有更好的才用
+  for (let i = 1; i < duration * 10; i += 1) {
+    const found = at(i / 10);
+    if (found) (found.good ? options : loose).push(found.start);
+  }
+  const list = options.length ? options : loose;
+  if (!list.length) return null;
+  let start;
+  if (keep === undefined) {
+    start = list[Math.floor(pick * list.length)];
+  } else {
+    const t = meetAt([key(keep, from), key(keep + seconds, to)], runner, size / 2, SIZE.runner / 2);
+    const same = t === null ? null : at(t);
+    start = same && (same.good || !options.length) ? keep
+      : list.reduce((best, s) => (Math.abs(s - keep) < Math.abs(best - keep) ? s : best));
+  }
+  return [key(start, from), key(start + seconds, to)];
+}
+
+/**
+ * 把抽籤結果換算成這個尺寸的軌跡。geo：{ width, height, desktop?, sunX? }
+ * 回傳 { duration, stop, stopX, carX, event, buddy, chase, tracks, opacity, says }。
+ * 寬度改變後擠不下補給時 event 變成 'none'，圈長不變，可接回原本的時間。
+ */
+export function layoutLap(draw, geo) {
+  const { width } = geo;
+  const car = carWidth(geo);
+  let { event, buddy } = draw;
+  if (event === 'aid' && carLimit(geo) < AID_MIN_CAR_X) event = 'none';
+  const carX = event === 'aid' ? parkedCarX(geo, draw.retreat) : null;
+
+  let stopX = null;
+  if (draw.stopKind) {
+    const low = buddy ? BUDDY_GAP + 4 : 4;
+    stopX = carX === null
+      ? clamp(width * (0.14 + 0.48 * draw.stopAt), low, width - SIZE.photo - 4)
+      : Math.max(4, carX - RUNNER_GAP);
+  }
+  const duration = draw.reduced ? LAP.calm : draw.stopKind ? LAP.stopped : LAP.moving;
+  const from = -SIZE.runner - 4;
+  const to = width + 8 + (buddy ? BUDDY_GAP : 0); // 陪跑的人也要跑出畫面
+  let runner;
+  if (stopX === null) {
+    runner = [key(0, from), key(duration, to)];
+  } else {
+    const { brake, arrive, leave, cruise, exit } = RUNNER_TIMES;
+    runner = [...stopTrack(from, stopX, to, [brake, arrive, leave, cruise, exit]), key(duration, to)];
+  }
+
+  const tracks = { runner };
+  const opacity = {};
+  const says = [];
+  let chase = null;
+  let stop = null;
+  if (draw.stopKind) {
+    const { arrive, leave } = RUNNER_TIMES;
+    stop = { kind: draw.stopKind, from: arrive, to: leave, flashes: draw.stopKind === 'photo' ? [arrive + 1.5, arrive + 2.5] : [] };
+  }
+  if (buddy) tracks.buddy = runner.map((k) => ({ ...k, x: k.x - BUDDY_GAP }));
+
+  if (event === 'aid') {
+    const t = AID_TIMES;
+    tracks.aidCar = stopTrack(-car - 6, carX, width + 6, [t.brake, t.parked, t.go, t.cruise, t.exit]);
+    tracks.crew = [key(t.crewIn, carX - CREW_GAP), key(t.crewOut, carX - CREW_GAP)];
+    const step = (at, value) => ({ t: at, opacity: value, ease: 'step-end' });
+    opacity.crew = [step(0, 0), step(t.crewIn, 1), step(t.crewOut, 0), step(duration, 0)];
+    says.push({ who: 'aidCar', at: t.say, kind: 'aid' });
+  } else if (event === 'car' || event === 'dog') {
+    const size = event === 'car' ? car : SIZE.dog;
+    const track = passBy(runner, width, size, DURATION[event], duration, draw.meet, draw.passStart);
+    if (track) {
+      tracks[event] = track;
+      const at = meetAt(track, runner, size / 2, SIZE.runner / 2);
+      says.push({ who: event, at, kind: event }, { who: 'runner', at: at + REPLY_DELAY, kind: `${event}Reply` });
+    } else {
+      event = 'none';
+    }
+  } else if (event === 'train') {
+    const train = SIZE.trainArt * (geo.height / 720);
+    const start = draw.trainAt * (duration - DURATION.train);
+    tracks.train = [key(start, width + 8), key(start + DURATION.train, -train - 8)];
+  }
+
+  if (draw.chase && sunReachable(geo)) {
+    const at = meetAt(runner, [key(0, geo.sunX), key(duration, geo.sunX)], SIZE.runner / 2);
+    chase = { at, x: geo.sunX };
+    says.push({ who: 'runner', at, kind: 'caught' });
+  }
+  says.sort((a, b) => a.at - b.at);
+  return { duration, stop, stopX, carX, event, buddy, chase, tracks, opacity, says };
+}
+
+/** 排一圈：抽籤加換算。多回傳 draw（改寬度時交給 layoutLap）和新的事件狀態 state。 */
+export function planLap(input) {
+  const { draw, state } = drawLap(input);
+  return { ...layoutLap(draw, input), draw, state };
+}

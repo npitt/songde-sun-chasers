@@ -8,18 +8,30 @@ npm test                  # 全部
 npm run test:backend      # 後端單元／流程（不需瀏覽器）
 npm run test:integration  # 真前端 + 真後端整合
 npm run test:frontend     # 前端 Mock 模式煙霧測試
+npm run test:unit         # 純函式與靜態檢查（不需瀏覽器）
 node --test --test-reporter=spec "tests/backend/*.test.js"   # 較易閱讀的輸出
 ```
 
 | 路徑 | 內容 |
 |---|---|
+| `unit/` | 不需瀏覽器：棒次推算、打卡歸納、Service Worker 版本；首頁橫幅的時間換算（`sky-clock`）、每圈排程的不變量（`hero-plan`）、圖檔清單與下載量上限（`hero-images`）、場景樣式的 `sb-` 前綴與 keyframes 只動 transform／opacity（`hero-css`）；`docs/` 不得呼叫 iOS 15.0–15.3 沒有的 API（新橫幅兩檔例外），線上已有的檔案不得靜態匯入線上版沒有的名稱（`old-ios`；新版上線後重新產生 `fixtures/online-exports.json`） |
 | `helpers/fake-google.js` | 假的 SpreadsheetApp、UrlFetchApp（tokeninfo、Drive REST、續傳 session）、Cache、Properties、Lock 等；用 `vm` 載入所有 `.gs` |
 | `helpers/web.js` | 靜態伺服器、假 Web App 端點、假 Drive 直傳／縮圖、假 Google 登入、Playwright 路由 |
 | `backend/` | token 驗證、角色矩陣、上傳、媒體、棒次、使用者、setup；`revision2` 為規格第 9 節（取消、配額、清理、暱稱、固定管理員、交錯請求）；`revision3` 為第 10 節（閒置釋放保護、已入相簿檔案不可刪、cleaned 終態） |
-| `integration/` | 完整使用者旅程、前後端邊界情況、前端回歸（重新登入、批次上傳、燈箱、取消、重試） |
-| `frontend/` | 7 頁 × 6 身分 × 2 視窗、版面、觸控目標、XSS、fileId |
+| `integration/` | 完整使用者旅程、前後端邊界情況、前端回歸（重新登入、批次上傳、燈箱、取消、重試）；Service Worker 更新（`sw`）與橫幅圖片快取（`sw-images`） |
+| `frontend/` | 7 頁 × 6 身分 × 2 視窗、版面、觸控目標、XSS、fileId；`hero-sky` 為喊話後車與狗仍在跑的回歸、`sky.js` 的 `onSky`／`suspend`；`hero-scene` 為首頁新版橫幅（見下）；`old-ios` 模擬 iOS 15.0–15.3（開頁前刪掉 `.at`、`Object.hasOwn` 等），比對棒次畫面與新手機相同 |
 
 - 測試案例依規格撰寫；失敗代表實作與規格不符，不要為了讓測試通過而放寬斷言。
 - 測試不連外部網路（非 127.0.0.1 的請求一律由 Playwright 攔截），帳號一律用 `example.com`。
 - 交錯請求以「取得鎖之前插入另一個請求」模擬；假鎖不會等待，無法取代真正的併發驗證。
 - 假服務只模擬 Google 的行為假設，不能取代部署後的實機驗證（例如 Drive 續傳的 CORS、試算表的型別轉換）。
+
+## 首頁新版橫幅（`frontend/hero-scene.test.js`）
+
+涵蓋六時段與下載的圖組、載入失敗與延遲、只缺車款圖時改用另一台、不跳版、換場、事件與停靠、跑者按鈕、暫停與減少動態、正式模式不受網址參數影響、預設 `off` 不載任何場景檔案、月亮與倒影的位置規則、文字對比。約 1 分鐘（檔內 4 個測試並行）。
+
+- 一律用示範網址 `?mock=1&hero=new` 開啟；`index.html` 的 `data-scene` 維持 `off`，要測正式模式時由測試在路由層改成 `sea`。
+- 時間用 `page.clock`，亂數用固定種子。一次跳超過 150 秒會被當成睡眠醒來而立即換場，測淡化時從分界前 1 分鐘開始。
+- 一圈的內容不等它播完，直接撥動動畫的 `currentTime`；Service Worker 一律停用（`sw-images` 另外測）。
+- 月亮位置不寫死座標，只檢查各寬度在升起後到落下前（`--mp` 0.1–0.9）不超出橫幅、不碰倒數卡與文字；倒影帶以 `clip-path` 畫得出來的範圍計。
+- `smoke` 與 `hero-sky` 裡檢查舊橫幅元素的測試帶 `hero=old`，開關改成 `sea` 後仍測原本的橫幅。

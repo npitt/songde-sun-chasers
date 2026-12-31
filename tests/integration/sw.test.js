@@ -11,7 +11,7 @@ const { createBackend, ADMIN } = require('../helpers/fake-google');
 const { startShim, routeContext, chromium, ROOT } = require('../helpers/web');
 
 const BASE = '/songde-sun-chasers/';
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 const swSource = fs.readFileSync(path.join(ROOT, 'docs/sw.js'), 'utf8');
 const SOURCE_VERSION = swSource.match(/const VERSION = '([^']+)'/)[1];
 const FILES = [...swSource.match(/const FILES = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
@@ -240,7 +240,8 @@ test('新版裝好後不在載入途中接手；按「更新」才換版、刪�
   await loaded();
   assert.match(await css(), /NEW-C/);
   await until(async () => !(`songde-${VERSION}` in await cacheState()), '刪除舊快取');
-  const names = Object.keys(await cacheState()).sort();
+  // 橫幅圖檔快取跨版本保留（有沒有出現視前面開過哪些頁），另由 sw-images.test.js 檢查
+  const names = Object.keys(await cacheState()).filter((name) => name !== 'songde-img').sort();
   assert.deepEqual(names, ['other-app', `songde-${next}`].sort());
   VERSION = next;
 });

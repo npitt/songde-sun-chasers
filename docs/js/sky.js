@@ -6,50 +6,70 @@ import { h } from './ui.js';
 import { weatherFor } from './weather.js';
 import { ROUTE } from './route-data.js';
 import { moonPhase, moonPath, lunarDay } from './moon.js';
+import { taipeiHour, skyAtHour, forcedHour } from './sky-clock.js';
+
+export { skyAt } from './sky-clock.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/**
- * 現在天上是太陽、月亮，還是都沒有，以及它在哪裡。
- * 太陽 06 時升起、18 時落下。月亮升起的時間跟著月相走，每天晚約 49 分鐘：
- * 初一和太陽一起升落（整晚看不到），上弦中午升起、半夜落下，滿月傍晚升起、清晨落下，下弦半夜才升起。
- * 白天只畫太陽；晚上月亮還沒升起或已經落下時，天上就只有星星。
- */
-export function skyAt(date, phase = 0.5) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    .formatToParts(date);
-  const get = (type) => Number(parts.find((p) => p.type === type).value);
-  const hour = get('hour') + get('minute') / 60;
-  const isDay = hour >= 6 && hour < 18;
-  const rise = isDay ? 6 : (6 + phase * 24) % 24;
-  const progress = ((hour - rise + 24) % 24) / 12; // 0 = 東方升起，1 = 西方落下；超過 1 表示在地平線下
-  const up = progress <= 1;
-  const height = up ? Math.sin(Math.PI * progress) : 0; // 0 = 地平線，1 = 最高點
-  const SKY = [[4.5, 'night'], [6, 'dawn'], [7.5, 'sunrise'], [16.5, 'day'], [18, 'sunset'], [19.5, 'dusk']];
-  const sky = (SKY.find(([until]) => hour < until) || [0, 'night'])[1];
-  return {
-    body: isDay ? 'sun' : up ? 'moon' : 'none',
-    sky,
-    x: 10 + 80 * (up ? progress : 0.5),
-    y: 0.4 + 3.8 * height,
-    size: (isDay ? 7 : 4.2) - (isDay ? 2.6 : 1) * height,
-  };
-}
-
+// 示範模式的網址參數；正式模式一律不讀
+const params = isMock ? new URLSearchParams(location.search) : new URLSearchParams();
 // 月亮依今天的月相畫出圓缺；示範模式可用 ?moon=0.25 指定月相
-const forcedMoon = isMock ? Number.parseFloat(new URLSearchParams(location.search).get('moon')) : NaN;
+const forcedMoon = Number.parseFloat(params.get('moon'));
 // 同一頁上的橫幅共用同一組狀態（天色、月相、雲量、下雨）
 const scenes = [];
 const state = {};
 function setScene(key, value) {
   state[key] = value;
   for (const scene of scenes) scene.dataset[key] = value;
+  if (key === 'cloud' || key === 'rain') publish(); // 天氣晚一點才到
+}
+
+// 現在的時間與天色；示範模式可用 ?hour=17:15、?tone=sunset（可加 ?sun=0.8）指定時間
+function skyNow() {
+  const date = new Date();
+  const phase = forcedMoon >= 0 && forcedMoon < 1 ? forcedMoon : moonPhase(date);
+  return { ...skyAtHour(forcedHour(params) ?? taipeiHour(date), phase), phase };
+}
+
+// 其他畫面可以跟著同一份天色走
+const listeners = new Set();
+function snapshot() {
+  const { sky, hour, phase, moon } = skyNow();
+  return Object.freeze({ sky, hour, phase, moon, cloud: state.cloud ?? null, rain: state.rain === '1' });
+}
+function notify(fn, value) {
+  try { fn(value); } catch (error) { console.error(error); } // 訂閱者出錯不影響橫幅
+}
+function publish() {
+  if (!listeners.size) return;
+  const value = snapshot();
+  for (const { fn } of listeners) notify(fn, value);
+}
+/**
+ * 訂閱天色：訂閱時立即給一次，之後每次重畫與天氣到了都給。回傳取消訂閱的函式。
+ * fn 收到 { sky, hour, phase, moon, cloud, rain }：sky 是六段天色之一、hour 是台灣時間的小時、phase 是月相、
+ * moon 是月亮升落進度、cloud 是 'clear'、'partly'、'cloudy' 或 null（還不知道）、rain 是 true／false。
+ */
+export function onSky(fn) {
+  const entry = { fn }; // 每次訂閱各自一筆，同一函式訂兩次也能分開取消
+  listeners.add(entry);
+  notify(fn, snapshot());
+  return () => { listeners.delete(entry); };
+}
+
+// 被暫停的場景不再排補給車、狗、火車、跑圈情境與反光導標（天色照常更新）
+const suspended = new WeakSet();
+export function suspend(scene, on) {
+  if (!on) { suspended.delete(scene); return; }
+  suspended.add(scene);
+  // 正在跑的收掉，解除後才不會從頭重播
+  for (const el of scene.querySelectorAll('.passing')) el.classList.remove('passing');
 }
 
 function paintSky() {
-  const now = new Date();
-  const phase = forcedMoon >= 0 && forcedMoon < 1 ? forcedMoon : moonPhase(now);
-  const s = skyAt(now, phase);
+  const s = skyNow();
+  const { phase } = s;
   setScene('sky', s.sky);
   setScene('body', s.body);
   setScene('lunarDay', String(lunarDay(phase)));
@@ -60,7 +80,10 @@ function paintSky() {
     scene.style.setProperty('--sun-y', `${s.y.toFixed(2)}rem`);
     scene.style.setProperty('--sun-size', `${s.size.toFixed(2)}rem`);
   }
+  publish();
 }
+/** 立刻依現在時間重畫（例如頁面重新可見時）。 */
+export function refreshSky() { paintSky(); }
 
 /** 在太陽的位置放進月亮（晚上顯示）。 */
 function addMoon(sun) {
@@ -150,21 +173,21 @@ const bothCars = () => [art(CAR), art(SUV)].map((svg, i) => { svg.classList.add(
 const pickCar = (el) => { el.dataset.car = CARS.includes(params.get('ride')) ? params.get('ride') : CARS[Math.floor(Math.random() * CARS.length)]; };
 const car = () => h('span', { class: 'hero-car', 'aria-hidden': 'true', 'data-car': 'white' }, h('span', { class: 'car-say' }), ...bothCars());
 // 車上隊友喊的話，每次隨機一句。小橫幅很窄，只用短的。
-const CAR_CHEERS = ['加油！', '衝啊！', '跑快一點！', '我阿嬤都比你快！', '要不要上車？', '車上有冷氣喔', '終點有啤酒！', '便當幫你留了',
+export const CAR_CHEERS = ['加油！', '衝啊！', '跑快一點！', '我阿嬤都比你快！', '要不要上車？', '車上有冷氣喔', '終點有啤酒！', '便當幫你留了',
   '腳還在嗎？', '帥喔！', '再撐一下！', '太陽快追到了！', '慢慢來比較快', '前面有超商！', '姿勢滿分！', '別偷走路！', '等你喔！', '穩穩跑！'];
-const AID_CHEERS = ['補水！', '喝口水！', '辛苦了！', '慢慢喝！', '冰的喔！', '要香蕉嗎？', '鹽糖拿去！', '毛巾給你！'];
+export const AID_CHEERS = ['補水！', '喝口水！', '辛苦了！', '慢慢喝！', '冰的喔！', '要香蕉嗎？', '鹽糖拿去！', '毛巾給你！'];
 const SHORT = 5; // 小橫幅一句最多幾個字
 const sayFor = (scene, list) => oneOf(scene.classList.contains('mini-hero') ? list.filter((text) => text.length <= SHORT) : list);
 const oneOf = (list) => list[Math.floor(Math.random() * list.length)];
 // 跑者聽到之後回一句：有對應的就用對應的，沒有就隨便回一句
-const REPLIES = {
+export const REPLIES = {
   '我阿嬤都比你快！': '那叫阿嬤來跑！', '要不要上車？': '不要誘惑我！', '車上有冷氣喔': '留個位子給我！', '終點有啤酒！': '我來了！',
   '便當幫你留了': '要雞腿的！', '腳還在嗎？': '還在…吧？', '跑快一點！': '這是極速了！', '別偷走路！': '這叫快走！', '帥喔！': '我知道！',
   '太陽快追到了！': '等我啊太陽！', '慢慢來比較快': '那我用走的', '前面有超商！': '我要冰的！', '姿勢滿分！': '腿零分…',
 };
-const ANY_REPLY = ['收到！', '好喔！', '謝啦！', '沒問題！'];
-const DOG_LINES = ['汪！', '汪汪！', '汪汪汪！'];
-const DOG_REPLIES = ['別追我！', '乖～', '救命！', '牠比我快！'];
+export const ANY_REPLY = ['收到！', '好喔！', '謝啦！', '沒問題！'];
+export const DOG_LINES = ['汪！', '汪汪！', '汪汪汪！'];
+export const DOG_REPLIES = ['別追我！', '乖～', '救命！', '牠比我快！'];
 function runnerSay(scene, text) {
   const say = scene.querySelector('.hero-runner .runner-say');
   if (!say) return;
@@ -218,7 +241,7 @@ const extras = () => [train(), birds(), road(), posts(), lamps(), car(), dog(), 
 function pass(selector, lines, reply) { for (const scene of scenes) passIn(scene, selector, lines, reply); }
 function passIn(scene, selector, lines, reply) {
   const el = scene.querySelector(selector);
-  if (!el) return;
+  if (!el || suspended.has(scene)) return;
   el.classList.remove('passing');
   void el.offsetWidth; // 重新觸發動畫
   el.classList.add('passing');
@@ -227,7 +250,7 @@ function passIn(scene, selector, lines, reply) {
 /** 有補給車停在路邊的那一圈，另一台先不經過：兩台長得一樣又同車道，疊在一起會像有一台憑空消失。等它開走再來。 */
 const carWaiting = new Set();
 function passCar(scene) {
-  if (carWaiting.has(scene)) return;
+  if (suspended.has(scene) || carWaiting.has(scene)) return;
   const parked = scene.querySelector('.hero-aid');
   if (parked && getComputedStyle(parked).display !== 'none') {
     carWaiting.add(scene);
@@ -244,7 +267,6 @@ function every(name, first, again, run) {
   next(params.has(name) ? (Number(params.get(name)) || 0) * 1000 : between(first));
 }
 // 示範模式可用 ?road=palm 指定風景、?car=5 讓補給車 5 秒後出現（?dog=、?train= 也一樣）
-const params = isMock ? new URLSearchParams(location.search) : new URLSearchParams();
 const pickRoad = (not) => {
   const rest = ROADS.filter((name) => name !== not);
   return rest[Math.floor(Math.random() * rest.length)];
@@ -259,6 +281,7 @@ const STOPS = ['drink', 'photo', 'aid'];
 const chance = (p) => Math.random() < p;
 const lapState = new WeakMap(); // 每個橫幅這一圈的狀態：日出時要不要演「追到太陽」、演過了沒
 function newLap(scene, runner) {
+  if (suspended.has(scene)) return;
   const x = `${(14 + Math.random() * 48).toFixed(1)}%`;
   const stop = STOPS.includes(params.get('stop')) ? params.get('stop') : STOPS[Math.floor(Math.random() * STOPS.length)];
   const extra = params.get('extra');
@@ -289,6 +312,7 @@ const LIT_SKIES = ['dusk', 'night', 'dawn'];
 function watch() {
   if (document.hidden) return;
   for (const scene of scenes) {
+    if (suspended.has(scene)) continue;
     const sky = scene.dataset.sky;
     const night = LIT_SKIES.includes(sky);
     const lap = lapState.get(scene);
@@ -323,7 +347,8 @@ function addScene(scene) {
   scenes.push(scene);
   for (const [key, value] of Object.entries(state)) scene.dataset[key] = value;
   laps(scene);
-  for (const el of scene.querySelectorAll('.hero-car, .hero-dog, .hero-train')) el.addEventListener('animationend', () => el.classList.remove('passing'));
+  // 只認自己的動畫結束：喊話泡泡的 animationend 也會冒泡上來
+  for (const el of scene.querySelectorAll('.hero-car, .hero-dog, .hero-train')) el.addEventListener('animationend', (event) => { if (event.target === el) el.classList.remove('passing'); });
   paintSky();
   if (started) return;
   started = true;
