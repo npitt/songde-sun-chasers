@@ -245,10 +245,17 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .hero-posts i::after { content: ""; position: absolute; left: 50%; top: 0; width: 4px; height: 4px; translate: -50% -40%; border-radius: 50%; background: #6d76a6; transition: background 0.15s, box-shadow 0.15s; }
 .hero-posts i.lit::after { background: #fff7a8; box-shadow: 0 0 6px 2px #fff7a8aa; }
 /* 遠處的火車：在山腳下由右往左開，晚上車窗亮著 */
-.hero-train { position: absolute; left: 100%; bottom: calc(var(--road-bottom, 0.6rem) + var(--road-h, 2.6rem) * 0.3); width: 8.5rem; height: 0.4rem; border-radius: 0.3rem 0.1rem 0.1rem 0.3rem; background: repeating-linear-gradient(90deg, #dfe6f5 0 0.5rem, #6f8fb8 0.5rem 0.85rem); opacity: 0.85; pointer-events: none; }
-.hero:not([data-sky="day"]) .hero-train { background: repeating-linear-gradient(90deg, #2c3460 0 0.5rem, #ffe7ad 0.5rem 0.85rem); }
+/* 火車：白色車身、深色車窗、橘色腰線，車廂之間有接縫；車頭朝左。 */
+.hero-train { position: absolute; left: 100%; bottom: calc(var(--road-bottom, 0.6rem) + var(--road-h, 2.6rem) * 0.3); width: 11rem; height: 0.95rem; border-radius: 0.5rem 0.14rem 0.08rem 0.12rem; --train-body: #f4f6fb; --train-window: #24365a; --train-line: #f0703a;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 3.58rem, #55607c 3.58rem 3.66rem) 0 0 / 100% 100% no-repeat,
+    linear-gradient(var(--train-line), var(--train-line)) 0 68% / 100% 0.13rem no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 0.28rem, var(--train-window) 0.28rem 0.78rem, transparent 0.78rem 1rem) 0.3rem 26% / calc(100% - 0.5rem) 0.3rem no-repeat,
+    var(--train-body);
+  box-shadow: 0 0.09rem 0 #1c2440, 0 0 0 1px #0b102833; pointer-events: none; }
+.hero:not([data-sky="day"]) .hero-train { --train-body: #46527f; --train-window: #ffe7ad; --train-line: #c8643c; }
 .hero-train.passing { animation: train-pass 14s linear 1; }
-@keyframes train-pass { from { left: 100%; } to { left: -9rem; } }
+@keyframes train-pass { from { left: 100%; } to { left: -11.5rem; } }
 /* 海邊那組風景才有的海鳥：只有白天和日出才飛，日落之後就不飛了 */
 .hero-birds { position: absolute; left: -5rem; bottom: calc(var(--road-bottom, 0.6rem) + var(--road-h, 2.6rem) * 1.45); width: 3.4rem; aspect-ratio: 34 / 14; color: #ffffffd9; display: none; pointer-events: none; }
 .hero-birds svg { width: 100%; height: 100%; overflow: visible; }
@@ -442,7 +449,8 @@ dialog::backdrop { background: #000c; }
 /* 手機：頂端固定標題列，主選單改成底部分頁列（圖示加短名稱），拇指好按。 */
 .nav-short { display: none; }
 /* 「更多」：電腦版攤平成一般的選單項目；手機版是分頁列最右邊的按鈕，點了往上展開 */
-.nav-more, .nav-more-list { display: contents; }
+/* 寬畫面：「更多」裡的項目直接排進同一列。選擇器要比 .site-header nav ul 強，否則內層清單會自己置中、留白。 */
+.nav-more, .site-header nav ul.nav-more-list { display: contents; }
 .nav-more-btn { display: none; }
 @media (max-width: 699px) {
   body { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }

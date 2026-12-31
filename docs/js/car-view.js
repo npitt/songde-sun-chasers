@@ -41,7 +41,7 @@ export function renderCar(store, car) {
       store.v2 || store.practice ? h('div', { class: 'check-group' },
         mark(`${car} 車已抵達`, !!arrived, arrived, `arrived-${count}`, { count, field: 'arrived' }),
         count < LEGS ? mark('下一棒已就緒', !!state.ready, state.ready, `ready-${count}`, { count, field: 'ready' }) : null,
-        canMark ? null : h('p', { class: 'muted' }, '由隊長或車長勾選。')) : null);
+        canMark ? null : h('p', { class: 'muted' }, '由隊員勾選。')) : null);
   };
 
   const crew = [...new Set(data.legs.filter((l) => l.car === car && l.runner).map((l) => l.runner))];

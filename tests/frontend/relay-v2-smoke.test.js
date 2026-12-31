@@ -76,7 +76,7 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
         const v = await visit(`relay.html?mock=1&role=${role}`, viewport);
         try {
           await openTabs(v.page, role, `${role} 起跑前`);
-          const can = ['member', 'captainb', 'admin'].includes(role);
+          const can = ['teammate', 'member', 'captainb', 'admin'].includes(role);
           assert.equal(await v.page.locator('.track-main').count(), can ? 1 : 0, `${role} 交棒按鈕`);
           if (can) {
             await v.page.locator('#tab-legs').click();
@@ -91,7 +91,7 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
         const v = await visit(`index.html?mock=1&role=${role}`, viewport);
         try {
           await v.page.locator('#login .track .track-status').waitFor();
-          assert.equal(await v.page.locator('#login .track-main').count(), ['member', 'captainb', 'admin'].includes(role) ? 1 : 0);
+          assert.equal(await v.page.locator('#login .track-main').count(), ['teammate', 'member', 'captainb', 'admin'].includes(role) ? 1 : 0);
           await layout(v.page, `首頁 ${role}`);
           clean(v);
         } finally { await v.context.close(); }

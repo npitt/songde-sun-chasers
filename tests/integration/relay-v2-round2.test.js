@@ -336,7 +336,7 @@ test('admin 更正會造成順序衝突：送出前先警告，取消就不送',
 test('打卡被拒時：同步列不說「無法讀取資料」', async () => {
   const page = await open('r2@example.com');
   await editReady(page);
-  api(ADMIN, 'saveLegs', { version: legs().version, slots: [], captains: { A: ['隊員一'] } });
+  api(ADMIN, 'setUser', { email: 'r2@example.com', status: 'approved', role: 'guest', nickname: '隊員二' }); // 降為親友就不能打卡
   try {
     await mainButton(page).click();
     await card(page).getByText('有 1 筆紀錄沒有被接受').waitFor();
@@ -345,6 +345,7 @@ test('打卡被拒時：同步列不說「無法讀取資料」', async () => {
     assert.doesNotMatch(text, /無法讀取資料|重新開啟這一頁/);
     assert.match(text, /被拒絕|已同步/);
   } finally {
+    api(ADMIN, 'setUser', { email: 'r2@example.com', status: 'approved', role: 'member', nickname: '隊員二' });
     api(ADMIN, 'saveLegs', { version: legs().version, slots: [], captains: { A: ['隊員一', '隊員二'] } });
   }
 });

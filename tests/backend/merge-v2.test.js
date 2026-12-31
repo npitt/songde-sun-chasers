@@ -45,7 +45,7 @@ describe('.gs 檔案', () => {
 });
 
 describe('線上資料升級到 v2', () => {
-  test('地點清單、設定與已發出的憑證都保留；v2 的 action 用網站憑證也照樣檢查角色與車長', () => {
+  test('地點清單、設定與已發出的憑證都保留；v2 的 action 用網站憑證也照樣檢查角色；隊員不必是車長就能打卡', () => {
     const { b, admin, member, guest } = live();
     const place = member('savePlace', { category: 'stay', name: '示範旅館' }).data;
     const before = JSON.stringify(b.table('Places'));
@@ -60,13 +60,14 @@ describe('線上資料升級到 v2', () => {
     const now = new Date().toISOString();
     const handoff = (eventId) => ({ eventId, run: admin('getTrack').data.run, kind: 'handoff', count: 0, deviceAt: now, sentAt: now });
     assert.equal(code(guest('checkIn', handoff('event-guest-1'))), 'FORBIDDEN');
-    assert.equal(code(member('checkIn', handoff('event-member-1'))), 'FORBIDDEN');
+    assert.equal(code(member('checkIn', handoff('event-member-1'))), 'OK');
+    assert.deepEqual(b.table('TrackEvents').map((e) => [e.byEmail, e.car || '']), [['m@example.com', '']]);
     for (const action of ['setPace', 'applyCalibration', 'listRelayLog']) assert.equal(code(guest(action)), 'FORBIDDEN', action);
     assert.equal(code(member('listRelayLog')), 'FORBIDDEN');
     assert.equal(code(member('saveLegs', { version: admin('getLegs').data.version, captains: { A: ['隊員甲'], B: [] } })), 'FORBIDDEN');
     assert.equal(code(admin('saveLegs', { version: admin('getLegs').data.version, captains: { A: ['隊員甲'], B: [] } })), 'OK');
     assert.equal(code(member('checkIn', handoff('event-member-2'))), 'OK');
-    assert.deepEqual(b.table('TrackEvents').map((e) => e.byEmail), ['m@example.com']);
+    assert.ok(b.table('TrackEvents').every((e) => e.byEmail === 'm@example.com'));
     assert.equal(admin('listRelayLog').data.entries.find((e) => e.field === 'captains').newValue, '隊員甲');
 
     const forged = b.post({ ...handoff('event-forged'), action: 'checkIn', sessionToken: 's1.e30.AAAA' });

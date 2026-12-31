@@ -254,14 +254,19 @@ describe('applyCalibration', () => {
   });
 });
 
-describe('checkIn 權限與車長失效', () => {
-  test('只有 admin 與車長能打卡；fix 只有 admin', () => {
+describe('checkIn 權限與隊員失效', () => {
+  test('已核准的隊員都能打卡（不必是車長），親友不行；fix 只有 admin', () => {
     const w = world();
-    for (const who of ['g', 'm1', 'm2']) denied(w, () => w.ev(who, 'handoff', 0).res, 'FORBIDDEN');
-    ok(w.ev('capB', 'handoff', 0).res);
-    denied(w, () => w.ev('capA', 'fix', 0, { at: null }).res, 'FORBIDDEN');
-    assert.equal(w.track('capA').canHandoff, true);
-    assert.equal(w.track('m1').canHandoff, false);
+    denied(w, () => w.ev('g', 'handoff', 0).res, 'FORBIDDEN');
+    const first = ok(w.ev('m2', 'handoff', 0).res);
+    assert.equal(first.outcome, 'accepted');
+    assert.equal(first.handoffs[0].by, '隊員丁');
+    assert.equal(first.handoffs[0].car, '', '不是車長的隊員，回報不標車別');
+    w.advance(30 * MIN);
+    assert.equal(ok(w.ev('capB', 'handoff', 1).res).handoffs[1].car, 'B');
+    for (const who of ['m1', 'capA']) denied(w, () => w.ev(who, 'fix', 0, { at: null }).res, 'FORBIDDEN');
+    for (const who of ['a', 'capA', 'm1', 'm2']) assert.equal(w.track(who).canHandoff, true, who);
+    assert.equal(w.track('g').canHandoff, false);
   });
   for (const [label, status, role] of [['撤銷', 'revoked', 'member'], ['降為親友', 'approved', 'guest']]) {
     test(`車長被${label}後立即失效`, () => {
@@ -271,10 +276,10 @@ describe('checkIn 權限與車長失效', () => {
       assert.deepEqual(w.legs().captains.A, []);
     });
   }
-  test('取得鎖前一刻被撤換車長也會拒絕（鎖內重查）', () => {
+  test('取得鎖前一刻被降為親友也會拒絕（鎖內重查）', () => {
     const w = world();
     const run = w.track().run;
-    w.b.state.beforeLock = () => ok(w.save('a', { captains: { A: [] } }));
+    w.b.state.beforeLock = () => ok(w.call('a', 'setUser', { email: w.emails.capA, status: 'approved', role: 'guest', nickname: '隊員乙' }));
     const r = w.call('capA', 'checkIn', { eventId: 'z', run, kind: 'handoff', count: 0, deviceAt: w.iso(), sentAt: w.iso() });
     assert.equal(code(r), 'FORBIDDEN');
     assert.deepEqual(w.track().log, []);

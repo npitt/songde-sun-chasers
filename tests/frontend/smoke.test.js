@@ -947,6 +947,28 @@ describe('互動狀態（390px）', () => {
     } finally { await context.close(); }
   });
 
+  test('即時進度：不是車長的隊員也有交棒按鈕，按下去會起跑', async () => {
+    const { page, context } = await visit('relay', 'teammate', VIEWPORTS.mobile);
+    try {
+      const card = page.locator('.track');
+      await card.getByText('尚未起跑').waitFor();
+      await card.locator('.track-main').filter({ hasText: '第 1 棒出發' }).click();
+      await card.getByText('尚未起跑').waitFor({ state: 'detached' });
+      await card.locator('.track-undo').waitFor();
+    } finally { await context.close(); }
+  });
+  test('電腦版分頁列：「更多」裡的項目和前面的項目排在同一列，中間不留大空隙', async () => {
+    const { page, context } = await visit('index', 'admin', VIEWPORTS.desktop);
+    try {
+      const boxes = await page.evaluate(() => [...document.querySelectorAll('.site-header nav a')]
+        .filter((a) => a.checkVisibility()).map((a) => { const b = a.getBoundingClientRect(); return [b.left, b.right, b.top]; }));
+      assert.ok(boxes.length >= 6, `看得到的分頁 ${boxes.length}`);
+      for (let i = 1; i < boxes.length; i += 1) {
+        assert.equal(boxes[i][2], boxes[0][2], '同一列');
+        assert.ok(boxes[i][0] - boxes[i - 1][1] <= 4, `第 ${i} 與第 ${i + 1} 個分頁間距 ${boxes[i][0] - boxes[i - 1][1]}`);
+      }
+    } finally { await context.close(); }
+  });
   test('即時進度：被竄改的分享連結不會變成超連結', async () => {
     const patch = "shareLinks['runner2@example.com'] = 'javascript:window.__xss=1'; shareLinks['runner3@example.com'] = 'https://evil.example.com/a';";
     const { page, context } = await visit('relay', 'member', VIEWPORTS.mobile, { mockPatch: patch });

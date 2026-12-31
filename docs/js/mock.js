@@ -229,7 +229,7 @@ function trackState(me) {
   const { current, conflicts, ...state } = trackNow();
   return {
     ...state, now: new Date().toISOString(), v: 2, run: trackRun, legsVersion: version,
-    canHandoff: me.role === 'admin' || !!captainCar(me), plan: racePlan,
+    canHandoff: ['member', 'admin'].includes(me.role), plan: racePlan,
     ...(RANK[me.role] >= RANK.member ? { conflicts } : {}),
   };
 }
@@ -471,7 +471,7 @@ const actions = {
     const { eventId, run, kind, count, deviceAt, sentAt } = params;
     if (eventId && !(deviceAt && sentAt && (kind !== 'fix' || params.at !== undefined))) fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
     if (!Number.isInteger(count) || count < 0 || count > 31) fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
-    if (me.role !== 'admin' && !captainCar(me)) fail('FORBIDDEN', '只有隊長或車長可以打卡');
+    if (!['member', 'admin'].includes(me.role)) fail('FORBIDDEN', '只有隊員可以打卡');
     if (!eventId) return oldCheckIn(me, params);
     if (count > 30 || !['handoff', 'undo', 'delay', 'ready', 'fix'].includes(kind)) fail('BAD_REQUEST', '打卡資料有誤，請重新整理後再試');
     const skew = Date.now() - Date.parse(sentAt);

@@ -144,7 +144,7 @@ for (const cleared of [false, true]) {
     await Promise.all([wake(one), wake(two)]);
     await until(() => arrived === 2 && sent('checkIn', from).length === 1, '其中一個先處理');
     await until(async () => { const list = await items(one); return cleared ? list[0]?.stale : list.length === 0; }, '先處理的分頁更新佇列');
-    admin('saveLegs', { version: admin('getLegs').version, slots: [], captains: { A: [], B: ['隊員乙'] } });
+    admin('setUser', { email: A, status: 'approved', role: 'guest', nickname: '隊員甲' }); // 降為親友就不能打卡
     release();
     await until(() => sent('checkIn', from).length === 2, '另一個遭拒');
     assert.equal(sent('checkIn', from)[1].response.error.code, 'FORBIDDEN');

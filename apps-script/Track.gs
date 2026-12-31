@@ -479,7 +479,8 @@ function trackDto_(user, users, settings, state) {
 }
 
 function canHandoff_(user, users, settings) {
-  return user.role === 'admin' || captainCar_(settings, users, user) !== '';
+  // 已核准的隊員都能交棒；車長只決定回報算哪一台車，以及能不能套用建議配速。
+  return ROLE_RANK[user.role] >= ROLE_RANK.member;
 }
 
 function actionGetTrack_(user) {
@@ -630,7 +631,7 @@ function actionCheckIn_(caller, params) {
     var user = recheckUser_(users, caller, 'member');
     var settings = readSettings_();
     requireRelayReady_(settings);
-    if (!canHandoff_(user, users, settings)) throw forbidden_('只有隊長或車長可以打卡');
+    if (!canHandoff_(user, users, settings)) throw forbidden_('只有隊員可以打卡');
     if (input.kind === 'fix' && user.role !== 'admin') throw forbidden_('只有隊長可以更正交棒時間');
 
     var names = nicknamesByEmail_(users);

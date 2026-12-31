@@ -141,11 +141,11 @@ test('2. admin 指派棒位帶出三棒、單棒換人、指定車長', async ()
   assert.deepEqual(legs().captains, { A: ['隊員一'], B: ['隊員五'] });
 });
 
-test('3. 一般隊員看得到進度但沒有交棒按鈕；改自己棒位的配速', async () => {
+test('3. 不是車長的隊員也有交棒按鈕；改自己棒位的配速', async () => {
   who.m2 = await persona('r2@example.com', 'Two');
   const page = await open(who.m2, 'relay.html#plan');
   await card(page).getByText('尚未起跑').waitFor();
-  assert.equal(await mainButton(page).count(), 0);
+  await mainButton(page).filter({ hasText: '第 1 棒出發' }).waitFor();
   assert.equal(await page.locator('.pace-edit').count(), 1, '只能改自己的棒位');
   const mine = page.locator('.slot-card[data-slot="B"]');
   await mine.locator('.pace-edit summary').click();
@@ -352,12 +352,12 @@ test('12. admin 清除預演紀錄：要輸入「清除」', async () => {
   assert.deepEqual(track().log, []);
 });
 
-test('13. 車長資格被取消：待送紀錄標示需處理，不默默丟掉', async () => {
+test('13. 隊員被降為親友：待送紀錄標示需處理，不默默丟掉', async () => {
   const page = who.capPage;
   await page.goto(`${site.origin}/docs/relay.html#legs`);
   await reload(page);
   await mainButton(page).filter({ hasText: '第 1 棒出發' }).waitFor();
-  api(ADMIN, 'saveLegs', { version: legs().version, slots: [], captains: { A: [] } });
+  api(ADMIN, 'setUser', { email: 'r1@example.com', status: 'approved', role: 'guest', nickname: '隊員一' });
   await mainButton(page).click();
   await card(page).getByText('有 1 筆紀錄沒有被接受').waitFor();
   assert.equal(await queueSize(page), 1);

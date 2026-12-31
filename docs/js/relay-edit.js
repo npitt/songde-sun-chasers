@@ -411,7 +411,7 @@ export function renderSettings(store, { onDirty }) {
   const captainInputs = Object.fromEntries(['A', 'B'].map((car) => [car, [0, 1].map((i) => select({ onchange: touch },
     [['', '未指定'], ...[...new Set([...data.runners, ...data.captains[car]])].map((n) => [n, n])], data.captains[car][i] || ''))]));
   const captains = section('h-captains', '車長',
-    h('p', { class: 'muted' }, '車長可以按交棒、補記延誤、勾選到場。每車最多兩位；沒有指定時只有隊長能交棒。'),
+    h('p', { class: 'muted' }, '所有隊員都能按交棒、補記延誤、勾選到場。車長另外可以套用建議配速，交棒紀錄也會標上他的車；每車最多兩位，可以不指定。'),
     ['A', 'B'].map((car) => h('div', { class: 'field-grid' }, captainInputs[car].map((el, i) => h('label', { class: 'field' }, `${car} 車車長 ${i + 1}`, el)))),
     h('button', {
       type: 'button', class: 'btn', onclick: (e) => {
