@@ -1,9 +1,10 @@
 'use strict';
 // 首頁橫幅的截圖、並排比較與檢查工具。
 // 用法（node compare.cjs …）：
-//   current|trial [--tone sunrise|night] [--sun 0~1|auto] [--at 2,6,10] [--out 資料夾]
-//   compare | sunrise-steps | compare-tones | video [--out 資料夾] [--page 試做頁]
-//   check [--tone day|sunrise|night] [--page 試做頁]
+//   current|trial [--tone sunrise|sunset|dusk|night] [--sun 0~1|auto] [--at 2,6,10] [--out 資料夾]
+//   compare | sunrise-steps | compare-tones | compare-sunset | sunset-steps [--out 資料夾] [--page 試做頁]
+//   video [--demo] [--seconds 一輪秒數] [--out 資料夾] [--page 試做頁]
+//   check [--tone day|sunrise|sunset|dusk|night|demo] [--page 試做頁]
 //   measure
 const http = require('node:http');
 const fs = require('node:fs');
@@ -18,14 +19,17 @@ const SHOTS = path.join(BASE, 'shots');
 // 台灣時間 2027-01-02 12:00（賽前，倒數會顯示）
 const NOON = new Date('2027-01-02T12:00:00+08:00');
 // 各時段的台灣時間（現站靠時鐘決定天色；試做頁用同一時刻，倒數數字才一致）
-const TIMES = { sunrise: new Date('2027-01-02T06:45:00+08:00'), night: new Date('2027-01-02T21:00:00+08:00') };
+const TIMES = { sunrise: new Date('2027-01-02T06:45:00+08:00'),
+  sunset: new Date('2027-01-02T17:15:00+08:00'), dusk: new Date('2027-01-02T18:45:00+08:00'), night: new Date('2027-01-02T21:00:00+08:00') };
 const MOON = 0.4;
-const TONE_NAMES = { day: '白天', sunrise: '日出', night: '夜晚' };
-const TIME_NAMES = { sunrise: '06:45', night: '21:00' };
+const TONE_NAMES = { day: '白天', sunrise: '日出', sunset: '日落', dusk: '黃昏', night: '夜晚' };
+const TIME_NAMES = { sunrise: '06:45', sunset: '17:15', dusk: '18:45', night: '21:00' };
+const WEST = ['sunset', 'dusk']; // 朝西的山景
+const DEMO_ORDER = ['sunrise', 'day', 'sunset', 'dusk', 'night'];
 const ROUND1 = 'd5d98b1'; // 第一輪的提交
 const FRAME = 5; // 並排比較用的 ?frame 秒數
 const toneQuery = (tone, { moon = MOON, sun } = {}) => [
-  tone === 'day' ? '' : `tone=${tone}`, tone === 'night' ? `moon=${moon}` : '', tone === 'sunrise' && sun !== undefined ? `sun=${sun}` : '',
+  tone === 'day' ? '' : `tone=${tone}`, tone === 'night' ? `moon=${moon}` : '', (tone === 'sunrise' || tone === 'sunset') && sun !== undefined ? `sun=${sun}` : '',
 ].filter(Boolean).join('&');
 const withQuery = (url, query) => (query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url);
 // mock 模式不查天氣服務，雲量要用網址參數指定；car/ride 讓深藍休旅車在畫面中經過
@@ -328,6 +332,61 @@ const compareNight = () => withTrial(async ({ browser, repo, trial, url }) => {
   await sheet('compare-night.png', sections.join(''));
 });
 
+const compareSunset = () => withTrial(async ({ browser, repo, trial, url }) => {
+  const sections = [];
+  for (const width of [390, 700, 1280]) {
+    const items = [];
+    for (const tone of WEST) {
+      const shot = await still(browser, trial, trialUrl(url, tone), width, { tone });
+      const current = await still(browser, repo, CURRENT, width, { kind: 'current', tone, align: shot.at });
+      items.push(figure(`現況・${TONE_NAMES[tone]}（${TIME_NAMES[tone]}）`, current.png, ALIGN_NOTE), figure(`試做・${TONE_NAMES[tone]}`, shot.png));
+    }
+    sections.push(`<h2>瀏覽器寬度 ${width}px</h2><div class="${width === 390 ? 'row' : 'grid'}">${items.join('')}</div>`);
+  }
+  await sheet('compare-sunset.png', sections.join(''));
+});
+
+const trainBox = () => {
+  const hero = document.querySelector('.hero:not(.mini-hero)');
+  const box = hero.getBoundingClientRect();
+  const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const flipped = (el) => {
+    let flip = false;
+    for (let node = el; node && node !== hero; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (new DOMMatrix(style.transform).a < 0) flip = !flip;
+      if (style.scale.startsWith('-')) flip = !flip;
+      const turn = style.rotate.match(/^y (-?[\d.]+)deg$/);
+      if (turn && Math.abs(Number(turn[1])) % 360 === 180) flip = !flip;
+    }
+    return flip;
+  };
+  const spans = (selector) => [...hero.querySelectorAll(selector)].filter(shown).map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.width && r.right > box.left + 0.5 && r.left < box.right - 0.5).map(({ el, r }) => ({ l: r.left - box.left, r: r.right - box.left, flip: flipped(el) }));
+  return { width: box.width, exists: !!hero.querySelector('img[src*="train.webp"], .train'), train: spans('img[src*="train.webp"], .train img'), car: spans('.car') };
+};
+
+const sunsetSteps = () => withTrial(async ({ browser, trial, url }) => {
+  const sections = [];
+  for (const width of [390, 1280]) {
+    const items = [];
+    for (const sun of [0, 0.5, 1]) items.push(figure(`sun=${sun}`, (await still(browser, trial, trialUrl(url, 'sunset', { sun }), width, { tone: 'sunset' })).png));
+    sections.push(`<h2>日落・瀏覽器寬度 ${width}px</h2><div class="${width === 390 ? 'row' : 'col'}">${items.join('')}</div>`);
+  }
+  // 逐格推進到火車整段進到畫面中央
+  const step = await stepper(browser, trial, withQuery(url, toneQuery('sunset')), 'sunset');
+  let found = null;
+  for (let t = 0; t <= 600 && found === null; t += 0.5) {
+    await step.seek(t);
+    const state = await step.page.evaluate(trainBox);
+    if (state.train.some((r) => r.l < state.width * 0.35 && r.r > state.width * 0.45)) found = t;
+  }
+  if (found === null) throw new Error('600 秒內沒看到火車經過');
+  sections.push(`<h2>火車經過（第 ${found} 秒）</h2>${figure('日落・1280px', await step.page.locator(HERO).first().screenshot())}`);
+  await step.context.close();
+  await sheet('sunset-steps.png', sections.join(''));
+});
+
 // ---- 影片 ----
 
 const SEGMENTS = [
@@ -338,14 +397,18 @@ const SEGMENTS = [
 const FPS = 30;
 
 /** 開一頁時鐘暫停的試做頁，回傳「跳到第 t 秒」的函式（時鐘與動畫一起推進，時間只能往後）。 */
-async function stepper(browser, server, url, tone) {
-  const { context, page } = await open(browser, server, url, 1280, { time: TIMES[tone] || NOON, paused: true });
-  await toneApplied(page, tone);
+async function stepper(browser, server, url, tone, { width = 1280, scale = 2 } = {}) {
+  const { context, page, log } = await open(browser, server, url, width, { time: TIMES[tone] || NOON, paused: true, scale });
+  if (tone !== 'demo') await toneApplied(page, tone);
   await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => {}))));
   let clock = 0;
   const seek = async (seconds) => {
     const ms = Math.round(seconds * 1000);
-    if (ms > clock) { await page.clock.runFor(ms - clock); clock = ms; }
+    if (ms > clock) {
+      // 頁面的計時器丟例外時記下來，檢查繼續跑
+      await page.clock.runFor(ms - clock).catch((error) => log.errors.push(`計時器例外：${error.message.split('\n')[0]}`));
+      clock = ms;
+    }
     await page.evaluate((now) => {
       // 中途才出現的動畫，從出現那一格起算
       window.__born ||= new WeakMap();
@@ -358,7 +421,7 @@ async function stepper(browser, server, url, tone) {
       window.__seen = true;
     }, ms);
   };
-  return { context, page, seek };
+  return { context, page, seek, log };
 }
 
 const movingRects = () => {
@@ -393,7 +456,63 @@ async function verifySteps(browser, server, url, segment) {
   return worst;
 }
 
+/** 展示模式：時鐘暫停逐格推進，走完一輪回傳每格的時段；找不到完整一輪就回傳 null。 */
+async function demoCycle(browser, server, url) {
+  const given = Number(option('seconds'));
+  if (given > 0) return given;
+  const step = await stepper(browser, server, withQuery(url, 'demo=1'), 'demo', { scale: 1 });
+  const seen = [];
+  const times = [];
+  let end = null;
+  for (let i = 0; i <= 2000 && end === null; i += 1) {
+    await step.seek(i / 10);
+    const tone = await step.page.locator(HERO).first().getAttribute('data-tone') || 'day';
+    if (tone !== seen[seen.length - 1]) {
+      // 第一段的開頭沒有淡入，換場點會偏掉：用第二段兩次出現的間隔當一輪
+      if (seen.length > DEMO_ORDER.length && tone === seen[1]) end = Math.round((i / 10 - times[1]) * 10) / 10;
+      seen.push(tone);
+      times.push(i / 10);
+    }
+  }
+  await step.context.close();
+  return end;
+}
+
+async function demoVideo() {
+  const out = option('out') ? path.resolve(option('out')) : fs.mkdtempSync(path.join(os.tmpdir(), 'demo-'));
+  if (out.startsWith(REPO + path.sep)) throw new Error('影片只放暫存資料夾');
+  fs.mkdirSync(out, { recursive: true });
+  await withTrial(async ({ browser, trial, url }) => {
+    const seconds = await demoCycle(browser, trial, url);
+    if (!seconds) throw new Error('200 秒內看不到展示模式走完一輪（data-tone 沒有回到起點）；可用 --seconds 指定');
+    console.log(`展示模式一輪 ${seconds} 秒`);
+    for (const [width, name] of [[1280, 'demo-desktop.mp4'], [390, 'demo-mobile.mp4']]) {
+      const frames = path.join(out, `frames-${width}`);
+      fs.rmSync(frames, { recursive: true, force: true });
+      fs.mkdirSync(frames, { recursive: true });
+      const { context, page, seek } = await stepper(browser, trial, withQuery(url, 'demo=1'), 'demo', { width });
+      const box = await page.locator(HERO).first().boundingBox();
+      const total = Math.round(seconds * FPS);
+      for (let i = 0; i < total; i += 1) {
+        await seek(i / FPS);
+        await page.screenshot({ path: path.join(frames, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 93, clip: box });
+      }
+      await context.close();
+      const file = path.join(out, name);
+      encode(frames, file);
+      console.log(`${file}（${total} 格，${(total / FPS).toFixed(1)} 秒，${(fs.statSync(file).size / 1048576).toFixed(2)} MB）`);
+    }
+  });
+}
+
+function encode(frames, file) {
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'),
+    '-vf', 'crop=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file]);
+  fs.rmSync(frames, { recursive: true, force: true });
+}
+
 async function video() {
+  if (argv.includes('--demo')) return demoVideo();
   const out = option('out') ? path.resolve(option('out')) : fs.mkdtempSync(path.join(os.tmpdir(), 'video-'));
   if (out.startsWith(REPO + path.sep)) throw new Error('影片只放暫存資料夾');
   const frames = path.join(out, 'frames');
@@ -423,9 +542,7 @@ async function video() {
       await context.close();
     }
     const file = path.join(out, 'hero.mp4');
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'),
-      '-vf', 'crop=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file]);
-    fs.rmSync(frames, { recursive: true, force: true });
+    encode(frames, file);
     console.log(`${file}（${n} 格，${(n / FPS).toFixed(1)} 秒，${(fs.statSync(file).size / 1048576).toFixed(2)} MB）`);
   });
 }
@@ -531,7 +648,9 @@ async function visibility(page, width, fails) {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
-  const sample = () => page.evaluate(() => document.getAnimations().map((a) => ({
+  // 按動畫本身編號比對（清單順序會變）；一次性的淡入淡出（CSS transition）不要求暫停
+  const sample = () => page.evaluate(() => document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => ({
+    id: ((window.__ids ||= new WeakMap()).get(a) ?? (window.__ids.set(a, window.__next = (window.__next || 0) + 1), window.__next)),
     name: `${a.effect.target.getAttribute('class') || a.effect.target.tagName} 的 ${a.animationName || 'WAAPI'}`,
     state: a.playState, time: a.currentTime,
   })));
@@ -540,14 +659,15 @@ async function visibility(page, width, fails) {
   const a = await sample();
   await sleep(600);
   const b = await sample();
-  b.filter((x, i) => x.state === 'running' || Math.abs(x.time - a[i]?.time) > 1)
+  const before = (list, x) => list.find((y) => y.id === x.id);
+  b.filter((x) => x.state === 'running' || (before(a, x) && Math.abs(x.time - before(a, x).time) > 1))
     .forEach((x) => fails.add(`[${width}] 分頁隱藏時沒有暫停：${x.name}`));
   await set(false);
   await sleep(300);
   const c = await sample();
   await sleep(600);
   const d = await sample();
-  d.filter((x, i) => x.state === 'paused' || (x.state === 'running' && !(x.time > c[i]?.time)))
+  d.filter((x) => x.state === 'paused' || (x.state === 'running' && before(c, x) && !(x.time > before(c, x).time)))
     .forEach((x) => fails.add(`[${width}] 恢復顯示後沒有繼續：${x.name}`));
   console.log(`[${width}] 分頁隱藏／恢復：檢查 ${b.length} 個動畫`);
 }
@@ -612,7 +732,7 @@ async function motion(page, width, fails) {
 }
 
 /** 各種橫幅寬度：沒有水平捲動，風景圖層左右沒有露出切邊。 */
-async function layout(browser, server, url, fails, { time, label = '' } = {}) {
+async function layout(browser, server, url, fails, { time, label = '', west = false } = {}) {
   for (const heroWidth of LAYOUT_WIDTHS) {
     const { context, page } = await open(browser, server, url, heroWidth + 32, { time });
     await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => {}))));
@@ -638,7 +758,7 @@ async function layout(browser, server, url, fails, { time, label = '' } = {}) {
       for (let t = 0; t <= 200; t += 1.7) {
         animations.forEach((a) => { a.currentTime = t * 1000; });
         const box = hero.getBoundingClientRect();
-        for (const layer of hero.querySelectorAll('.layer:not(.blocks)')) { // blocks 是單一物件，不必鋪滿
+        for (const layer of hero.querySelectorAll('.layer:not(.blocks):not(.train)')) { // 消波塊與火車是單一物件，不必鋪滿
           const list = [...layer.querySelectorAll('img')].map((img) => {
             const r = img.getBoundingClientRect();
             let flip = false;
@@ -662,7 +782,7 @@ async function layout(browser, server, url, fails, { time, label = '' } = {}) {
       return { width: hero.getBoundingClientRect().width, scroll: Math.max(d.scrollWidth, document.body.scrollWidth) - d.clientWidth, gaps: [...gaps], layers: hero.querySelectorAll('.layer').length };
     });
     const clouds = await page.evaluate(findCutClouds);
-    if (!clouds.total) fails.add('找不到 .cloud，沒辦法檢查雲有沒有被切');
+    if (!clouds.total && !west) fails.add('找不到 .cloud，沒辦法檢查雲有沒有被切');
     clouds.worst.forEach((c) => fails.add(`${label}[橫幅 ${heroWidth}] ${c}`));
     console.log(`${label}[橫幅 ${heroWidth}] 雲 ${clouds.total} 朵，被邊緣切到 ${clouds.worst.length} 處`);
     const stops = await page.evaluate(findStopClashes);
@@ -671,10 +791,10 @@ async function layout(browser, server, url, fails, { time, label = '' } = {}) {
     else {
       console.log(`${tag} 停靠：車與跑者重疊 ${stops.overlap.toFixed(0)}px、消波塊被車遮 ${stops.ratio === null ? '（找不到 blocks）' : `${(stops.ratio * 100).toFixed(1)}%`}`);
       if (stops.overlap > 0) fails.add(`${tag} 停靠的車和跑者水平重疊 ${stops.overlap.toFixed(0)}px`);
-      if (!stops.blocks) fails.add(`${tag} 找不到 blocks 圖層`);
+      if (west) { /* 山景沒有消波塊 */ } else if (!stops.blocks) fails.add(`${tag} 找不到 blocks 圖層`);
       else if (stops.ratio > 0.05) fails.add(`${tag} 停靠的車遮住消波塊 ${(stops.ratio * 100).toFixed(1)}%`);
     }
-    const sky = await page.evaluate(findSkyGap);
+    const sky = west ? { gaps: [] } : await page.evaluate(findSkyGap);
     if (sky.missing) fails.add(`${tag} 找不到 ${sky.missing}`);
     else sky.gaps.filter((g) => g.gap < 3).forEach((g) => fails.add(`${tag} ${g.name} 底部和海平線之間沒有天空（差 ${g.gap.toFixed(1)}px）`));
     for (const [pair, ratio] of await page.evaluate(findCloudPiles)) fails.add(`${tag} 雲重疊成團：${pair} 重疊 ${(ratio * 100).toFixed(0)}%`);
@@ -687,8 +807,8 @@ async function layout(browser, server, url, fails, { time, label = '' } = {}) {
 }
 
 /** 白字對比：藏起文字，取標題、副標、標籤、倒數各行範圍內背景最亮的像素。 */
-async function contrast(browser, server, url, fails, { time, label: toneLabel, step, log: seen }) {
-  await Promise.all([390, 700, 1280].map(async (width) => {
+async function contrast(browser, server, url, fails, { time, label: toneLabel, step, widths = [390, 700, 1280] }) {
+  await Promise.all(widths.map(async (width) => {
     const helper = await browser.newPage();
     const { context, page, log } = await open(browser, server, url, width, { time });
     await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => {}))));
@@ -944,6 +1064,9 @@ async function capacity(browser, server, url, tones, fails) {
       if (!(total <= LIMIT)) fails.add(`${label} 下載 ${kb(total)} 超過 180 KB`);
       const wrong = width >= DESKTOP_FROM ? /-mobile(?=[-.])/ : /-desktop(?=[-.])/;
       names.filter((n) => wrong.test(n)).forEach((n) => fails.add(`${label} 下載了另一套圖層：${n}`));
+      // 只能載該時段的目錄：山景用 layers-west（車身圖共用），其他時段不可載 layers-west
+      names.filter((n) => (WEST.includes(tone) ? /\/layers\/(?!car-(body|wheel|gloss)\.)/.test(n) : n.includes('/layers-west/')))
+        .forEach((n) => fails.add(`${label} 載了別的時段的圖層：${n}`));
       if (tone === 'day') names.filter((n) => n.includes('-sunrise')).forEach((n) => fails.add(`${label} 白天下載了日出檔：${n}`));
       if (tone === 'sunrise') {
         const own = names.filter((n) => n.includes('-sunrise'));
@@ -1141,11 +1264,13 @@ async function sunVisibility(page, helper, horizon) {
 }
 
 /** sun=auto：太陽高度單調上升，途中沒有超過 0.5 秒的停頓，也沒有瞬間跳速。 */
-async function sunRise(browser, server, url, fails) {
+async function sunRise(browser, server, url, fails, tone = 'sunrise') {
+  const sign = tone === 'sunset' ? -1 : 1; // 日落時「高度」反過來看
+  const verb = tone === 'sunset' ? '下降' : '上升';
   for (const width of [320, 390, 700, 1280]) {
-    const label = `[日出 ${width} sun=auto]`;
-    const { context, page } = await open(browser, server, withQuery(url, toneQuery('sunrise', { sun: 'auto' })), width, { fixed: true, time: TIMES.sunrise });
-    await toneApplied(page, 'sunrise');
+    const label = `[${TONE_NAMES[tone]} ${width} sun=auto]`;
+    const { context, page } = await open(browser, server, withQuery(url, toneQuery(tone, { sun: 'auto' })), width, { fixed: true, time: TIMES[tone] });
+    await toneApplied(page, tone);
     const track = await page.evaluate(() => {
       const hero = document.querySelector('.hero:not(.mini-hero)');
       const disc = hero.querySelector('.sun i');
@@ -1163,13 +1288,14 @@ async function sunRise(browser, server, url, fails) {
       return { span, points };
     });
     await context.close();
-    if (!track) { fails.add(`${label} 太陽沒有緩升動畫`); continue; }
-    const { points, span } = track;
+    if (!track) { fails.add(`${label} 太陽沒有緩動動畫`); continue; }
+    const { span } = track;
+    const points = track.points.map((p) => ({ x: p.x, up: sign * p.up }));
     const low = points[0].up;
     const rise = points[points.length - 1].up - low;
-    if (rise < 5) { fails.add(`${label} 太陽沒有上升（${rise.toFixed(1)}px）`); continue; }
+    if (rise < 5) { fails.add(`${label} 太陽沒有${verb}（${rise.toFixed(1)}px）`); continue; }
     const drop = points.slice(1).reduce((max, p, i) => Math.max(max, points[i].up - p.up), 0);
-    if (drop > 0.2) fails.add(`${label} 高度不是單調上升：有下降 ${drop.toFixed(1)}px`);
+    if (drop > 0.2) fails.add(`${label} 高度不是單調${verb}：有反向 ${drop.toFixed(1)}px`);
     // 途中：升高量 3%～97% 之間
     const from = points.findIndex((p) => p.up - low > rise * 0.03);
     const to = points.findIndex((p) => p.up - low >= rise * 0.97);
@@ -1186,7 +1312,7 @@ async function sunRise(browser, server, url, fails) {
       const change = Math.hypot(velocity(i + 1, 'x') - velocity(i, 'x'), velocity(i + 1, 'up') - velocity(i, 'up'));
       if (change > jump) { jump = change; jumpAt = (i + 1) / 10; }
     }
-    console.log(`${label} ${span}s 升 ${rise.toFixed(0)}px；途中最長高度停頓 ${longest.toFixed(1)}s；最大速度變化 ${jump.toFixed(1)}px/s（最高速 ${peak.toFixed(1)}）`);
+    console.log(`${label} ${span}s ${verb} ${rise.toFixed(0)}px；途中最長高度停頓 ${longest.toFixed(1)}s；最大速度變化 ${jump.toFixed(1)}px/s（最高速 ${peak.toFixed(1)}）`);
     if (longest > 0.55) fails.add(`${label} 途中高度停頓 ${longest.toFixed(1)}s（t=${at.toFixed(1)}s 起）`);
     if (jump > Math.max(4, peak * 0.25)) fails.add(`${label} t=${jumpAt}s 速度瞬間改變 ${jump.toFixed(1)}px/s（最高速 ${peak.toFixed(1)}px/s）`);
   }
@@ -1344,18 +1470,703 @@ async function skyEvenness(browser, server, url, fails) {
   await context.close();
 }
 
+const decode = (page) => page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => {}))));
+
+/** 太陽塗成洋紅後，統計本體像素：總數、在稜線以下的數量（稜線＝各欄山層最高的不透明像素）。 */
+async function discPixels(page, helper) {
+  const ridge = await page.evaluate(() => {
+    const hero = document.querySelector('.hero:not(.mini-hero)');
+    const box = hero.getBoundingClientRect();
+    const top = new Array(Math.ceil(box.width)).fill(Infinity);
+    for (const img of hero.querySelectorAll('img')) {
+      if (!/ridge-|fields-/.test(img.currentSrc) || !img.naturalWidth || !img.checkVisibility({ opacityProperty: true })) continue;
+      const r = img.getBoundingClientRect();
+      if (!r.width) continue;
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      const g = canvas.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let x = 0; x < top.length; x += 1) {
+        const u = (box.left + x + 0.5 - r.left) / r.width;
+        if (u < 0 || u >= 1) continue;
+        const px = Math.floor(u * canvas.width);
+        for (let y = 0; y < canvas.height; y += 1) {
+          if (data[(y * canvas.width + px) * 4 + 3] <= 128) continue;
+          top[x] = Math.min(top[x], r.top - box.top + (y / canvas.height) * r.height);
+          break;
+        }
+      }
+    }
+    const disc = hero.querySelector('.sun i')?.getBoundingClientRect();
+    return { top: top.map((v) => (v === Infinity ? null : v)), disc: disc && { l: disc.left - box.left, r: disc.right - box.left, t: disc.top - box.top, b: disc.bottom - box.top } };
+  });
+  const hero = page.locator(HERO).first();
+  const marker = await page.addStyleTag({ content: '.sun i { background: #ff00ff !important; box-shadow: none !important; filter: none !important; opacity: 1 !important; }' });
+  const shots = [];
+  const clouds = '.clouds, .cloud, img[src*="cloud"] { visibility: hidden !important; }';
+  for (const css of [clouds, `${clouds} .sun i { visibility: hidden !important; }`]) {
+    const style = await page.addStyleTag({ content: css });
+    shots.push((await hero.screenshot()).toString('base64'));
+    await style.evaluate((el) => el.remove());
+  }
+  await marker.evaluate((el) => el.remove());
+  const count = await helper.evaluate(async ([list, top]) => {
+    const [a, b] = await Promise.all(list.map(async (data) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+      g.drawImage(img, 0, 0);
+      return g.getImageData(0, 0, img.width, img.height);
+    }));
+    let total = 0, below = 0;
+    for (let i = 0; i < a.data.length; i += 4) {
+      if (Math.max(Math.abs(a.data[i] - b.data[i]), Math.abs(a.data[i + 1] - b.data[i + 1]), Math.abs(a.data[i + 2] - b.data[i + 2])) <= 80) continue;
+      total += 1;
+      const x = Math.floor((i / 4 % a.width) / 2), y = Math.floor(i / 4 / a.width) / 2;
+      if (top[x] !== null && y > top[x] + 1.5) below += 1;
+    }
+    return { total, below };
+  }, [shots, ridge.top]);
+  return { ...count, ridge };
+}
+
+/** 日落 sun=0／0.5／1 與黃昏：太陽和稜線的關係。 */
+async function sunsetChecks(browser, server, url, tones, fails) {
+  const helper = await browser.newPage();
+  const cases = [...(tones.includes('sunset') ? [0, 0.5, 1].map((sun) => ['sunset', sun]) : []), ...(tones.includes('dusk') ? [['dusk']] : [])];
+  for (const width of [320, 390, 700, 1280]) {
+    for (const [tone, sun] of cases) {
+      const label = `[${TONE_NAMES[tone]} ${width}${sun === undefined ? '' : ` sun=${sun}`}]`;
+      const { context, page } = await open(browser, server, withQuery(url, toneQuery(tone, { sun })), width, { fixed: true, time: TIMES[tone] });
+      await toneApplied(page, tone);
+      await decode(page);
+      await page.evaluate(() => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 5000; }));
+      const { total, below, ridge } = await discPixels(page, helper);
+      console.log(`${label} 太陽本體像素 ${total}、稜線以下 ${below}`);
+      if (tone === 'dusk' || sun === 1) {
+        if (total > 4) fails.add(`${label} 不該看得到太陽本體，卻有 ${total} 個像素`);
+      } else {
+        const d = ridge.disc;
+        const under = d ? ridge.top.slice(Math.max(0, Math.floor(d.l)), Math.ceil(d.r)).filter((v) => v !== null) : [];
+        if (!d || !under.length) fails.add(`${label} 找不到太陽或山層（圖檔名要含 ridge-／fields-）`);
+        else {
+          const line = Math.min(...under);
+          if (total < 8) fails.add(`${label} 看不到太陽本體`);
+          if (below > 4) fails.add(`${label} 稜線以下有太陽像素 ${below} 個`);
+          if (sun === 0 && d.b > line + 2) fails.add(`${label} 太陽應在山上方，底部卻低於稜線 ${(d.b - line).toFixed(1)}px`);
+          if (sun === 0.5 && (d.b < line - 3 || d.t > line)) fails.add(`${label} 太陽應碰到稜線：圓盤 ${d.t.toFixed(0)}～${d.b.toFixed(0)}、稜線 ${line.toFixed(0)}`);
+        }
+      }
+      await context.close();
+    }
+  }
+  await helper.close();
+}
+
+/** 火車和路上的車不可同時在畫面內；也要真的看得到火車由右往左。 */
+async function trainCheck(browser, server, url, tone, fails) {
+  // 圖檔裡車頭朝哪邊記在 manifest
+  let faces = 'left';
+  try {
+    faces = JSON.parse(fs.readFileSync(path.join(server.root, path.dirname(url.split('?')[0]), 'layers-west/manifest.json'), 'utf8')).layers.train.faces || faces;
+  } catch { /* 沒有 manifest 就用預設 */ }
+  for (const width of [390, 1280]) {
+    const label = `[${TONE_NAMES[tone]} ${width}]`;
+    const step = await stepper(browser, server, withQuery(url, toneQuery(tone)), tone, { width, scale: 1 });
+    let both = 0, first = null, seen = 0, rightward = 0, backward = 0, previous = null, exists = false;
+    for (let t = 0; t <= 600; t += 0.25) {
+      await step.seek(t);
+      const state = await step.page.evaluate(trainBox);
+      exists ||= state.exists;
+      if (!exists && t > 5) break;
+      const train = state.train[0];
+      if (train) {
+        seen += 1;
+        if (previous && train.r - previous.r > 2 && train.l - previous.l > 2) rightward += 1;
+        const moved = previous ? train.l - previous.l || train.r - previous.r : 0;
+        const headLeft = (faces === 'left') !== train.flip;
+        if (Math.abs(moved) > 2 && Math.abs(moved) < 100 && headLeft !== moved < 0) backward += 1;
+        if (state.car.length) { both += 1; first ??= t; }
+      }
+      previous = train || null;
+    }
+    await step.context.close();
+    console.log(`${label} 火車：600 秒內在畫面 ${(seen / 4).toFixed(0)}s，和車同框 ${(both / 4).toFixed(1)}s`);
+    if (!seen) fails.add(`${label} 600 秒內沒看到火車`);
+    if (both) fails.add(`${label} 火車和車同時在畫面內 ${(both / 4).toFixed(1)}s（第一次 t=${first}s）`);
+    if (rightward > 2) fails.add(`${label} 火車不是由右往左`);
+    if (backward > 2) fails.add(`${label} 火車車頭方向和行進方向相反（倒著開 ${(backward / 4).toFixed(1)}s）`);
+  }
+}
+
+/** 海邊與山景同一 frame：跑者腳底、路面高度、車輪接地（都從橫幅底邊量）一致。 */
+async function alignCheck(browser, server, url, tones, fails) {
+  for (const width of [320, 390, 700, 1280]) {
+    const measureScene = async (tone) => {
+      const { context, page } = await open(browser, server, trialUrl(url, tone), width, { fixed: true, time: TIMES[tone] || NOON });
+      await toneApplied(page, tone);
+      await decode(page);
+      const result = await page.evaluate(() => {
+        const hero = document.querySelector('.hero:not(.mini-hero)');
+        document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 5000; });
+        const bottom = hero.getBoundingClientRect().bottom;
+        const runner = hero.querySelector('.runner').getBoundingClientRect();
+        const wheel = hero.querySelector('.car-wheel');
+        const w = wheel.getBoundingClientRect();
+        // 兩景路面同一張美術：母圖 y=658 是路面上緣；shore 圖從 580 起高 140，road 圖從 640 起高 80
+        const road = [...hero.querySelectorAll('img')].find((img) => /(shore|road)-/.test(img.currentSrc) && img.getBoundingClientRect().height && img.checkVisibility({ opacityProperty: true }));
+        let surface = null;
+        if (road) {
+          const r = road.getBoundingClientRect();
+          const [from, height] = road.currentSrc.includes('shore-') ? [580, 140] : [640, 80];
+          surface = bottom - (r.top + ((658 - from) / height) * r.height);
+        }
+        return { 跑者腳底: bottom - runner.bottom, 路面高度: surface, 車輪接地: bottom - (w.top + w.height / 2 + wheel.offsetHeight / 2) };
+      });
+      await context.close();
+      return result;
+    };
+    const sea = await measureScene('day');
+    for (const tone of tones) {
+      const west = await measureScene(tone);
+      const text = Object.keys(sea).map((k) => `${k} ${sea[k]?.toFixed(1)}／${west[k]?.toFixed(1)}`).join('、');
+      console.log(`[對齊 ${width} 白天／${TONE_NAMES[tone]}] ${text}`);
+      for (const key of Object.keys(sea)) {
+        if (sea[key] === null || west[key] === null) fails.add(`[對齊 ${width} ${TONE_NAMES[tone]}] 量不到${key}`);
+        else if (Math.abs(sea[key] - west[key]) > 1) fails.add(`[對齊 ${width}] ${TONE_NAMES[tone]}的${key}和白天差 ${Math.abs(sea[key] - west[key]).toFixed(1)}px`);
+      }
+    }
+  }
+}
+
+/** 展示模式：順序、跑者連續、淡化約 1.5 秒、沒有空白格、對比、?at= 定格。 */
+async function demoChecks(browser, server, url, fails) {
+  const seconds = await demoCycle(browser, server, url);
+  if (!seconds) { fails.add('[展示] 200 秒內 data-tone 沒有走完一輪（可用 --seconds 指定）'); return; }
+  const full = withQuery(url, 'demo=1');
+  const helper = await browser.newPage();
+  let changesAt = [];
+  for (const width of [390, 1280]) {
+    const label = `[展示 ${width}]`;
+    const { context, page, seek, log } = await stepper(browser, server, full, 'demo', { width, scale: 1 });
+    const rects = await page.evaluate(() => {
+      const hero = document.querySelector('.hero:not(.mini-hero)');
+      const box = hero.getBoundingClientRect();
+      const list = [['標題', 'h1'], ['副標', '.hero-text p:not(.count-label)'], ['標籤', '.count-label'], ['倒數數字', '.count-value'], ['天時分秒', '.count-unit span:not(.count-value)']].flatMap(([name, sel]) => [...hero.querySelectorAll(sel)].flatMap((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return [...range.getClientRects()].map((r) => ({ name, x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }));
+      }));
+      const style = document.createElement('style');
+      style.textContent = 'h1, .hero-text p, .count-unit span { color: transparent !important; text-shadow: none !important; }';
+      document.head.append(style);
+      return list;
+    });
+    const hero = page.locator(HERO).first();
+    const frames = [];
+    const worst = new Map();
+    const bad = new Set();
+    const tones = [];
+    let jump = 0, jumpAt = 0, blank = 0, previous = null, split = 0;
+    const roads = [];
+    // 多走一小段，最後一次換回起點的淡化也看得到
+    for (let i = 0; i <= Math.round((seconds + 3) * 10); i += 1) {
+      const t = i / 10;
+      await seek(t);
+      const state = await page.evaluate(() => {
+        const el = document.querySelector('.hero:not(.mini-hero)');
+        const box = el.getBoundingClientRect();
+        const runners = [...el.querySelectorAll('.runner')].filter((r) => r.checkVisibility({ opacityProperty: true, visibilityProperty: true })).map((r) => r.getBoundingClientRect().left - box.left);
+        const broken = [...el.querySelectorAll('img')].filter((img) => img.checkVisibility({ opacityProperty: true }) && !(img.complete && img.naturalWidth)).length;
+        return { tone: el.dataset.tone || 'day', runners, broken, width: box.width };
+      });
+      if (tones[tones.length - 1]?.tone !== state.tone) tones.push({ tone: state.tone, t });
+      if (i % 10 === 0) for (const item of await page.evaluate(findBadAnimations)) bad.add(item);
+      if (i % 50 === 0) for (const item of await page.evaluate(findDeadAnimations)) bad.add(item);
+      const [x] = state.runners;
+      if (state.runners.some((v) => Math.abs(v - x) > 1)) split += 1;
+      // 0.1 秒內移動超過 12px 就不是跑步（出畫面後繞回左邊除外）
+      if (previous !== null && x !== undefined && previous > -20 && previous < state.width - 20 && Math.abs(x - previous) > jump) { jump = Math.abs(x - previous); jumpAt = t; }
+      if (previous !== null && x === undefined && previous > 0 && previous < state.width - 40) bad.add(`跑者在 t=${t}s 消失（x=${previous.toFixed(0)}）`);
+      previous = x ?? null;
+      const movers = await page.addStyleTag({ content: HIDE_MOVERS });
+      roads.push({ t, road: await roadPatches(helper, await hero.screenshot()) });
+      await movers.evaluate((el) => el.remove());
+      const shot = (await hero.screenshot()).toString('base64');
+      const info = await helper.evaluate(async ([data, list]) => {
+        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+        g.drawImage(img, 0, 0);
+        const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+        const lums = list.map((r) => {
+          const d = g.getImageData(Math.floor(r.x), Math.floor(r.y), Math.ceil(r.w), Math.ceil(r.h)).data;
+          let max = 0;
+          for (let i = 0; i < d.length; i += 4) max = Math.max(max, 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]));
+          return max;
+        });
+        // 下三分之一若幾乎只有一個顏色，就是空白格
+        const low = g.getImageData(0, Math.floor(img.height * 0.67), img.width, Math.floor(img.height * 0.3)).data;
+        const colors = new Map();
+        for (let i = 0; i < low.length; i += 16) { const key = `${low[i] >> 3},${low[i + 1] >> 3},${low[i + 2] >> 3}`; colors.set(key, (colors.get(key) || 0) + 1); }
+        const flat = Math.max(...colors.values()) / (low.length / 16);
+        // 天空取樣：三塊小區域的中位數
+        const sky = [0.03, 0.5, 0.97].flatMap((u) => {
+          const d = g.getImageData(Math.floor(img.width * u) - 4, 4, 8, 8).data;
+          return [0, 1, 2].map((c) => [...Array(64).keys()].map((k) => d[k * 4 + c]).sort((a, b) => a - b)[32]);
+        });
+        return { lums, flat, sky };
+      }, [shot, rects]);
+      if (info.flat > 0.97 || state.broken) blank += 1;
+      frames.push({ t, sky: info.sky });
+      info.lums.forEach((l, k) => {
+        const ratio = 1.05 / (l + 0.05);
+        const name = rects[k].name;
+        if (!worst.has(name) || ratio < worst.get(name).ratio) worst.set(name, { ratio, t });
+      });
+    }
+    const road = worstJump(roads);
+    console.log(`${label} 播放中路面亮度最突出的一步 ${road.d.toFixed(1)}，比前後多 ${road.excess.toFixed(1)}`);
+    if (road.bad) fails.add(`${label} 播放中路面亮度突跳 ${road.d.toFixed(1)}：t=${road.t.toFixed(1)}→${(road.t + 0.1).toFixed(1)} 由 ${road.a.toFixed(1)} 變 ${road.b.toFixed(1)}`);
+    if (width === 390) changesAt = tones.slice(1).map((x) => x.t);
+    const order = tones.slice(0, DEMO_ORDER.length).map((x) => x.tone);
+    console.log(`${label} 一輪 ${seconds}s，順序 ${tones.map((x) => `${x.tone}@${x.t}`).join(' → ')}`);
+    if (order.join() !== DEMO_ORDER.join()) fails.add(`${label} 時段順序是 ${order.join('→')}，應為 ${DEMO_ORDER.join('→')}`);
+    for (const change of tones.slice(1)) {
+      const window_ = frames.filter((f) => f.t >= change.t - 2.5 && f.t <= change.t + 2.5);
+      const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+      const a = window_[0].sky, b = window_[window_.length - 1].sky;
+      const total = distance(a, b);
+      if (total < 30) { console.log(`${label} 換到 ${change.tone}：天空顏色差太小，量不出淡化時間`); continue; }
+      const from = window_.find((f) => distance(f.sky, a) > total * 0.05);
+      const to = window_.find((f) => distance(f.sky, b) < total * 0.05 && (!from || f.t > from.t - 0.1));
+      const length = from && to ? to.t - from.t + 0.1 : NaN;
+      console.log(`${label} 換到 ${change.tone}：淡化約 ${length.toFixed(1)}s`);
+      if (!(length >= 0.9 && length <= 1.9)) fails.add(`${label} 換到 ${change.tone} 的淡化 ${length.toFixed(1)}s（應約 1.5s）`);
+    }
+    if (jump > 12) fails.add(`${label} 跑者位置不連續：t=${jumpAt}s 跳了 ${jump.toFixed(0)}px`);
+    if (split) fails.add(`${label} 換場時兩個跑者位置不一致（${split} 格）`);
+    if (blank) fails.add(`${label} 有 ${blank} 格空白或缺圖`);
+    console.log(`[對比 ${label}] ${[...worst].map(([n, w]) => `${n} ${w.ratio.toFixed(2)}:1（t=${w.t}s）`).join('、')}`);
+    for (const [name, w] of worst) if (w.ratio < 4.5) fails.add(`對比不足 ${label} ${name} 最低 ${w.ratio.toFixed(2)}:1（t=${w.t}s）`);
+    bad.forEach((item) => fails.add(`${label} 動畫：${item}`));
+    await Promise.all(log.pending);
+    log.errors.forEach((e) => fails.add(`${label} 主控台錯誤：${e}`));
+    log.missing.forEach((e) => fails.add(`${label} 資源錯誤：${e}`));
+    log.external.forEach((e) => fails.add(`${label} 外部請求：${e}`));
+    await context.close();
+
+    // ?at= 定格：同一網址兩次要一樣，時段要和實際播放一致
+    for (const change of tones.slice(0, DEMO_ORDER.length)) {
+      const at = change.t + 3;
+      const shots = [];
+      let tone;
+      for (let k = 0; k < 2; k += 1) {
+        const x = await open(browser, server, withQuery(full, `at=${at}`), width, { fixed: true });
+        await decode(x.page);
+        await sleep(k ? 900 : 300);
+        tone = await x.page.locator(HERO).first().getAttribute('data-tone') || 'day';
+        shots.push(await x.page.locator(HERO).first().screenshot());
+        await x.context.close();
+      }
+      if (tone !== change.tone) fails.add(`${label} ?at=${at} 是 ${tone}，播放到那一秒是 ${change.tone}`);
+      if (await diffRatio(helper, shots[0], shots[1]) > 0.001) fails.add(`${label} ?at=${at} 沒有定格`);
+    }
+
+    // 分頁隱藏與減少動態效果
+    const live = await open(browser, server, full, width);
+    await until(live.start, 1);
+    const local = new Set();
+    await visibility(live.page, width, local);
+    await live.context.close();
+    const calm = await open(browser, server, full, width, { reducedMotion: 'reduce' });
+    await until(calm.start, 3);
+    const running = await calm.page.evaluate((allowed) => document.getAnimations()
+      .filter((a) => a.playState === 'running' && a.effect.getComputedTiming().activeDuration > 2000 && !(a.effect.target.matches(allowed) && !a.effect.pseudoElement))
+      .map((a) => `${a.effect.target.getAttribute('class') || a.effect.target.tagName} 的 ${a.animationName || a.transitionProperty || 'WAAPI'}`), CALM);
+    running.forEach((r) => local.add(`減少動態效果時仍在播放：${r}`));
+    await runnerFrames(calm.page, width, local, '（展示・減少動態）');
+    await calm.context.close();
+    local.forEach((e) => fails.add(`${label} ${e}`));
+  }
+  await demoFrozenChecks(browser, server, url, changesAt, fails);
+  await demoNarrowContrast(browser, server, url, seconds, fails);
+  await helper.close();
+}
+
+/**
+ * 夜晚月亮。期望值只依 docs/js/sky.js、moon.js 算（不看試做頁的程式）。
+ * 規格是「升高後移出畫面」：升落進度約 0.9 開始移出右上角，0.97 後沒有月亮與月光帶。
+ */
+async function moonChecks(browser, server, url, fails) {
+  const repo = await serve(REPO);
+  const context = await browser.newContext();
+  await context.route((u) => u.protocol.startsWith('http') && u.hostname !== '127.0.0.1', (route) => route.abort());
+  const calc = await context.newPage();
+  await calc.goto(`${repo.origin}/docs/info.html`);
+  const expected = (iso, phase) => calc.evaluate(async ([when, given]) => {
+    const { skyAt } = await import('/docs/js/sky.js');
+    const { moonPhase } = await import('/docs/js/moon.js');
+    const date = new Date(when);
+    const value = given ?? moonPhase(date);
+    const sky = skyAt(date, value);
+    const up = sky.body === 'moon';
+    return { phase: value, up, progress: up ? (sky.x - 10) / 80 : null, lit: (1 - Math.cos(2 * Math.PI * value)) / 2 };
+  }, [iso, phase]);
+  const at = (value) => { // value 是 18–30 的台灣時間
+    const day = value < 24 ? 2 : 3;
+    const minutes = Math.round((value % 24) * 60);
+    return `2027-01-0${day}T${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00+08:00`;
+  };
+  const clock = (value) => `${String(Math.floor(value % 24)).padStart(2, '0')}:${String(Math.round((value % 1) * 60)).padStart(2, '0')}`;
+  const cases = [];
+  for (const moon of [0, 0.02, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9]) {
+    for (const hour of ['19', '22', '23:30', '25', '28', '29:30']) {
+      const [h, m = 0] = hour.split(':').map(Number);
+      cases.push({ iso: at(h + m / 60), phase: moon, query: `moon=${moon}&hour=${hour}` });
+    }
+  }
+  // 邊界：升起前、半空、移出前、移出後、落下後
+  for (const moon of [0.5, 0.55, 0.6, 0.7]) {
+    const rise = (6 + moon * 24) % 24;
+    for (const progress of [-0.05, 0.5, 0.86, 0.985, 1.05]) {
+      let hour = rise + progress * 12;
+      while (hour < 18) hour += 24;
+      while (hour >= 30) hour -= 24;
+      if (hour < 18) continue;
+      const value = Math.round(hour * 60) / 60;
+      cases.push({ iso: at(value), phase: moon, query: `moon=${moon}&hour=${clock(value)}` });
+    }
+  }
+  // 只給月相：頁面要自己挑看得清楚的時間
+  for (const moon of [0.1, 0.25, 0.4, 0.5, 0.75, 0.9]) cases.push({ iso: at(21), phase: moon, query: `moon=${moon}`, mustShow: true });
+  cases.push({ iso: at(21), phase: 0, query: 'moon=0' });
+  // 不給參數：照現在的日期時間
+  for (const iso of ['2027-01-02T19:00', '2027-01-08T21:00', '2027-01-15T21:00', '2027-01-16T02:00', '2027-01-22T19:00', '2027-01-29T02:00', '2027-02-02T05:00', '2027-02-12T23:30', '2027-04-10T20:00']) {
+    cases.push({ iso: `${iso}:00+08:00`, query: '', phase: null });
+  }
+  const tally = [];
+  await Promise.all([390, 1280].map(async (width) => {
+    const helper = await browser.newPage();
+    const count = { 應可見: 0, 應不可見: 0, 不判定: 0 };
+    for (const item of cases) {
+      const want = await expected(item.iso, item.phase);
+      let should = null; // true 應可見、false 應不可見、null 不判定
+      if (item.mustShow) should = true;
+      else if (want.lit < 0.02 || !want.up || want.progress > 0.975) should = false;
+      else if (want.progress >= 0.1 && want.progress <= 0.88 && want.lit >= 0.09) should = true;
+      count[should === null ? '不判定' : should ? '應可見' : '應不可見'] += 1;
+      const why = want.lit < 0.02 ? '新月' : !want.up ? '未升起或已落下' : `升落進度 ${want.progress.toFixed(2)}`;
+      const label = `[月亮 ${width} ${item.query || item.iso.slice(0, 16)}]`;
+      const x = await open(browser, server, withQuery(url, ['tone=night', item.query].filter(Boolean).join('&')), width, { fixed: true, time: new Date(item.iso) });
+      await toneApplied(x.page, 'night');
+      await decode(x.page);
+      await sleep(100);
+      const horizon = await x.page.evaluate(() => {
+        const hero = document.querySelector('.hero:not(.mini-hero)');
+        document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 5000; });
+        const sea = [...hero.querySelectorAll('.sea img')].find((img) => img.naturalWidth && img.getBoundingClientRect().width);
+        return sea ? sea.getBoundingClientRect().top - hero.getBoundingClientRect().top : null;
+      });
+      // 月光帶：海面上的倒影
+      const band = await x.page.evaluate(() => [...document.querySelectorAll('.hero:not(.mini-hero) .path, .hero:not(.mini-hero) .sunglint, .hero:not(.mini-hero) .gold')]
+        .filter((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && Number(getComputedStyle(el).opacity) > 0.02).map((el) => el.getAttribute('class')));
+      const hero = x.page.locator(HERO).first();
+      await x.page.addStyleTag({ content: '.moon-lit { fill: #ff00ff !important; opacity: 1 !important; fill-opacity: 1 !important; } .moon { filter: none !important; } .moon-dark { visibility: hidden !important; } .headland, .clouds, .cloud, .mist { visibility: hidden !important; }' });
+      const shown = (await hero.screenshot()).toString('base64');
+      const hide = await x.page.addStyleTag({ content: '.moon { visibility: hidden !important; }' });
+      const hidden = (await hero.screenshot()).toString('base64');
+      await hide.evaluate((el) => el.remove());
+      const pixels = await helper.evaluate(async ([a, b, limit]) => {
+        const load = async (data) => {
+          const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+          const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+          g.drawImage(img, 0, 0);
+          return g.getImageData(0, 0, img.width, img.height);
+        };
+        const [p, q] = await Promise.all([load(a), load(b)]);
+        let total = 0, below = 0;
+        for (let i = 0; i < p.data.length; i += 4) {
+          if (Math.max(Math.abs(p.data[i] - q.data[i]), Math.abs(p.data[i + 1] - q.data[i + 1]), Math.abs(p.data[i + 2] - q.data[i + 2])) <= 60) continue;
+          total += 1;
+          if (limit !== null && Math.floor(i / 4 / p.width) > limit * 2 + 3) below += 1;
+        }
+        return { total, below };
+      }, [shown, hidden, horizon]);
+      const seen = pixels.total > 3;
+      if (horizon === null) fails.add(`${label} 找不到海面，量不出海平線`);
+      if (should === true && !seen) fails.add(`${label} 應該看得到月亮卻沒有（${why}、月相 ${want.phase.toFixed(2)}）`);
+      if (should === false && seen) fails.add(`${label} 不該有月亮卻看得到（${why}、月相 ${want.phase.toFixed(2)}，${pixels.total} 像素）`);
+      if (should === false && band.length) fails.add(`${label} 不該有月光帶卻看得到：${band.join('、')}（${why}）`);
+      if (pixels.below > 4) fails.add(`${label} 海平線以下有月亮像素 ${pixels.below} 個`);
+      await x.context.close();
+    }
+    tally.push(`${width}px ${cases.length} 組（應可見 ${count.應可見}、應不可見 ${count.應不可見}、不判定 ${count.不判定}）`);
+    await helper.close();
+  }));
+  console.log(`[月亮] ${tally.join('；')}`);
+  await context.close();
+  await repo.close();
+}
+
+/** 月亮（夜晚）與太陽（日落）不可碰到標題、副標、標籤的文字。 */
+async function textOverlapChecks(browser, server, url, tones, fails) {
+  const cases = [];
+  if (tones.includes('night')) {
+    cases.push(['night', 'moon=0.5&hour=23:10']);
+    for (let hour = 18.5; hour <= 29; hour += 0.5) cases.push(['night', `moon=0.5&hour=${Math.floor(hour % 24)}:${hour % 1 ? '30' : '00'}`]);
+    for (const moon of [0.1, 0.25, 0.4, 0.5, 0.75, 0.9]) cases.push(['night', `moon=${moon}`]);
+  }
+  if (tones.includes('sunset')) for (const sun of [0, 0.25, 0.5, 0.75]) cases.push(['sunset', `sun=${sun}`]);
+  let hits = 0;
+  await Promise.all([320, 329, 344, 390, 591, 700, 1280].map(async (width) => {
+    for (const [tone, query] of cases) {
+      const { context, page } = await open(browser, server, withQuery(url, `tone=${tone}&${query}`), width, { fixed: true, time: TIMES[tone] });
+      await toneApplied(page, tone);
+      await decode(page);
+      const found = await page.evaluate((selector) => {
+        const hero = document.querySelector('.hero:not(.mini-hero)');
+        document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 5000; });
+        const el = hero.querySelector(selector);
+        if (!el || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
+        const shape = el.getBoundingClientRect();
+        if (!shape.width || !shape.height) return [];
+        const disc = (el.closest('.moon') || el).getBoundingClientRect();
+        const cx = disc.left + disc.width / 2, cy = disc.top + disc.height / 2;
+        const radius = (disc.width / 2) * (el.closest('.moon') ? 100 / 104 : 1);
+        return [['標題', 'h1'], ['副標', '.hero-text p:not(.count-label)'], ['標籤', '.count-label']].flatMap(([name, sel]) => {
+          const text = hero.querySelector(sel);
+          if (!text) return [];
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          return [...range.getClientRects()].filter((r) => {
+            const top = r.top + r.height * 0.15, bottom = r.bottom - r.height * 0.15; // 行框上下留白不算字
+            const boxHit = shape.left < r.right && r.left < shape.right && shape.top < bottom && top < shape.bottom;
+            return boxHit && Math.hypot(cx - Math.max(r.left, Math.min(cx, r.right)), cy - Math.max(top, Math.min(cy, bottom))) < radius;
+          }).map(() => name);
+        });
+      }, tone === 'night' ? '.moon-lit' : '.sun i');
+      if (found.length) {
+        hits += 1;
+        fails.add(`[${TONE_NAMES[tone]} ${width} ${query}] ${tone === 'night' ? '月亮' : '太陽'}碰到文字：${[...new Set(found)].join('、')}`);
+      }
+      await context.close();
+    }
+  }));
+  console.log(`[文字重疊] ${cases.length} 組 × 7 種寬度，碰到 ${hits} 組`);
+}
+
+/** 車停靠時車燈光束不可中途熄滅（黃昏、夜晚）。取樣方式同頁面的 ?frame=。 */
+async function beamCheck(browser, server, url, tone, fails) {
+  for (const width of [390, 1280]) {
+    const label = `[${TONE_NAMES[tone]} ${width}]`;
+    const { context, page } = await open(browser, server, withQuery(url, toneQuery(tone)), width, { fixed: true, time: TIMES[tone] });
+    await toneApplied(page, tone);
+    const result = await page.evaluate(() => {
+      const hero = document.querySelector('.hero:not(.mini-hero)');
+      const car = hero.querySelector('.car');
+      const beam = car?.querySelector('.beam');
+      if (!beam) return null;
+      const animations = document.getAnimations();
+      animations.forEach((a) => a.pause());
+      const at = (t) => {
+        animations.forEach((a) => { a.currentTime = t * 1000; });
+        return car.getBoundingClientRect().left - hero.getBoundingClientRect().left;
+      };
+      const alpha = () => {
+        let value = 1;
+        for (let node = beam; node && node !== hero; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (style.display === 'none' || style.visibility === 'hidden') return 0;
+          value *= Number(style.opacity);
+        }
+        return value;
+      };
+      // 停靠與剛起步時車都整台在畫面裡：光束亮過之後，離開畫面前不可熄滅
+      let stopped = 0, lit = false;
+      const dark = [];
+      for (let k = 0; k <= 2400; k += 1) {
+        const t = k / 10;
+        const next = at(t + 0.05);
+        const x = at(t);
+        if (x + car.offsetWidth <= 0 || x >= hero.clientWidth) lit = false;
+        if (x < 0 || x + car.offsetWidth > hero.clientWidth) continue;
+        if (Math.abs(next - x) <= 0.05) stopped += 1;
+        const value = alpha();
+        if (value >= 0.9) lit = true;
+        else if (value < 0.5 && lit) dark.push(t);
+      }
+      return { stopped, dark: dark.length, first: dark[0] };
+    });
+    await context.close();
+    if (!result) { fails.add(`${label} 找不到車燈光束 .car .beam`); continue; }
+    console.log(`${label} 車停靠取樣 ${result.stopped} 格，光束熄滅 ${result.dark} 格`);
+    if (!result.stopped) fails.add(`${label} 240 秒內沒看到車停靠`);
+    if (result.dark) fails.add(`${label} 車停靠／起步時車燈光束中途熄滅 ${(result.dark / 10).toFixed(1)}s（第一次 ?frame=${result.first}）`);
+  }
+}
+
+// 路面亮度取樣：母圖 y=580～720 切成 3 列 × 8 欄
+const ROAD_ROWS = [[580, 640], [640, 660], [660, 720]];
+// 突跳＝同一塊每 0.1 秒的亮度（0～255）變化超過 ROAD_JUMP，而且比前後兩步都多出 ROAD_EXCESS。
+// 正常淡化每步很平均（亮暗差大的換場約 6～7），只看絕對值會誤判；審查缺陷是單步 17 以上
+const ROAD_JUMP = 8;
+const ROAD_EXCESS = 5;
+const HIDE_MOVERS = '.car, .runner, .train { visibility: hidden !important; }'; // 人車與火車移動會干擾取樣
+const roadPatches = (helper, png) => helper.evaluate(async ([data, rows]) => {
+  const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+  const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+  g.drawImage(img, 0, 0);
+  return rows.flatMap(([from, to]) => {
+    const top = Math.floor((img.height * from) / 720), height = Math.max(1, Math.floor((img.height * (to - from)) / 720));
+    return [...Array(8).keys()].map((k) => {
+      const d = g.getImageData(Math.floor((img.width * k) / 8), top, Math.floor(img.width / 8), height).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      return sum / (d.length / 4);
+    });
+  });
+}, [png.toString('base64'), ROAD_ROWS]);
+/** 找出超出前後步伐最多的那一步；bad 表示達到突跳門檻。 */
+const worstJump = (frames) => {
+  const near = (i) => i >= 0 && i + 1 < frames.length && frames[i + 1].t - frames[i].t <= 0.15;
+  let worst = { d: 0, excess: -Infinity, bad: false };
+  for (let i = 0; i + 1 < frames.length; i += 1) {
+    if (!near(i)) continue;
+    frames[i].road.forEach((from, k) => {
+      const step = (j) => (near(j) ? Math.abs(frames[j + 1].road[k] - frames[j].road[k]) : 0);
+      const d = step(i);
+      const excess = d - Math.max(step(i - 1), step(i + 1));
+      const bad = d > ROAD_JUMP && excess > ROAD_EXCESS;
+      if (bad > worst.bad || (bad === worst.bad && excess > worst.excess)) worst = { d, excess, bad, t: frames[i].t, a: from, b: frames[i + 1].road[k] };
+    });
+  }
+  return worst;
+};
+const jumpText = (w) => `at=${w.t.toFixed(1)}→${(w.t + 0.1).toFixed(1)} 由 ${w.a.toFixed(1)} 變 ${w.b.toFixed(1)}`;
+
+// 展示模式窄寬的文字對比：手機換行與雲的位置和 390 不同
+const NARROW = [320, 330, 344, 359];
+
+/**
+ * 窄寬展示模式：整輪每 0.5 秒取一格（每段含淡入中段），分 ?at= 定格與逐格播放兩條路徑，
+ * 白字（標題、副標、標籤、倒數）各行背後最亮像素要 ≥4.5:1。
+ */
+async function demoNarrowContrast(browser, server, url, seconds, fails) {
+  const full = withQuery(url, 'demo=1');
+  const times = [...Array(Math.ceil((seconds + 2) * 2)).keys()].map((k) => k / 2);
+  const prepare = () => {
+    const hero = document.querySelector('.hero:not(.mini-hero)');
+    const box = hero.getBoundingClientRect();
+    const list = [['標題', 'h1'], ['副標', '.hero-text p:not(.count-label)'], ['標籤', '.count-label'], ['倒數數字', '.count-value'], ['天時分秒', '.count-unit span:not(.count-value)']].flatMap(([name, sel]) => [...hero.querySelectorAll(sel)].flatMap((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return [...range.getClientRects()].map((r, line) => ({ name: name === '副標' || name === '標籤' ? `${name}第 ${line + 1} 行` : name, x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }));
+    }));
+    const style = document.createElement('style');
+    style.textContent = 'h1, .hero-text p, .count-unit span { color: transparent !important; text-shadow: none !important; }';
+    document.head.append(style);
+    return list;
+  };
+  await Promise.all(NARROW.map(async (width) => {
+    const helper = await browser.newPage();
+    const worst = new Map();
+    const measure = async (png, rects, t, how) => {
+      const lums = await helper.evaluate(async ([data, list]) => {
+        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+        g.drawImage(img, 0, 0);
+        const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+        return list.map((r) => {
+          const d = g.getImageData(Math.floor(r.x * 2), Math.floor(r.y * 2), Math.ceil(r.w * 2), Math.ceil(r.h * 2)).data;
+          let max = 0;
+          for (let i = 0; i < d.length; i += 4) max = Math.max(max, 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]));
+          return max;
+        });
+      }, [png.toString('base64'), rects]);
+      lums.forEach((l, i) => {
+        const ratio = 1.05 / (l + 0.05);
+        const key = `${how} ${rects[i].name}`;
+        if (!worst.has(key) || ratio < worst.get(key).ratio) worst.set(key, { ratio, t });
+      });
+    };
+    for (const t of times) {
+      const x = await open(browser, server, withQuery(full, `at=${t}`), width, { fixed: true });
+      await decode(x.page);
+      await sleep(100);
+      const rects = await x.page.evaluate(prepare);
+      await measure(await x.page.locator(HERO).first().screenshot(), rects, t, '定格');
+      await x.context.close();
+    }
+    const step = await stepper(browser, server, full, 'demo', { width });
+    const rects = await step.page.evaluate(prepare);
+    for (let k = 0; k <= times[times.length - 1] * 10; k += 1) {
+      await step.seek(k / 10); // 淡入要逐格推進，才和實際播放一致
+      if (k % 5 === 0) await measure(await step.page.locator(HERO).first().screenshot(), rects, k / 10, '播放');
+    }
+    await step.context.close();
+    const low = [...worst].reduce((a, b) => (b[1].ratio < a[1].ratio ? b : a));
+    console.log(`[對比 展示 ${width}] ${times.length} 個時間點，最低 ${low[0]} ${low[1].ratio.toFixed(2)}:1（at=${low[1].t}）`);
+    for (const [key, w] of worst) if (w.ratio < 4.5) fails.add(`對比不足 [展示 ${width}] ${key} 最低 ${w.ratio.toFixed(2)}:1（at=${w.t}）`);
+    await helper.close();
+  }));
+}
+
+/** ?at= 定格畫面在每個換場前後，路面亮度不可突跳；at=Infinity 仍要有風景。 */
+async function demoFrozenChecks(browser, server, url, changes, fails) {
+  const full = withQuery(url, 'demo=1');
+  const helper = await browser.newPage();
+  for (const width of [390, 1280]) {
+    const label = `[展示 ${width}]`;
+    const times = [...new Set(changes.flatMap((t) => [...Array(26).keys()].map((k) => Math.round((t - 1.5 + k / 10) * 10) / 10)))].filter((t) => t >= 0).sort((a, b) => a - b);
+    const frames = new Array(times.length);
+    let next = 0;
+    await Promise.all([0, 1, 2].map(async () => {
+      while (next < times.length) {
+        const i = next;
+        next += 1;
+        const x = await open(browser, server, withQuery(full, `at=${times[i]}`), width, { fixed: true, scale: 1 });
+        await x.page.addStyleTag({ content: HIDE_MOVERS });
+        await decode(x.page);
+        await sleep(150);
+        frames[i] = { t: times[i], road: await roadPatches(helper, await x.page.locator(HERO).first().screenshot()) };
+        await x.context.close();
+      }
+    }));
+    const worst = worstJump(frames);
+    console.log(`${label} ?at= 定格路面亮度每 0.1s 最突出的一步 ${worst.d.toFixed(1)}，比前後多 ${worst.excess.toFixed(1)}（${worst.d ? jumpText(worst) : ''}）`);
+    if (worst.bad) fails.add(`${label} ?at= 定格路面亮度突跳 ${worst.d.toFixed(1)}：${jumpText(worst)}`);
+
+    for (const value of ['Infinity', '1e999']) {
+      const x = await open(browser, server, withQuery(full, `at=${value}`), width, { fixed: true });
+      await decode(x.page);
+      await sleep(500);
+      const state = await x.page.evaluate(() => {
+        const hero = document.querySelector('.hero:not(.mini-hero)');
+        const layers = [...hero.querySelectorAll('.scene:not([hidden]) img')].filter((img) => img.naturalWidth && img.getBoundingClientRect().width
+          && img.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        return { layers: layers.length, sky: [...hero.querySelectorAll('.sky')].some((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) };
+      });
+      if (state.layers < 3 || !state.sky) fails.add(`${label} ?demo=1&at=${value} 沒有風景（看得到的圖層 ${state.layers} 張）`);
+      x.log.errors.forEach((e) => fails.add(`${label} ?at=${value} 主控台錯誤：${e}`));
+      await x.context.close();
+    }
+  }
+  await helper.close();
+}
+
 async function check() {
   const { root, url } = target('trial');
   if (!fs.existsSync(path.join(root, url.split('?')[0]))) throw new Error(`頁面還不存在：${url}`);
   const only = option('tone');
-  if (only && !TONE_NAMES[only]) throw new Error(`--tone 只能是 ${Object.keys(TONE_NAMES).join('、')}`);
+  if (only && only !== 'demo' && !TONE_NAMES[only]) throw new Error(`--tone 只能是 ${[...Object.keys(TONE_NAMES), 'demo'].join('、')}`);
   const fails = new Set();
   const all = new Map();
   const server = await serve(root);
   const browser = await launch();
   const started = Date.now();
   try {
-    const tones = only ? [only] : Object.keys(TONE_NAMES);
+    const tones = only === 'demo' ? [] : only ? [only] : Object.keys(TONE_NAMES);
+    const west = tones.filter((t) => WEST.includes(t));
     await capacity(browser, server, url, tones, fails);
     if (tones.includes('day')) {
       await skyEvenness(browser, server, url, fails);
@@ -1366,12 +2177,23 @@ async function check() {
       await sunChecks(browser, server, url, fails);
       await sunRise(browser, server, url, fails);
     }
+    if (west.length) {
+      await sunsetChecks(browser, server, url, west, fails);
+      await alignCheck(browser, server, url, west, fails);
+      for (const tone of west) await trainCheck(browser, server, url, tone, fails);
+      if (west.includes('sunset')) await sunRise(browser, server, url, fails, 'sunset');
+    }
+    if (tones.includes('night')) await moonChecks(browser, server, url, fails);
+    if (tones.includes('night') || tones.includes('sunset')) await textOverlapChecks(browser, server, url, tones, fails);
+    for (const tone of tones.filter((t) => t === 'dusk' || t === 'night')) await beamCheck(browser, server, url, tone, fails);
+    if (!only || only === 'demo') await demoChecks(browser, server, url, fails);
     for (const tone of tones) {
       await pageChecks(browser, server, withQuery(url, toneQuery(tone)), tone, fails, all);
-      const variants = { night: [MOON, 0, 0.5].map((moon) => ({ moon })), sunrise: [0, 0.5, 1].map((sun) => ({ sun })), day: [{}] }[tone];
+      const variants = { night: [MOON, 0, 0.5].map((moon) => ({ moon })), sunrise: [0, 0.5, 1].map((sun) => ({ sun })), sunset: [0, 0.5, 1].map((sun) => ({ sun })), day: [{}], dusk: [{}] }[tone];
       for (const extra of variants) {
         const label = TONE_NAMES[tone] + Object.entries(extra).map(([k, v]) => ` ${k}=${v}`).join('');
-        await contrast(browser, server, withQuery(url, toneQuery(tone, extra)), fails, { time: TIMES[tone], label, step: tone === 'day' ? 3 : 7 });
+        const narrow = ['sunset', 'dusk', 'night'].includes(tone) ? [320, 344, 591] : [];
+        await contrast(browser, server, withQuery(url, toneQuery(tone, extra)), fails, { time: TIMES[tone], label, step: tone === 'day' ? 3 : 7, widths: [...narrow, 390, 700, 1280] });
       }
       console.log(`---- ${TONE_NAMES[tone]} 完成（累計 ${((Date.now() - started) / 1000).toFixed(0)}s）`);
     }
@@ -1460,7 +2282,7 @@ async function pageChecks(browser, server, url, tone, found, all) {
       await runnerFrames(still.page, width, fails, '（減少動態效果）');
       await still.context.close();
     }
-    await layout(browser, server, url, found, { time, label: tag });
+    await layout(browser, server, url, found, { time, label: tag, west: WEST.includes(tone) });
 }
 
 /** 量現站橫幅各元素的尺寸。 */
@@ -1500,7 +2322,7 @@ async function measure() {
   }
 }
 
-const COMMANDS = { current: () => shoot('current'), trial: () => shoot('trial'), compare, 'sunrise-steps': sunriseSteps, 'compare-tones': compareNight, video, check, measure };
+const COMMANDS = { current: () => shoot('current'), trial: () => shoot('trial'), compare, 'sunrise-steps': sunriseSteps, 'compare-tones': compareNight, 'compare-sunset': compareSunset, 'sunset-steps': sunsetSteps, video, check, measure };
 if (!COMMANDS[command]) {
   console.error(`用法：node compare.cjs ${Object.keys(COMMANDS).join('|')}`);
   process.exit(2);
