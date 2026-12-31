@@ -1,0 +1,237 @@
+{
+  "canvas": {
+    "desktop": {
+      "width": 1920,
+      "height": 720
+    },
+    "mobile": {
+      "width": 780,
+      "height": 720
+    }
+  },
+  "horizon_y": 505,
+  "set_bytes": {
+    "desktop": 130386,
+    "mobile": 80420
+  },
+  "stack_order": [
+    "cloud-*",
+    "headland",
+    "sea",
+    "glint",
+    "foam",
+    "shore",
+    "car-body",
+    "car-wheel"
+  ],
+  "layers": {
+    "cloud-a": {
+      "file": "cloud-a.webp",
+      "width": 515,
+      "height": 205,
+      "bytes": 7810,
+      "render_seconds": 1.67,
+      "composite_position": {
+        "desktop": [
+          50,
+          190
+        ],
+        "mobile": [
+          -230,
+          215
+        ]
+      }
+    },
+    "cloud-b": {
+      "file": "cloud-b.webp",
+      "width": 377,
+      "height": 272,
+      "bytes": 7312,
+      "render_seconds": 1.21,
+      "composite_position": {
+        "desktop": [
+          1490,
+          130
+        ],
+        "mobile": [
+          560,
+          190
+        ]
+      }
+    },
+    "cloud-c": {
+      "file": "cloud-c.webp",
+      "width": 297,
+      "height": 106,
+      "bytes": 4302,
+      "render_seconds": 0.49,
+      "composite_position": {
+        "desktop": [
+          1210,
+          372
+        ],
+        "mobile": [
+          310,
+          392
+        ]
+      }
+    },
+    "headland-desktop": {
+      "file": "headland-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 17668,
+      "render_seconds": 0.97,
+      "x": 0,
+      "y": 380
+    },
+    "sea-desktop": {
+      "file": "sea-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 20372,
+      "render_seconds": 8.79,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.561,
+        "adjacent_mean": 0.28,
+        "adjacent_p95": 0.729,
+        "ok": true
+      }
+    },
+    "glint-desktop": {
+      "file": "glint-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 10312,
+      "render_seconds": 5.71,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.0,
+        "adjacent_mean": 0.773,
+        "adjacent_p95": 3.443,
+        "ok": true
+      }
+    },
+    "foam-desktop": {
+      "file": "foam-desktop.webp",
+      "width": 1920,
+      "height": 60,
+      "bytes": 35992,
+      "render_seconds": 13.55,
+      "x": 0,
+      "y": 590,
+      "seam": {
+        "wrap": 1.283,
+        "adjacent_mean": 4.287,
+        "adjacent_p95": 12.731,
+        "ok": true
+      }
+    },
+    "shore-desktop": {
+      "file": "shore-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 12988,
+      "render_seconds": 3.42,
+      "x": 0,
+      "y": 580
+    },
+    "headland-mobile": {
+      "file": "headland-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 9184,
+      "render_seconds": 0.44,
+      "x": 0,
+      "y": 380
+    },
+    "sea-mobile": {
+      "file": "sea-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 8806,
+      "render_seconds": 3.69,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.621,
+        "adjacent_mean": 0.286,
+        "adjacent_p95": 0.717,
+        "ok": true
+      }
+    },
+    "glint-mobile": {
+      "file": "glint-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 4510,
+      "render_seconds": 2.62,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.0,
+        "adjacent_mean": 0.747,
+        "adjacent_p95": 3.131,
+        "ok": true
+      }
+    },
+    "foam-mobile": {
+      "file": "foam-mobile.webp",
+      "width": 780,
+      "height": 60,
+      "bytes": 16330,
+      "render_seconds": 5.03,
+      "x": 0,
+      "y": 590,
+      "seam": {
+        "wrap": 1.392,
+        "adjacent_mean": 4.963,
+        "adjacent_p95": 12.481,
+        "ok": true
+      }
+    },
+    "shore-mobile": {
+      "file": "shore-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 8536,
+      "render_seconds": 2.95,
+      "x": 0,
+      "y": 580
+    },
+    "car-body": {
+      "file": "car-body.webp",
+      "width": 300,
+      "height": 113,
+      "bytes": 11048,
+      "render_seconds": 0.2,
+      "composite_position": null,
+      "wheel_centers_pct": [
+        {
+          "name": "rear",
+          "x": 21.333,
+          "y": 91.15
+        },
+        {
+          "name": "front",
+          "x": 78.667,
+          "y": 91.15
+        }
+      ],
+      "wheel_diameter_pct_of_body_width": 19.333,
+      "ground_y_pct": 116.814,
+      "note": "百分比皆相對 car-body.webp（x 對寬、y 對高）；car-wheel.webp 邊長＝輪子直徑，置中疊在輪心上"
+    },
+    "car-wheel": {
+      "file": "car-wheel.webp",
+      "width": 58,
+      "height": 58,
+      "bytes": 2582,
+      "render_seconds": 0.07,
+      "composite_position": null
+    }
+  }
+}
