@@ -21,6 +21,9 @@ HORIZON = 505
 # 全部圖層共用的光向：右上方偏前
 LIGHT = np.array([0.62, -0.46, 0.63])
 LIGHT /= np.linalg.norm(LIGHT)
+# 日出：太陽在右側海平線，光近乎水平、略由下往上
+SUNRISE = np.array([0.91, -0.40, -0.09])
+SUNRISE /= np.linalg.norm(SUNRISE)
 
 
 # ---------- 場景與材質 ----------

@@ -11,26 +11,47 @@
   },
   "horizon_y": 505,
   "set_bytes": {
-    "desktop": 130386,
-    "mobile": 80420
+    "day": {
+      "desktop": 161714,
+      "mobile": 99756
+    },
+    "sunrise": {
+      "desktop": 164038,
+      "mobile": 102080
+    }
+  },
+  "sunrise": {
+    "replaces": [
+      "cloud-a",
+      "cloud-b",
+      "cloud-c",
+      "blocks",
+      "car-gloss"
+    ],
+    "files_bytes": 33774,
+    "bytes_over_day": 2324,
+    "bytes_if_day_already_loaded": 33774
   },
   "stack_order": [
     "cloud-*",
     "headland",
     "sea",
-    "glint",
+    "ripple",
+    "sunglint",
     "foam",
+    "blocks",
     "shore",
     "car-body",
+    "car-gloss",
     "car-wheel"
   ],
   "layers": {
     "cloud-a": {
       "file": "cloud-a.webp",
-      "width": 515,
-      "height": 205,
-      "bytes": 7810,
-      "render_seconds": 1.67,
+      "width": 516,
+      "height": 213,
+      "bytes": 7030,
+      "render_seconds": 1.92,
       "composite_position": {
         "desktop": [
           50,
@@ -45,9 +66,9 @@
     "cloud-b": {
       "file": "cloud-b.webp",
       "width": 377,
-      "height": 272,
-      "bytes": 7312,
-      "render_seconds": 1.21,
+      "height": 285,
+      "bytes": 6336,
+      "render_seconds": 1.33,
       "composite_position": {
         "desktop": [
           1490,
@@ -62,9 +83,9 @@
     "cloud-c": {
       "file": "cloud-c.webp",
       "width": 297,
-      "height": 106,
-      "bytes": 4302,
-      "render_seconds": 0.49,
+      "height": 118,
+      "bytes": 4118,
+      "render_seconds": 0.56,
       "composite_position": {
         "desktop": [
           1210,
@@ -90,7 +111,7 @@
       "width": 1920,
       "height": 140,
       "bytes": 20372,
-      "render_seconds": 8.79,
+      "render_seconds": 8.6,
       "x": 0,
       "y": 505,
       "seam": {
@@ -100,33 +121,18 @@
         "ok": true
       }
     },
-    "glint-desktop": {
-      "file": "glint-desktop.webp",
-      "width": 1920,
-      "height": 140,
-      "bytes": 10312,
-      "render_seconds": 5.71,
-      "x": 0,
-      "y": 505,
-      "seam": {
-        "wrap": 0.0,
-        "adjacent_mean": 0.773,
-        "adjacent_p95": 3.443,
-        "ok": true
-      }
-    },
     "foam-desktop": {
       "file": "foam-desktop.webp",
       "width": 1920,
       "height": 60,
-      "bytes": 35992,
-      "render_seconds": 13.55,
+      "bytes": 36088,
+      "render_seconds": 13.1,
       "x": 0,
       "y": 590,
       "seam": {
-        "wrap": 1.283,
-        "adjacent_mean": 4.287,
-        "adjacent_p95": 12.731,
+        "wrap": 1.288,
+        "adjacent_mean": 4.28,
+        "adjacent_p95": 12.575,
         "ok": true
       }
     },
@@ -134,8 +140,8 @@
       "file": "shore-desktop.webp",
       "width": 1920,
       "height": 140,
-      "bytes": 12988,
-      "render_seconds": 3.42,
+      "bytes": 6478,
+      "render_seconds": 0.74,
       "x": 0,
       "y": 580
     },
@@ -144,7 +150,7 @@
       "width": 780,
       "height": 140,
       "bytes": 9184,
-      "render_seconds": 0.44,
+      "render_seconds": 0.42,
       "x": 0,
       "y": 380
     },
@@ -153,7 +159,7 @@
       "width": 780,
       "height": 140,
       "bytes": 8806,
-      "render_seconds": 3.69,
+      "render_seconds": 3.63,
       "x": 0,
       "y": 505,
       "seam": {
@@ -163,33 +169,18 @@
         "ok": true
       }
     },
-    "glint-mobile": {
-      "file": "glint-mobile.webp",
-      "width": 780,
-      "height": 140,
-      "bytes": 4510,
-      "render_seconds": 2.62,
-      "x": 0,
-      "y": 505,
-      "seam": {
-        "wrap": 0.0,
-        "adjacent_mean": 0.747,
-        "adjacent_p95": 3.131,
-        "ok": true
-      }
-    },
     "foam-mobile": {
       "file": "foam-mobile.webp",
       "width": 780,
       "height": 60,
-      "bytes": 16330,
-      "render_seconds": 5.03,
+      "bytes": 16378,
+      "render_seconds": 5.64,
       "x": 0,
       "y": 590,
       "seam": {
-        "wrap": 1.392,
-        "adjacent_mean": 4.963,
-        "adjacent_p95": 12.481,
+        "wrap": 1.442,
+        "adjacent_mean": 5.0,
+        "adjacent_p95": 12.555,
         "ok": true
       }
     },
@@ -197,8 +188,8 @@
       "file": "shore-mobile.webp",
       "width": 780,
       "height": 140,
-      "bytes": 8536,
-      "render_seconds": 2.95,
+      "bytes": 2942,
+      "render_seconds": 0.46,
       "x": 0,
       "y": 580
     },
@@ -206,8 +197,8 @@
       "file": "car-body.webp",
       "width": 300,
       "height": 113,
-      "bytes": 11048,
-      "render_seconds": 0.2,
+      "bytes": 8800,
+      "render_seconds": 0.25,
       "composite_position": null,
       "wheel_centers_pct": [
         {
@@ -229,8 +220,122 @@
       "file": "car-wheel.webp",
       "width": 58,
       "height": 58,
-      "bytes": 2582,
-      "render_seconds": 0.07,
+      "bytes": 2312,
+      "render_seconds": 0.06,
+      "composite_position": null
+    },
+    "ripple-desktop": {
+      "file": "ripple-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 32892,
+      "render_seconds": 9.23,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.0,
+        "adjacent_mean": 0.327,
+        "adjacent_p95": 0.704,
+        "ok": true
+      }
+    },
+    "ripple-mobile": {
+      "file": "ripple-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 14230,
+      "render_seconds": 3.96,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.029,
+        "adjacent_mean": 0.321,
+        "adjacent_p95": 0.67,
+        "ok": true
+      }
+    },
+    "sunglint": {
+      "file": "sunglint.webp",
+      "width": 460,
+      "height": 140,
+      "bytes": 5654,
+      "render_seconds": 0.27,
+      "composite_position": null
+    },
+    "blocks": {
+      "file": "blocks.webp",
+      "width": 197,
+      "height": 69,
+      "bytes": 6434,
+      "render_seconds": 2.93,
+      "composite_position": null,
+      "position": {
+        "desktop": {
+          "x": 1359,
+          "y": 587
+        },
+        "mobile": {
+          "x": 540,
+          "y": 587
+        }
+      }
+    },
+    "car-gloss": {
+      "file": "car-gloss.webp",
+      "width": 300,
+      "height": 113,
+      "bytes": 7532,
+      "render_seconds": 0.14,
+      "composite_position": null
+    },
+    "cloud-a-sunrise": {
+      "file": "cloud-a-sunrise.webp",
+      "width": 516,
+      "height": 213,
+      "bytes": 8396,
+      "render_seconds": 1.96,
+      "composite_position": null
+    },
+    "cloud-b-sunrise": {
+      "file": "cloud-b-sunrise.webp",
+      "width": 377,
+      "height": 285,
+      "bytes": 7396,
+      "render_seconds": 1.51,
+      "composite_position": null
+    },
+    "cloud-c-sunrise": {
+      "file": "cloud-c-sunrise.webp",
+      "width": 297,
+      "height": 118,
+      "bytes": 4812,
+      "render_seconds": 0.68,
+      "composite_position": null
+    },
+    "blocks-sunrise": {
+      "file": "blocks-sunrise.webp",
+      "width": 197,
+      "height": 69,
+      "bytes": 6190,
+      "render_seconds": 2.93,
+      "composite_position": null,
+      "position": {
+        "desktop": {
+          "x": 1359,
+          "y": 587
+        },
+        "mobile": {
+          "x": 540,
+          "y": 587
+        }
+      }
+    },
+    "car-gloss-sunrise": {
+      "file": "car-gloss-sunrise.webp",
+      "width": 300,
+      "height": 113,
+      "bytes": 6980,
+      "render_seconds": 0.15,
       "composite_position": null
     }
   }

@@ -1,4 +1,4 @@
-"""海面、反光亮片、堤前浪花：全部以週期排列，左右無縫。"""
+"""海面、波紋、太陽碎光、堤前浪花；會捲動的圖層以週期排列、左右無縫。"""
 import math
 
 import numpy as np
@@ -117,30 +117,57 @@ def sea(kind):
     return render_tile(W, SEA_Y, SEA_H, "sea-" + kind)
 
 
-# 亮片分群：(中心佔寬比例, 橫向散佈 px, 顆數)
-GLINT_GROUPS = {"desktop": [(.17, 75, 75), (.55, 45, 34), (.80, 125, 150)],
-                "mobile": [(.22, 45, 34), (.70, 75, 70)]}
-
-
-def glint(kind):
+def ripple(kind):
+    """全幅低對比波紋（會緩慢移動疊在海面上），不含亮點。"""
     W = width(kind)
     C.reset()
-    rng = np.random.default_rng(77)
-    for frac, spread, count in GLINT_GROUPS[kind]:
-        for _ in range(count):
-            d = rng.beta(1.1, 2.2)  # 遠多近少
-            y = 508 + d * 122
-            x = (frac * W + rng.normal(0, spread * (.45 + 1.1 * d))) % W
-            L = (3.5 + 24 * d) * rng.uniform(.35, 1.1)
-            th = (.55 + 1.5 * d) * rng.uniform(.7, 1.1)
-            col = "#ffffff" if rng.random() < .55 else "#fff2b0"
-            lens(W, x, y, L, th, col, -d, 1.0 if rng.random() < .7 else .7, 0, 1, .8)
-    stars = {"desktop": [(.81, 548, 7), (.76, 584, 5), (.19, 562, 6)], "mobile": [(.71, 560, 6)]}[kind]
-    for frac, y, r in stars:
-        x = frac * W
-        lens(W, x, y, r * 2.6, r * .16, "#ffffff", -2, 1, 0, 1, 1)
-        C.poly([(x, y - r), (x + r * .17, y), (x, y + r), (x - r * .17, y)], "#ffffff", -2)
-    return render_tile(W, SEA_Y, SEA_H, "glint-" + kind)
+    rng = np.random.default_rng(97)
+    y, row = 511.0, 0
+    while y < 640:
+        d = (y - 505) / 135
+        for _ in range(max(2, int(W / (170 + 190 * d)))):
+            cx = rng.uniform(0, W)
+            for _ in range(int(rng.integers(1, 4))):
+                x = (cx + rng.normal(0, 30 + 70 * d)) % W
+                yy = y + rng.normal(0, 1 + 3 * d)
+                L = (20 + 90 * d) * rng.uniform(.5, 1.3)
+                th = .6 + 2.2 * d * rng.uniform(.6, 1.1)
+                bend = rng.uniform(-.35, .35)
+                lens(W, x, yy + th * .9, L, th, "#0e5c86", 2, .32, bend, .5, 1.0)
+                lens(W, x + L * .08, yy, L * .8, th * .7, "#9ee6e2", 1, .38, bend, 1, .3)
+        y += 5 + 15 * d
+        row += 1
+    return render_tile(W, SEA_Y, SEA_H, "ripple-" + kind)
+
+
+GLINT_W = 460
+
+
+def sunglint():
+    """太陽正下方的碎光柱：遠處窄而密、近處寬而疏，四邊自然散開；中性白讓網頁染色。"""
+    C.reset()
+    rng = np.random.default_rng(5)
+    y = 507.0
+    while y < 638:
+        d = (y - 506) / 132
+        sigma = 11 + 88 * d
+        fade = min(1.0, .55 + (y - 507) / 12) * min(1.0, (640 - y) / 34)
+        for _ in range(int(round(16 - 9 * d))):
+            dx = rng.normal(0, sigma)
+            if abs(dx) > 205:
+                continue
+            side = math.exp(-(dx / (sigma * 1.7)) ** 2)
+            L = (3 + 20 * d) * rng.uniform(.35, 1.15) * (.5 + .5 * side)
+            th = (.5 + 1.3 * d) * rng.uniform(.7, 1.1)
+            a = round(float(np.clip((.35 + .65 * side) * fade * rng.uniform(.7, 1.15), .12, 1)), 1)
+            yy = y + rng.normal(0, .7 + 2.4 * d)
+            x = GLINT_W / 2 + dx
+            x = min(max(x, L / 2 + 3), GLINT_W - L / 2 - 3)
+            pts = [(x - L / 2, yy), (x - L * .15, yy - th), (x + L * .15, yy - th),
+                   (x + L / 2, yy), (x + L * .15, yy + th * .8), (x - L * .15, yy + th * .8)]
+            C.poly(pts, "#ffffff", -d, a)
+        y += 2.6 + 9 * d
+    return C.shrink(C.render(0, SEA_Y, GLINT_W, SEA_H, "sunglint"))
 
 
 def field(xs, ys, sdf, color, depth, alpha=1.0):
@@ -191,7 +218,7 @@ SPLASHES = {"desktop": [(.12, 30, .8), (.47, 20, .6)], "mobile": [(.16, 25, .75)
 
 
 def foam(kind):
-    import shore  # 延後匯入：shore 也用到本模組的 lens
+    import blocks
 
     W = width(kind)
     C.reset()
@@ -235,7 +262,7 @@ def foam(kind):
         sp = splash(X, Y, per, frac * W, 638.0, h, lean, 60 + i) + wob * .35
         body = np.maximum(body, sp)
 
-    cx, side = shore.cluster_x(kind), 1 if kind == "desktop" else -1
+    cx, side = blocks.cluster_x(kind), 1 if kind == "desktop" else -1
     body = np.maximum(body, splash(X, Y, per, cx + 126 * side, 641.0, 34, .85 * side, 71) + wob * .35)
     for dx, rx, ry, y in [(-96, 34, 2.6, 641), (-30, 44, 3.0, 643), (44, 42, 3.2, 642), (104, 44, 3.4, 642)]:
         body = np.maximum(body, (1 - np.hypot(per(X - cx - dx) / rx, (Y - y) / ry)) * ry + wob * .6)
