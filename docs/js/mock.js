@@ -461,6 +461,7 @@ const actions = {
     const out = trackState(me);
     if (RANK[me.role] >= RANK.member) {
       out.myLink = shareLinks[me.email] || '';
+      out.meetUrl = 'https://meet.google.com/abc-defg-hij';
       out.links = users.filter((u) => u.status === 'approved' && u.role !== 'guest' && u.nickname && shareLinks[u.email])
         .map((u) => ({ nickname: u.nickname, url: shareLinks[u.email] }));
     }

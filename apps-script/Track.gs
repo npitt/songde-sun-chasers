@@ -493,6 +493,7 @@ function actionGetTrack_(user) {
   if (ROLE_RANK[user.role] >= ROLE_RANK.member) {
     var links = parseShareLinks_(settings.shareLinks);
     out.myLink = links[user.email] || '';
+    out.meetUrl = settings.meetUrl;
     out.links = users.filter(function (other) {
       return isActiveMember_(other) && other.nickname && links[other.email];
     }).map(function (other) {

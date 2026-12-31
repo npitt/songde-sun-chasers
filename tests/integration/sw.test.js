@@ -171,7 +171,7 @@ test('離線且是全新分頁：仍是登入狀態；登入憑證過期後以�
   await other.locator('table.legs tbody tr').nth(29).waitFor();
   await other.getByText('登入已過期', { exact: false }).first().waitFor();
   const stored = await other.evaluate(() => JSON.stringify({ ...localStorage }));
-  assert.doesNotMatch(stored, /idToken|eyJhbGciOi|shareLinks|myLink/);
+  assert.doesNotMatch(stored, /idToken|eyJhbGciOi|shareLinks|myLink|meetUrl|meet\.google/);
   await other.evaluate((saved) => localStorage.setItem('session', saved), session); // 還給後面的測試
   await other.close();
   await context.setOffline(false);

@@ -40,7 +40,7 @@ export function readTrackCache(email) {
   return cached && cached.for === email && Array.isArray(cached.data?.log) ? { data: cached.data, at: cached.at } : null;
 }
 export function writeTrackCache(email, data, at) {
-  const { links, myLink, ...rest } = data;
+  const { links, myLink, meetUrl, ...rest } = data;
   write(TRACK_KEY, { for: email, at, data: rest });
 }
 

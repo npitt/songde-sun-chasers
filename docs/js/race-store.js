@@ -144,7 +144,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     }
     const before = server;
     // 整份取代：退版後的舊格式回應不可混到先前的 v2 狀態。位置分享連結不在每種回應裡，另外留著
-    server = { links: before?.links, myLink: before?.myLink, ...next };
+    server = { links: before?.links, myLink: before?.myLink, meetUrl: before?.meetUrl, ...next };
     confirmed = server.v === 2 ? 'v2' : 'old';
     trackError = null;
     noteOk('track');
@@ -413,7 +413,7 @@ export function createRaceStore(me, { practice = false, page = true } = {}) {
     /** 後端已升級（棒次表與進度都是新格式）。 */
     get v2() { return !!data?.v2 && (practice || !server || server.v === 2); },
     get canHandoff() { return !!track()?.canHandoff; },
-    get links() { return { links: server?.links || [], myLink: server?.myLink || '' }; },
+    get links() { return { links: server?.links || [], myLink: server?.myLink || '', meetUrl: server?.meetUrl || '' }; },
     setMyLink(link) { server = { ...server, myLink: link }; },
     get sync() {
       const items = mine();

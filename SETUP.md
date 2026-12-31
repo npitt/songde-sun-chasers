@@ -335,6 +335,7 @@ https://npitt.github.io/songde-sun-chasers/?openExternalBrowser=1
 | `maxTotalBytes` | 相簿總容量上限（位元組） | `5368709120`（5 GB） |
 | `maxActiveUploads` | 每人同時進行中的上傳數 | `5` |
 | `allowedOrigins` | 允許上傳的網站來源，多個用逗號分隔 | `https://npitt.github.io` |
+| `meetUrl` | 隊伍通話的 Google Meet 連結（`https://meet.google.com/xxx-xxxx-xxx`），只有隊員看得到；清空就不顯示按鈕。表裡沒有這一列時自己加一列。**連結不要寫進程式或文件** | 空白 |
 | `chatPerUserDaily` | AI 小幫手每人每天可問幾則。表裡沒有這一列時自己加一列 | `30` |
 | `chatTotalDaily` | AI 小幫手全隊每天合計可問幾則。同上 | `300` |
 

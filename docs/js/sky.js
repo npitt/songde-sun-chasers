@@ -135,7 +135,20 @@ const CAR = `<svg xmlns="${SVG_NS}" viewBox="0 0 44 20">
   <circle class="car-wheel" cx="11" cy="16" r="3.2"/><circle class="car-wheel" cx="34" cy="16" r="3.2"/>
   <circle class="car-tail" cx="2.6" cy="11.5" r="1.1"/><circle class="car-head" cx="42.2" cy="12.6" r="1"/>
 </svg>`;
-const car = () => h('span', { class: 'hero-car', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), art(CAR));
+// 隊上另一台：深藍色的七人座休旅車，車頭長、車頂往後斜、輪子大；側面有一道亮線，深色背景才看得出輪廓
+const SUV = `<svg xmlns="${SVG_NS}" viewBox="0 0 44 20">
+<path class="car-beam" d="M42.4 10.2 L70 5 L70 19 Z"/>
+<path class="suv-body" d="M1.6 9.6 C2.2 6.6 4.2 3.6 6.6 2.8 C12 1.6 19 1.7 23 2.6 C26 3.3 28.6 5.2 31 7.2 C35.4 7.6 40 8.4 42 9.8 C43 10.6 43 14.2 42.4 15.4 H1.8 C1 14 1 11.4 1.6 9.6 Z"/>
+<path class="suv-win" d="M5.2 7.4 C5.8 5.6 6.8 4.6 8.2 4.3 L12.6 3.9 V7.4 Z M13.8 3.8 C16.6 3.6 18.6 3.7 20.4 4 V7.4 H13.8 Z M21.6 4.2 C24 4.8 26 6 27.6 7.4 H21.6 Z"/>
+<path class="suv-line" d="M2.4 9.8 C12 8.8 28 8.8 41 10.4"/>
+<rect class="car-tail" x="1.2" y="9" width="2" height="1.8"/><rect class="car-head" x="40" y="9.6" width="2.6" height="1.5"/>
+<circle class="car-wheel" cx="10" cy="15.6" r="3.7"/><circle class="suv-rim" cx="10" cy="15.6" r="1.9"/>
+<circle class="car-wheel" cx="34" cy="15.6" r="3.7"/><circle class="suv-rim" cx="34" cy="15.6" r="1.9"/></svg>`;
+// 兩台車都放進去，data-car 決定顯示哪一台（white、suv）；每次出現時抽一台。示範模式可用 ?ride=suv 指定
+const CARS = ['white', 'suv'];
+const bothCars = () => [art(CAR), art(SUV)].map((svg, i) => { svg.classList.add(`car-${CARS[i]}`); return svg; });
+const pickCar = (el) => { el.dataset.car = CARS.includes(params.get('ride')) ? params.get('ride') : CARS[Math.floor(Math.random() * CARS.length)]; };
+const car = () => h('span', { class: 'hero-car', 'aria-hidden': 'true', 'data-car': 'white' }, h('span', { class: 'car-say' }), ...bothCars());
 // 車上隊友喊的話，每次隨機一句。小橫幅很窄，只用短的。
 const CAR_CHEERS = ['加油！', '衝啊！', '跑快一點！', '我阿嬤都比你快！', '要不要上車？', '車上有冷氣喔', '終點有啤酒！', '便當幫你留了',
   '腳還在嗎？', '帥喔！', '再撐一下！', '太陽快追到了！', '慢慢來比較快', '前面有超商！', '姿勢滿分！', '別偷走路！', '等你喔！', '穩穩跑！'];
@@ -183,7 +196,7 @@ const carReply = (text, scene) => (!scene.classList.contains('mini-hero') && REP
 const dogReply = (text, scene) => sayFor(scene, DOG_REPLIES);
 // 補給車停靠：車先開到跑者要停的地方等，隊友下車遞水，跑者喝完車再開走
 const CREW = `<svg xmlns="${SVG_NS}" viewBox="0 0 14 24"><circle class="body-fill" cx="8" cy="3.6" r="2.1"/><path d="M8 6.8 V14.2"/><path d="M8 8.4 L4.6 9.4 L2.2 7.6"/><path d="M8 8.4 L9.6 12.6"/><path d="M8 14.2 L6.6 22"/><path d="M8 14.2 L9.6 22"/><path class="bottle" d="M2 7.4 L1.6 4.6"/></svg>`;
-const aid = () => h('div', { class: 'hero-aid', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), h('span', { class: 'aid-crew' }, art(CREW)), h('span', { class: 'aid-car' }, art(CAR)));
+const aid = () => h('div', { class: 'hero-aid', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), h('span', { class: 'aid-crew' }, art(CREW)), h('span', { class: 'aid-car' }, ...bothCars()));
 // 路邊的狗：追著跑者跑過去，邊跑邊叫（東部公路常見）
 const DOG = `<svg xmlns="${SVG_NS}" viewBox="0 0 26 16"><path d="M6 7.5 H17.5"/><path d="M17.5 7.5 L21.5 4.5 L24.5 5.5"/><path d="M20.6 5.2 L20 2"/><path d="M6 7.5 L2.5 3.5"/><g class="pose pose-a"><path d="M7.5 7.5 L4 13.5"/><path d="M16.5 7.5 L21 12.5"/></g><g class="pose pose-b"><path d="M7.5 7.5 L9 14"/><path d="M16.5 7.5 L15 14"/></g></svg>`;
 const dog = () => h('span', { class: 'hero-dog', 'aria-hidden': 'true' }, h('span', { class: 'car-say' }), art(DOG));
@@ -202,15 +215,27 @@ const birds = () => h('span', { class: 'hero-birds', 'aria-hidden': 'true' }, ar
 const extras = () => [train(), birds(), road(), posts(), lamps(), car(), dog(), aid()];
 
 /** 讓補給車、狗或火車從畫面一邊跑到另一邊；lines 有給的話，經過跑者時會喊話。 */
-function pass(selector, lines, reply) {
-  for (const scene of scenes) {
-    const el = scene.querySelector(selector);
-    if (!el) continue;
-    el.classList.remove('passing');
-    void el.offsetWidth; // 重新觸發動畫
-    el.classList.add('passing');
-    if (lines) sayWhenPassing(scene, el, lines, reply);
+function pass(selector, lines, reply) { for (const scene of scenes) passIn(scene, selector, lines, reply); }
+function passIn(scene, selector, lines, reply) {
+  const el = scene.querySelector(selector);
+  if (!el) return;
+  el.classList.remove('passing');
+  void el.offsetWidth; // 重新觸發動畫
+  el.classList.add('passing');
+  if (lines) sayWhenPassing(scene, el, lines, reply);
+}
+/** 有補給車停在路邊的那一圈，另一台先不經過：兩台長得一樣又同車道，疊在一起會像有一台憑空消失。等它開走再來。 */
+const carWaiting = new Set();
+function passCar(scene) {
+  if (carWaiting.has(scene)) return;
+  const parked = scene.querySelector('.hero-aid');
+  if (parked && getComputedStyle(parked).display !== 'none') {
+    carWaiting.add(scene);
+    setTimeout(() => { carWaiting.delete(scene); passCar(scene); }, 1000);
+    return;
   }
+  pickCar(scene.querySelector('.hero-car'));
+  passIn(scene, '.hero-car', CAR_CHEERS, carReply);
 }
 /** 每隔一段時間來一次：first 是第一次的秒數範圍，again 是之後每次的間隔；示範模式可用網址參數指定第一次幾秒後。 */
 function every(name, first, again, run) {
@@ -244,6 +269,7 @@ function newLap(scene, runner) {
   const aidEl = scene.querySelector('.hero-aid');
   aidEl?.style.setProperty('--stop-x', x);
   aidEl?.toggleAttribute('data-on', stop === 'aid');
+  if (aidEl) pickCar(aidEl);
   if (aidEl) aidEl.querySelector('.car-say').textContent = sayFor(scene, AID_CHEERS);
   lapState.set(scene, { chase: extra ? extra === 'chase' : chance(0.6), caught: false });
 }
@@ -305,7 +331,7 @@ function addScene(scene) {
   // 路邊風景每兩圈（44 秒）換一組；補給車第一次在 8 到 16 秒後經過，之後每 45 到 90 秒一次；狗和火車更少出現
   setScene('road', ROADS.includes(params.get('road')) ? params.get('road') : pickRoad(''));
   if (!params.has('road')) setInterval(() => setScene('road', pickRoad(state.road)), 44000);
-  every('car', [8, 16], [45, 90], () => pass('.hero-car', CAR_CHEERS, carReply));
+  every('car', [8, 16], [45, 90], () => scenes.forEach(passCar));
   every('dog', [30, 60], [80, 160], () => pass('.hero-dog', DOG_LINES, dogReply));
   every('train', [40, 80], [120, 240], () => pass('.hero-train'));
   setInterval(watch, 150);

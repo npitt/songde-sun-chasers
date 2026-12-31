@@ -305,7 +305,7 @@ describe('XSS 與連結白名單', () => {
       for (const tab of ['legs', 'carA', 'carB', 'plan']) {
         await v.page.locator(`#tab-${tab}`).click();
         const hrefs = await v.page.locator('main a[href]').evaluateAll((l) => l.map((a) => a.getAttribute('href')));
-        const bad = hrefs.filter((h) => !/^(\.\/|#|https:\/\/www\.google\.com\/maps\/(dir|search)\/\?api=1&(destination|query)=-?[\d.]+,-?[\d.]+$|https:\/\/maps\.app\.goo\.gl\/DemoLink)/.test(h));
+        const bad = hrefs.filter((h) => !/^(\.\/|#|https:\/\/www\.google\.com\/maps\/(dir|search)\/\?api=1&(destination|query)=-?[\d.]+,-?[\d.]+$|https:\/\/maps\.app\.goo\.gl\/DemoLink|https:\/\/meet\.google\.com\/abc-defg-hij$)/.test(h));
         assert.deepEqual(bad, [], tab);
       }
       clean(v);

@@ -138,6 +138,8 @@ function readSettings_() {
     // 進度打卡與位置分享連結的原始 JSON 文字，由 Track.gs 解析。
     trackLog: cellText_(raw.trackLog),
     shareLinks: cellText_(raw.shareLinks),
+    // 隊伍通話的 Google Meet 連結，直接填在試算表；只回給隊員。格式不對就當成沒有。
+    meetUrl: isMeetUrl_(cellText_(raw.meetUrl)) ? cellText_(raw.meetUrl) : '',
     // trackLog 上次與事件表一致時的內容；和 trackLog 不同代表舊版後端之後又改過。
     trackSynced: cellText_(raw.trackSynced),
     // 棒次表 v2。relaySchema 由升級函式最後寫入；沒有它就視為尚未升級。

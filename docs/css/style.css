@@ -213,6 +213,14 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .hero .car-beam { fill: #fff6b0; opacity: 0.3; display: none; }
 .hero:not([data-sky="day"]) .car-body { fill: #aab3dc; }
 .hero:not([data-sky="day"]) .car-beam { display: inline; }
+/* 深藍色休旅車 */
+.hero [data-car="white"] .car-suv, .hero [data-car="suv"] .car-white { display: none; }
+.hero .suv-body { fill: #14265e; stroke: #a9bdf0; stroke-width: 0.7; }
+.hero .suv-win { fill: #a8c6e8; }
+.hero .suv-line { fill: none; stroke: #6f8de0; stroke-width: 0.8; }
+.hero .suv-rim { fill: #c9d2e6; }
+.hero:not([data-sky="day"]) .suv-body { fill: #1b2f78; }
+.hero:not([data-sky="day"]) .suv-win { fill: #56699c; }
 .hero-car.passing { animation: car-pass 7s linear 1; }
 @keyframes car-pass { from { left: -6rem; } to { left: 100%; } }
 /* 車上喊的話：補給車開過跑者身邊時、停靠遞水時各冒一句 */
@@ -519,6 +527,7 @@ dialog::backdrop { background: #000c; }
 .track summary { min-height: 48px; padding-block: 0.6rem; cursor: pointer; font-weight: 600; }
 .track-share { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .track-share:empty { display: none; }
+.track-meet { margin-bottom: 1rem; }
 .card ul.track-links { list-style: none; padding: 0; margin: 0.5rem 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .track-links li { flex: 1 1 12rem; min-width: 0; }
 .track-links .btn { display: block; text-align: center; overflow-wrap: anywhere; }

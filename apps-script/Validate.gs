@@ -84,6 +84,11 @@ function isMapUrl_(value) {
   return false;
 }
 
+/** 隊伍通話只收 Google Meet 的會議連結；前端 track.js 的 MEET_LINK 必須用相同的規則。 */
+function isMeetUrl_(value) {
+  return typeof value === 'string' && /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(value);
+}
+
 /** 空字串代表清除。 */
 function checkMapUrl_(value, label) {
   if (typeof value === 'string' && value.trim() === '') return '';

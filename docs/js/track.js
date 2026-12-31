@@ -16,6 +16,7 @@ const CLOCK_WARN_MS = 30000;
 const SAME_REPORT_MS = 60000; // 與 track-core.js 相同：相差在一分鐘內視為同一次交接
 const DELAY_REASONS = ['等待下一棒', '塞車', '找不到停車位', '走錯路', '受傷或不舒服', '其他'];
 // 與後端相同；不符合的連結一律不做成超連結
+const MEET_LINK = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/; // 與後端 isMeetUrl_ 相同
 const SHARE_LINK = /^https:\/\/maps\.app\.goo\.gl\/[A-Za-z0-9_-]{5,64}(\?[A-Za-z0-9_=&.%-]{0,100})?$/;
 
 const rad = (deg) => (deg * Math.PI) / 180;
@@ -598,9 +599,9 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   // ---- 真實位置分享 ----
   function drawShare(state, legs) {
     if (!isMember || store.practice) { share.replaceChildren(); return; }
-    const { links: all, myLink } = store.links;
+    const { links: all, myLink, meetUrl } = store.links;
     const current = legs[state.current - 1]?.runner || '';
-    const key = JSON.stringify([all, myLink, current]);
+    const key = JSON.stringify([all, myLink, meetUrl, current]);
     if (key === shareKey || share.contains(document.activeElement)) return;
     shareKey = key;
     const links = all.filter((item) => SHARE_LINK.test(item.url))
@@ -619,6 +620,10 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
       }
     });
     share.replaceChildren(...clean([
+      MEET_LINK.test(meetUrl) ? h('div', { class: 'track-meet' },
+        h('h3', {}, '隊伍通話'),
+        h('div', { class: 'btn-row' }, outLink(meetUrl, '加入隊伍通話（Google Meet）', 'btn')),
+        h('p', { class: 'muted' }, '整個比賽都用同一個連結，隨時可以進出；只有隊員看得到。開車的人請不要操作手機。')) : null,
       h('h3', {}, '真實位置（Google 地圖分享）'),
       links.length
         ? h('ul', { class: 'track-links' }, links.map((item) => h('li', {},

@@ -515,7 +515,21 @@ describe('互動狀態（390px）', () => {
         assert.equal(await page.locator('main .hero .hero-birds').evaluate((el) => getComputedStyle(el).display), flying, clock);
       }
       await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0`);
+      // 兩台車外型不同：白色車與深藍色休旅車，一次只顯示一台
+      for (const ride of ['white', 'suv']) {
+        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=aid&extra=none&ride=${ride}`);
+        await page.locator(`main .hero .hero-aid[data-car="${ride}"]`).waitFor({ state: 'attached' });
+        const shown = await page.evaluate(() => ['white', 'suv'].filter((c) => getComputedStyle(document.querySelector(`main .hero .aid-car .car-${c}`)).display !== 'none'));
+        assert.deepEqual(shown, [ride]);
+      }
+      // 補給車停在路邊時，另一台不會同時經過（兩台疊在一起會像有一台消失）；那一圈結束後才來
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0&stop=aid&extra=none`);
+      await page.locator('main .hero .hero-aid[data-on]').waitFor({ state: 'attached' });
+      await page.waitForTimeout(2500);
+      assert.equal(await page.locator('main .hero .hero-car.passing').count(), 0);
+      await page.evaluate(() => document.querySelector('main .hero .hero-aid').removeAttribute('data-on'));
+      await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0&stop=drink`);
       await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
       assert.ok(['palm', 'rail', 'sea'].includes(await page.locator('main .hero').getAttribute('data-road')));
       await page.clock.fastForward(1000);
@@ -961,6 +975,20 @@ describe('互動狀態（390px）', () => {
       const seen = await page.evaluate(async () => (await (await import('./js/api.js')).mockAs('guest', 'listPlaces', {})).places.map((p) => p.name));
       assert.ok(seen.includes('活水湖'), `親友看到的地點 ${seen}`);
     } finally { await context.close(); }
+  });
+  test('隊伍通話：隊員在首頁與棒次表都有按鈕，親友沒有', async () => {
+    for (const [name, role, count] of [['relay', 'teammate', 1], ['index', 'teammate', 1], ['relay', 'guest', 0], ['index', 'guest', 0]]) {
+      const { page, context } = await visit(name, role, VIEWPORTS.mobile);
+      try {
+        await page.locator('.track').getByText('尚未起跑').first().waitFor();
+        const meet = page.getByRole('link', { name: '加入隊伍通話（Google Meet）' });
+        if (count) {
+          await meet.waitFor();
+          assert.equal(await meet.getAttribute('href'), 'https://meet.google.com/abc-defg-hij');
+          assert.equal(await meet.getAttribute('rel'), 'noopener noreferrer');
+        } else assert.equal(await meet.count(), 0, `${name} ${role}`);
+      } finally { await context.close(); }
+    }
   });
   test('即時進度：不是車長的隊員也有交棒按鈕，按下去會起跑', async () => {
     const { page, context } = await visit('relay', 'teammate', VIEWPORTS.mobile);

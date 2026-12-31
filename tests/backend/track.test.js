@@ -123,6 +123,17 @@ describe('位置分享連結 setShareLink', () => {
     assert.doesNotMatch(JSON.stringify(r), /maps\.app\.goo\.gl/);
     assert.equal(code(b.call('setShareLink', g, { url: LINK })), 'FORBIDDEN');
   });
+  test('隊伍通話連結只給隊員；格式不對或沒填就是空的', () => {
+    const { b, g, m } = world();
+    assert.equal(b.call('getTrack', m).data.meetUrl, '');
+    b.sheet('Settings').rows.push(['meetUrl', 'https://meet.google.com/abc-defg-hij']);
+    assert.equal(b.call('getTrack', m).data.meetUrl, 'https://meet.google.com/abc-defg-hij');
+    assert.doesNotMatch(JSON.stringify(b.call('getTrack', g)), /meet/);
+    for (const bad of ['https://evil.example.com/abc-defg-hij', 'javascript:alert(1)', 'http://meet.google.com/abc-defg-hij', 'https://meet.google.com/abc-defg-hij?x=1']) {
+      b.setSetting('meetUrl', bad);
+      assert.equal(b.call('getTrack', m).data.meetUrl, '', bad);
+    }
+  });
   test('回應不含任何人的 email', () => {
     const { b, a, m, m2 } = world();
     b.call('setShareLink', m, { url: LINK });
