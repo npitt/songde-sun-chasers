@@ -323,7 +323,10 @@ function addScene(scene) {
   scenes.push(scene);
   for (const [key, value] of Object.entries(state)) scene.dataset[key] = value;
   laps(scene);
-  for (const el of scene.querySelectorAll('.hero-car, .hero-dog, .hero-train')) el.addEventListener('animationend', () => el.classList.remove('passing'));
+  // 車與狗裡的喊話泡泡動畫也會冒泡上來，只認車（狗、火車）自己的動畫
+  for (const el of scene.querySelectorAll('.hero-car, .hero-dog, .hero-train')) {
+    el.addEventListener('animationend', (event) => { if (event.target === el) el.classList.remove('passing'); });
+  }
   paintSky();
   if (started) return;
   started = true;

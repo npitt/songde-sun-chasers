@@ -546,6 +546,45 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
+  test('補給車和狗的喊話泡泡動畫播完時還留在路上，自己的動畫跑完才收起', async () => {
+    const context = await browser.newContext({ viewport: VIEWPORTS.mobile });
+    await routeContext(context, { external: [] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
+      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&car=5&dog=5`);
+      const movers = ['.hero-car', '.hero-dog'];
+      // 泡泡一冒出來就把它和車（狗）的動畫都暫停，之後由測試決定誰先播完
+      await Promise.all(movers.map((mover) => page.waitForFunction((selector) => {
+        const el = document.querySelector(`main .hero ${selector}`);
+        const say = el?.querySelector('.car-say.saying');
+        if (!say) return false;
+        [say, el].forEach((node) => node.getAnimations().forEach((animation) => animation.pause()));
+        return true;
+      }, mover, { timeout: 20000 })));
+      // finish() 讓瀏覽器送出真正的 animationend，回傳車（狗）身上聽到的是哪一個動畫、之後還在不在路上
+      const finish = (mover, part) => page.evaluate(async ([selector, childSelector]) => {
+        const el = document.querySelector(`main .hero ${selector}`);
+        const source = childSelector ? el.querySelector(childSelector) : el;
+        const heard = new Promise((resolve) => {
+          el.addEventListener('animationend', (event) => resolve(event.target === source ? event.animationName : '別的元素'), { once: true });
+          setTimeout(() => resolve('沒有收到'), 3000);
+        });
+        source.getAnimations()[0]?.finish();
+        return { heard: await heard, passing: el.classList.contains('passing') };
+      }, [mover, part]);
+      const bubble = [];
+      for (const mover of movers) bubble.push(await finish(mover, '.car-say'));
+      assert.deepEqual(bubble, [{ heard: 'cheer-pop', passing: true }, { heard: 'cheer-pop', passing: true }], '泡泡播完（補給車、狗）');
+      const own = [];
+      for (const mover of movers) own.push(await finish(mover));
+      assert.deepEqual(own, [{ heard: 'car-pass', passing: false }, { heard: 'dog-run', passing: false }], '自己的動畫播完（補給車、狗）');
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
   test('路線與地點：找附近、新增／修改／刪除地點、導航連結、XSS 字串只顯示為文字', async () => {
     const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
     try {
