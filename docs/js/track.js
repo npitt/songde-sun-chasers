@@ -85,7 +85,7 @@ export const bufferText = (ms) => (ms === null ? '—' : ms < 0 ? `不足 ${span
 /** count 這次交接前後的有效交接時間；沒有則為 null。 */
 function neighbors(store, count) {
   const { handoffs } = store.track();
-  const before = handoffs.filter((x) => x.count < count).at(-1);
+  const before = handoffs.filter((x) => x.count < count).pop();
   const after = handoffs.find((x) => x.count > count);
   return { low: before ? Date.parse(before.at) : null, high: after ? Date.parse(after.at) : null };
 }
@@ -308,7 +308,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
     if (state.v === 1) { drawLegacyControls(state); return; }
     const { current } = state;
     const legs = store.data.legs;
-    const last = state.handoffs.at(-1) || null;
+    const last = state.handoffs[state.handoffs.length - 1] || null;
     // 按下的那筆已不在紀錄裡（被拒絕或被清除）就不再提供復原
     const known = recent && (!recent.eventId || state.handoffs.some((x) => x.eventId === recent.eventId)
       || state.conflicts.some((c) => c.reports.some((x) => x.eventId === recent.eventId))
@@ -651,7 +651,7 @@ export function createTrack(me, { store, compact = false, onCalibration = null }
   /** pending：已經送出的進度查詢。重新開頁時若剛交棒不到 30 秒，仍可復原。 */
   async function load(pending = store.loadTrack()) {
     await pending;
-    const last = store.track()?.handoffs.at(-1);
+    const last = store.track()?.handoffs.slice(-1)[0];
     if (!recent && last && store.canHandoff && last.eventId && last.by === me.nickname && !last.manual && !last.fixed) {
       const left = UNDO_MS - (store.now() - Date.parse(last.at));
       if (left > 1000) { startUndo(last.eventId, last.count, Date.parse(last.at), left); draw(); }

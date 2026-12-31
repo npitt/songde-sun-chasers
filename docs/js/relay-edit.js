@@ -472,8 +472,8 @@ export function renderSettings(store, { onDirty }) {
     }, '更新關門時間'));
 
   // ---- 交接更正與清除 ----
-  const which = select({}, (track?.handoffs || []).map((x) => [String(x.count), `${handoffName(x.count)}（${dateClock(toMs(x.at), { seconds: true })}）`]), String(track?.handoffs.at(-1)?.count ?? ''));
-  const fixAt = h('input', { type: 'datetime-local', step: 1, value: toLocalInput(track?.handoffs.at(-1)?.at, true) });
+  const which = select({}, (track?.handoffs || []).map((x) => [String(x.count), `${handoffName(x.count)}（${dateClock(toMs(x.at), { seconds: true })}）`]), String(track?.handoffs.slice(-1)[0]?.count ?? ''));
+  const fixAt = h('input', { type: 'datetime-local', step: 1, value: toLocalInput(track?.handoffs.slice(-1)[0]?.at, true) });
   which.addEventListener('change', () => { fixAt.value = toLocalInput(track.handoffs.find((x) => x.count === Number(which.value))?.at, true); });
   const word = h('input', { type: 'text', maxlength: 10, autocomplete: 'off' });
   const records = section('h-records', '交棒紀錄',
@@ -525,7 +525,7 @@ export function renderSettings(store, { onDirty }) {
     h('p', { class: 'muted' }, '只在示範模式出現：模擬 B 車車長對目前這次交接回報不同的時間。'),
     h('button', {
       type: 'button', class: 'btn btn-ghost', onclick: async () => {
-        const last = store.track().handoffs.at(-1);
+        const last = store.track().handoffs.slice(-1)[0];
         if (!last) { toast('請先按一次交棒。', 'error'); return; }
         const deviceAt = new Date(Date.parse(last.at) - 180000).toISOString();
         await mockAs('captainb', 'checkIn', { eventId: `demo-${Date.now()}`, run: store.track().run, kind: 'handoff', count: last.count, deviceAt, sentAt: new Date().toISOString() });
