@@ -40,7 +40,7 @@ export function mountChat(me) {
   let busy = false;
 
   const list = h('div', { class: 'chat-log', role: 'log', 'aria-live': 'polite', 'aria-label': '對話' });
-  const input = h('textarea', { rows: 1, maxlength: MAX_QUESTION, placeholder: '問棒次、車輛、地點，或請我加一家店', 'aria-label': '訊息' });
+  const input = h('textarea', { rows: 1, maxlength: MAX_QUESTION, placeholder: '問棒次、車輛或地點', 'aria-label': '訊息' });
   const send = h('button', { type: 'submit', class: 'btn' }, '送出');
   const left = h('span', { class: 'muted chat-left' });
   const form = h('form', { class: 'chat-form' }, input, send);
@@ -243,7 +243,21 @@ export function mountChat(me) {
       form.requestSubmit();
     }
   });
-  dialog.addEventListener('close', () => opener.focus());
+  // iPhone 打開鍵盤時，視窗的高度不會跟著變，整個聊天視窗會被往上推出畫面、下面露出底頁。
+  // 所以鍵盤打開的期間，改用「真正看得到的範圍」決定位置和高度（只有手機的滿版樣式會用到）。
+  const seen = window.visualViewport;
+  function fit() {
+    if (!dialog.open || !seen || seen.scale > 1.05) return; // 使用者自己放大畫面時不動
+    const keyboard = document.documentElement.clientHeight - seen.height > 120;
+    const wasDown = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    dialog.classList.toggle('with-keyboard', keyboard);
+    dialog.style.setProperty('--seen-top', `${Math.max(0, seen.offsetTop)}px`);
+    dialog.style.setProperty('--seen-height', `${seen.height}px`);
+    if (wasDown && log.length) scrollDown();
+  }
+  seen?.addEventListener('resize', fit);
+  seen?.addEventListener('scroll', fit);
+  dialog.addEventListener('close', () => { dialog.classList.remove('with-keyboard'); opener.focus(); });
   // 點視窗外面的暗色區域也能關
   dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
 
@@ -251,5 +265,6 @@ export function mountChat(me) {
     draw();
     dialog.showModal();
     input.focus();
+    fit();
   }
 }

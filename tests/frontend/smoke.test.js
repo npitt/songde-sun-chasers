@@ -730,6 +730,44 @@ describe('互動狀態（390px）', () => {
     } finally { await context.close(); }
   });
 
+  test('手機鍵盤打開時，小幫手貼齊看得到的範圍，不會被推出畫面', async () => {
+    const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
+    try {
+      // 模擬 iPhone：鍵盤打開後版面高度不變，看得到的範圍變矮、而且往下移
+      await page.evaluate(() => {
+        const fake = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, height: innerHeight, width: innerWidth });
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: fake });
+      });
+      // 視窗在載入時就取用 visualViewport，所以重新掛一次
+      await page.evaluate(async () => {
+        document.querySelector('#chat-open').remove();
+        document.querySelector('#chat').remove();
+        (await import('./js/chat.js')).mountChat({ nickname: '測試' });
+      });
+      await page.locator('#chat-open').click();
+      const box = () => page.locator('#chat').evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top, r.height].map(Math.round); });
+      assert.deepEqual(await box(), [0, 844]);
+      const move = (offsetTop, height, scale = 1) => page.evaluate((v) => {
+        Object.assign(window.visualViewport, v);
+        window.visualViewport.dispatchEvent(new Event('resize'));
+      }, { offsetTop, height, scale });
+      await move(300, 430);
+      assert.deepEqual(await box(), [300, 430]);
+      for (const part of ['.chat-head', '.chat-form', '.chat-foot']) {
+        const r = await page.locator(`#chat ${part}`).evaluate((e) => { const b = e.getBoundingClientRect(); return [b.top, b.bottom]; });
+        assert.ok(r[0] >= 299 && r[1] <= 731, `${part} 要在看得到的範圍內：${r}`);
+      }
+      assert.ok(await page.getByRole('button', { name: '哪一棒最長？' }).evaluate((e) => e.getBoundingClientRect().top >= 300));
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      // 提示文字一行放得下，不會被切掉半行
+      assert.ok(await page.locator('#chat textarea').evaluate((e) => e.scrollHeight <= e.clientHeight + 1));
+      // 鍵盤收起後 iOS 可能留下幾十像素的偏移，仍要回到滿版
+      await move(24, 844);
+      assert.deepEqual(await box(), [0, 844]);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
   test('AI 小幫手：提問、提議地點要按加入才寫入、換頁保留對話、XSS 字串只顯示為文字', async () => {
     const { page, context, errors } = await visit('route', 'member', VIEWPORTS.mobile);
     try {
