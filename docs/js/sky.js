@@ -210,7 +210,7 @@ const posts = () => h('div', { class: 'hero-posts', 'aria-hidden': 'true' },
   }));
 // 遠處的火車（台東、花蓮沿線有鐵路）和海邊的海鳥：只在首頁的大橫幅
 const train = () => h('span', { class: 'hero-train', 'aria-hidden': 'true' });
-const BIRDS = `<svg xmlns="${SVG_NS}" viewBox="0 0 34 14"><path d="M1 6 Q4 2 7 6 Q10 2 13 6"/><path d="M15 11 Q17.5 8 20 11 Q22.5 8 25 11"/><path d="M22 4 Q24 1.5 26 4 Q28 1.5 30 4"/></svg>`;
+const BIRDS = `<svg xmlns="${SVG_NS}" viewBox="0 0 34 14"><path d="M1 2.6 Q4.6 1.6 7 6 Q9.4 1.6 13 2.6"/><path d="M15 8.4 Q18 7.6 20 11 Q22 7.6 25 8.4"/><path d="M22 1.8 Q24.4 1.2 26 4 Q27.6 1.2 30 1.8"/></svg>`;
 const birds = () => h('span', { class: 'hero-birds', 'aria-hidden': 'true' }, art(BIRDS));
 const extras = () => [train(), birds(), road(), posts(), lamps(), car(), dog(), aid()];
 

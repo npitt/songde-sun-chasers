@@ -506,6 +506,15 @@ describe('互動狀態（390px）', () => {
         return { birds: css('main .hero .hero-birds').animationName, miniBirds: css('.mini-hero .hero-birds').display, miniTrain: css('.mini-hero .hero-train').display };
       });
       assert.deepEqual(far, { birds: 'birds-fly', miniBirds: 'none', miniTrain: 'none' });
+      // 翅膀要真的上下拍，不能只是整群平移
+      const wings = await page.locator('main .hero .hero-birds path').evaluateAll((paths) => paths.map((el) => {
+        const flap = el.getAnimations()[0];
+        if (!flap) return null;
+        flap.pause();
+        return [0, 0.12].map((part) => { const { delay, duration } = flap.effect.getTiming(); flap.currentTime = delay + duration * (1 + part); return new DOMMatrix(getComputedStyle(el).transform).d > 0; });
+      }));
+      assert.equal(wings.length, 3);
+      wings.forEach((wing) => assert.deepEqual(wing, [true, false]));
       await noOverflow(page, '火車與海鳥');
       // 海鳥只有白天和日出才飛：日落、黃昏、晚上都不飛
       for (const [clock, flying] of [['06:40', 'block'], ['17:00', 'none'], ['18:30', 'none'], ['22:00', 'none']]) {
