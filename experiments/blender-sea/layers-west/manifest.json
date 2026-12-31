@@ -13,17 +13,17 @@
     "desktop": {
       "x": 1344,
       "x_pct": 70.0,
-      "ridge_y": 455
+      "ridge_y": 467
     },
     "mobile": {
-      "x": 624,
-      "x_pct": 80.0,
-      "ridge_y": 455
+      "x": 520,
+      "x_pct": 66.67,
+      "ridge_y": 474
     }
   },
   "set_bytes": {
-    "desktop": 168472,
-    "mobile": 100622
+    "desktop": 168814,
+    "mobile": 99896
   },
   "shared_car_bytes": 18644,
   "stack_order": [
@@ -49,7 +49,7 @@
       "width": 520,
       "height": 74,
       "bytes": 6176,
-      "render_seconds": 4.04,
+      "render_seconds": 4.35,
       "composite_position": {
         "desktop": [
           1150,
@@ -66,7 +66,7 @@
       "width": 360,
       "height": 52,
       "bytes": 3984,
-      "render_seconds": 1.86,
+      "render_seconds": 1.89,
       "composite_position": {
         "desktop": [
           120,
@@ -82,8 +82,8 @@
       "file": "ridge-far-desktop.webp",
       "width": 1920,
       "height": 220,
-      "bytes": 15236,
-      "render_seconds": 4.35,
+      "bytes": 15498,
+      "render_seconds": 4.33,
       "x": 0,
       "y": 340
     },
@@ -92,7 +92,7 @@
       "width": 1920,
       "height": 180,
       "bytes": 12548,
-      "render_seconds": 2.6,
+      "render_seconds": 2.68,
       "x": 0,
       "y": 380
     },
@@ -101,7 +101,7 @@
       "width": 1920,
       "height": 180,
       "bytes": 11826,
-      "render_seconds": 1.98,
+      "render_seconds": 1.99,
       "x": 0,
       "y": 380
     },
@@ -110,7 +110,7 @@
       "width": 1920,
       "height": 162,
       "bytes": 33580,
-      "render_seconds": 2.38,
+      "render_seconds": 2.46,
       "x": 0,
       "y": 498
     },
@@ -118,8 +118,8 @@
       "file": "rim-desktop.webp",
       "width": 1920,
       "height": 270,
-      "bytes": 25780,
-      "render_seconds": 7.07,
+      "bytes": 25860,
+      "render_seconds": 8.15,
       "x": 0,
       "y": 340
     },
@@ -128,7 +128,7 @@
       "width": 1920,
       "height": 140,
       "bytes": 14084,
-      "render_seconds": 0.77,
+      "render_seconds": 0.96,
       "x": 0,
       "y": 520
     },
@@ -137,7 +137,7 @@
       "width": 1920,
       "height": 80,
       "bytes": 9504,
-      "render_seconds": 1.02,
+      "render_seconds": 1.13,
       "x": 0,
       "y": 640
     },
@@ -145,8 +145,8 @@
       "file": "ridge-far-mobile.webp",
       "width": 780,
       "height": 220,
-      "bytes": 6416,
-      "render_seconds": 1.44,
+      "bytes": 6266,
+      "render_seconds": 1.36,
       "x": 0,
       "y": 340
     },
@@ -154,8 +154,8 @@
       "file": "ridge-mid-mobile.webp",
       "width": 780,
       "height": 180,
-      "bytes": 5640,
-      "render_seconds": 0.89,
+      "bytes": 5370,
+      "render_seconds": 0.91,
       "x": 0,
       "y": 380
     },
@@ -163,8 +163,8 @@
       "file": "ridge-near-mobile.webp",
       "width": 780,
       "height": 180,
-      "bytes": 5070,
-      "render_seconds": 0.72,
+      "bytes": 5032,
+      "render_seconds": 0.78,
       "x": 0,
       "y": 380
     },
@@ -172,8 +172,8 @@
       "file": "fields-mobile.webp",
       "width": 780,
       "height": 162,
-      "bytes": 16006,
-      "render_seconds": 0.93,
+      "bytes": 15944,
+      "render_seconds": 0.98,
       "x": 0,
       "y": 498
     },
@@ -181,8 +181,8 @@
       "file": "rim-mobile.webp",
       "width": 780,
       "height": 270,
-      "bytes": 10892,
-      "render_seconds": 2.67,
+      "bytes": 10686,
+      "render_seconds": 3.12,
       "x": 0,
       "y": 340
     },
@@ -191,7 +191,7 @@
       "width": 780,
       "height": 140,
       "bytes": 6514,
-      "render_seconds": 0.31,
+      "render_seconds": 0.36,
       "x": 0,
       "y": 520
     },
@@ -200,7 +200,7 @@
       "width": 780,
       "height": 80,
       "bytes": 4170,
-      "render_seconds": 0.43,
+      "render_seconds": 0.53,
       "x": 0,
       "y": 640
     },
@@ -209,7 +209,7 @@
       "width": 900,
       "height": 70,
       "bytes": 14686,
-      "render_seconds": 0.28,
+      "render_seconds": 0.36,
       "faces": "left",
       "wheel_ground_y": 628,
       "y": 558,
@@ -220,7 +220,7 @@
       "width": 900,
       "height": 70,
       "bytes": 2424,
-      "render_seconds": 0.17,
+      "render_seconds": 0.21,
       "y": 558
     }
   }

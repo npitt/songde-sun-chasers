@@ -3,6 +3,17 @@
   const hero = document.querySelector('.hero');
   const actors = hero.querySelector('.actors');
   const SEG = 9; // 展示模式每段秒數
+  // 圖載入失敗就藏起來，不露出破圖框；之後換圖載到了再顯示
+  const toggleBroken = ({ target }) => {
+    if (!(target instanceof HTMLImageElement)) return;
+    target.style.visibility = target.naturalWidth ? '' : 'hidden';
+    // 水田的壓暗色塊要等田的圖載到才顯示（見 trial.css 的 .fields::after）
+    target.closest('.layer.fields')?.toggleAttribute('data-ready', !!target.naturalWidth);
+  };
+  hero.addEventListener('error', toggleBroken, true);
+  hero.addEventListener('load', toggleBroken, true);
+  // 腳本執行前就已經失敗的
+  for (const img of hero.querySelectorAll('img[src]')) if (img.complete) toggleBroken({ target: img });
   const query = new URLSearchParams(location.search);
   const TONES = ['day', 'sunrise', 'sunset', 'dusk', 'night'];
   const WEST = ['sunset', 'dusk'];
@@ -111,7 +122,8 @@
         const picture = document.createElement('picture');
         picture.className = place;
         const source = document.createElement('source');
-        source.media = '(min-width: 430px)'; // 山景提早用桌機套，手機套鋪不滿會看到鏡射接縫
+        // 山景提早用桌機套，手機套鋪不滿會看到鏡射接縫；路面要和海邊的 shore 對齊，跟著它在 592 切換
+        source.media = `(min-width: ${layer.dataset.tile === 'road' ? 592 : 430}px)`;
         source.srcset = `layers-west/${layer.dataset.tile}-desktop.webp`;
         const img = document.createElement('img');
         img.alt = '';
@@ -145,13 +157,44 @@
     return scene;
   };
 
+  // 展示模式把風景拆成天空、中遠景、路面三層，換場時各走各的（見 trial.css 的 .part-*）
+  const split = (scene) => {
+    const parts = { sky: scene.cloneNode(false), far: scene, road: scene.cloneNode(false) };
+    parts.sky.append(scene.querySelector('.sky'));
+    parts.road.append(...scene.querySelectorAll('.layer.shore, .layer.road, .roadtint'));
+    for (const [name, part] of Object.entries(parts)) part.classList.add(`part-${name}`);
+    return parts;
+  };
+  const stages = {}; // 三層各自的容器，新舊風景在裡面依先後疊放
+
+  // 展示模式的車多疊暖色、冷色兩份，時段的明暗用透明度漸變。輪子的轉動照整輪的時間走
+  const addLooks = () => {
+    const car = hero.querySelector('.car');
+    const lamp = car.querySelector('.car-edge');
+    const wheels = [...car.querySelectorAll('.car-wheel')];
+    const make = (name, items) => {
+      const look = document.createElement('span');
+      look.className = `look ${name}`;
+      look.append(...items.map((el) => {
+        const copy = el.cloneNode();
+        copy.dataset.born = 0;
+        return copy;
+      }));
+      return look;
+    };
+    const body = [...car.querySelectorAll('.car-body, .car-gloss')];
+    lamp.before(make('warm', body), make('cool', body));
+    car.append(make('warm', wheels), make('cool', wheels));
+  };
+
   // 展示模式的車燈、路燈：黃昏淡入、亮到夜晚結束，換到日出淡出。用動畫而不是 transition，?at= 才能定格在淡化途中
   const setLamps = (name, born) => {
     const lit = name === 'dusk' || name === 'night';
     const state = lit ? 'in' : name === 'sunrise' && born > SEG ? 'out' : '';
     if (state) hero.dataset.lamps = state;
     else delete hero.dataset.lamps;
-    for (const el of hero.querySelectorAll('.lamp, .posts, .beam, .headlamp, .backlight')) el.dataset.born = name === 'night' ? born - SEG : born;
+    for (const el of hero.querySelectorAll('.lamp, .posts, .beam, .headlamp, .backlight, .reflect, .car-edge')) el.dataset.born = name === 'night' ? born - SEG : born;
+    for (const el of hero.querySelectorAll('.look')) el.dataset.born = born;
   };
 
   // born：展示模式裡這個時段開始淡到一半的秒數（路面暮色的動畫從那時起算）
@@ -161,8 +204,7 @@
     if (demo) setLamps(name, born);
     // 展示模式全程用同一張高光：換場時換圖，車身會有一格沒有高光
     const gloss = `layers/car-gloss${!demo && name === 'sunrise' ? '-sunrise' : ''}.webp`;
-    const img = hero.querySelector('.car-gloss');
-    if (img.getAttribute('src') !== gloss) img.src = gloss;
+    for (const img of hero.querySelectorAll('.car-gloss')) if (img.getAttribute('src') !== gloss) img.src = gloss;
     hero.toggleAttribute('data-no-moon', !!hero.querySelector('.scene[data-tone="night"][data-no-moon]:not([hidden])'));
   };
 
@@ -193,19 +235,26 @@
     });
   };
 
-  // ── 展示模式：日出 → 白天 → 日落 → 黃昏 → 夜晚，每段 9 秒，淡入 1.5 秒 ──
+  // ── 展示模式：日出 → 白天 → 日落 → 黃昏 → 夜晚，每段 9 秒，換場 1.5 秒 ──
   const ORDER = ['sunrise', 'day', 'sunset', 'dusk', 'night'];
   const FADE = 1.5, HALF = 0.75, PRELOAD = 6;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const scenes = new Map(); // 第幾段 → 風景元素
+  const scenes = new Map(); // 第幾段 → 風景的三層
+  const reveal = (parts) => {
+    parts.sky.hidden = parts.road.hidden = false;
+    show(parts.far);
+  };
   const sceneFor = (n) => {
     if (!scenes.has(n)) {
-      const scene = makeScene(ORDER[n % ORDER.length], n * SEG);
-      scene.hidden = true;
+      const parts = split(makeScene(ORDER[n % ORDER.length], n * SEG));
       // 疊放順序照段落先後：新的永遠在舊的上面
       const later = [...scenes.keys()].filter((key) => key > n).sort((x, y) => x - y)[0];
-      (later === undefined ? actors : scenes.get(later)).before(scene);
-      scenes.set(n, scene);
+      for (const [name, part] of Object.entries(parts)) {
+        part.hidden = true;
+        if (later === undefined) stages[name].append(part);
+        else scenes.get(later)[name].before(part);
+      }
+      scenes.set(n, parts);
     }
     return scenes.get(n);
   };
@@ -216,17 +265,20 @@
     const half = calm.matches ? 0 : HALF;
     const fade = calm.matches ? 0 : FADE;
     const scene = sceneFor(n);
-    if (scene.hidden) {
-      if (n > 0) scene.classList.add('enter');
-      show(scene);
+    if (scene.far.hidden) {
+      if (n > 0) for (const part of Object.values(scene)) part.classList.add('enter');
+      reveal(scene);
     }
     const fading = n > 0 && into < fade;
-    if (fading) { const last = sceneFor(n - 1); if (last.hidden) show(last); }
+    if (fading) { const last = sceneFor(n - 1); if (last.far.hidden) {
+      if (n > 1) for (const part of Object.values(last)) part.classList.add('enter');
+      reveal(last);
+    } }
     const early = n > 0 && into < half;
     setActors(ORDER[(early ? n - 1 : n) % ORDER.length], (early ? n - 1 : n) * SEG + half);
     if (into >= PRELOAD) sceneFor(n + 1); // 下一段的圖先載好
     for (const [key, old] of scenes) {
-      if (key < n - 1 || (key === n - 1 && !fading)) { old.remove(); scenes.delete(key); }
+      if (key < n - 1 || (key === n - 1 && !fading)) { for (const part of Object.values(old)) part.remove(); scenes.delete(key); }
     }
     const next = [HALF, FADE, PRELOAD, SEG].find((mark) => mark > into + 0.001);
     return n * SEG + next;
@@ -236,10 +288,21 @@
   let since = null;
   let demoTimer;
   const now = () => played + (since === null ? 0 : (performance.now() - since) / 1000);
+  // 新出現（或因減少動態切換而重建）的動畫本來要到下一格才從頭起跑；全部對齊展示時鐘，
+  // 換場先後才會和 ?at= 定格一致。文件時間軸和 performance.now() 同一個原點
+  const align = () => {
+    if (since === null) return;
+    const origin = since - played * 1000;
+    for (const a of document.getAnimations()) {
+      const start = origin + Number(a.effect.target.closest('[data-born]')?.dataset.born || 0) * 1000;
+      if (a.playState === 'running' && Math.abs((a.startTime ?? Infinity) - start) > 5) a.startTime = start;
+    }
+  };
   const run = () => {
     clearTimeout(demoTimer);
     if (since === null) return;
     const next = playAt(now());
+    align();
     demoTimer = setTimeout(run, Math.max(10, (next - now()) * 1000 + 5));
   };
 
@@ -259,6 +322,11 @@
   if (demo) {
     hero.dataset.demo = '';
     hero.dataset.cycle = 'demo';
+    for (const name of ['sky', 'far', 'road']) {
+      stages[name] = document.createElement('div');
+      actors.before(stages[name]);
+    }
+    addLooks();
     if (frozen) {
       playAt(at);
     } else {
@@ -280,17 +348,21 @@
     // 沒指定時間與月相時，月亮跟著現在時間走
     if (tone === 'night' && !query.has('hour') && !query.has('moon')) setInterval(() => setMoon(scene), 60000);
   }
+  // 切換減少動態效果時，樣式換掉的動畫會重建：同一格內重排一次時段並重新對齊
+  if (demo && !frozen) calm.addEventListener('change', () => requestAnimationFrame(run));
   syncPause(); // 一開始就在背景分頁時也要暫停
   document.addEventListener('visibilitychange', syncPause);
 
-  // 車輪轉角是依啟動當下的寬度算的：寬度改變後重啟車的動畫，再接回原本的時間點
+  // 車輪轉角是依啟動當下的寬度算的：寬度改變後重啟車的動畫，再接回原本的時間點（車色、車燈從各自的 data-born 起算）
   const restartCar = () => {
     const car = hero.querySelector('.car');
     const time = car.getAnimations()[0]?.currentTime;
     car.classList.add('restart');
     void car.offsetWidth; // 讓樣式先生效
     car.classList.remove('restart');
-    if (time != null) car.getAnimations({ subtree: true }).forEach((a) => { a.currentTime = time; });
+    if (time != null) car.getAnimations({ subtree: true }).forEach((a) => {
+      a.currentTime = time - Number(a.effect.target.closest('[data-born]')?.dataset.born || 0) * 1000;
+    });
   };
   let width = hero.clientWidth;
   let timer;
@@ -300,7 +372,7 @@
     clearTimeout(timer);
     timer = setTimeout(() => {
       restartCar();
-      for (const scene of hero.querySelectorAll('.scene[data-tone="night"], .scene[data-tone="dusk"]')) if (!scene.hidden) drawStars(scene);
+      for (const scene of hero.querySelectorAll('.scene[data-tone="night"], .scene[data-tone="dusk"]')) if (!scene.hidden && scene.querySelector('.stars')) drawStars(scene);
       freeze();
     }, 150);
   }).observe(hero);

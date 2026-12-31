@@ -92,7 +92,7 @@ def composite(kind, tone, layers):
     canvas = Image.fromarray(np.repeat(col[:, None], W, 1).round().astype(np.uint8)).convert("RGBA")
     if tone == "sunset":
         d = ImageDraw.Draw(canvas)
-        x, y = round(mt.SUN[kind] * W), mt.SUN_RIDGE_Y - 14
+        x, y = round(mt.SUN[kind] * W), mt.SUN_RIDGE_Y[kind] - 14
         d.ellipse([x - 36, y - 36, x + 36, y + 36], fill="#fff0b8")
 
     def put(name, pos, folder=C.LAYERS, key=None):
@@ -165,7 +165,7 @@ def main():
         other = "mobile" if kind == "desktop" else "desktop"
         totals[kind] = shared + sum(v["bytes"] for n, v in layers.items() if not n.endswith("-" + other))
     manifest = {"canvas": {k: {"width": w, "height": h} for k, (w, h) in SIZES.items()},
-                "sun": {k: {"x": round(mt.SUN[k] * SIZES[k][0]), "x_pct": mt.SUN[k] * 100, "ridge_y": mt.SUN_RIDGE_Y} for k in SIZES},
+                "sun": {k: {"x": round(mt.SUN[k] * SIZES[k][0]), "x_pct": round(mt.SUN[k] * 100, 2), "ridge_y": mt.SUN_RIDGE_Y[k]} for k in SIZES},
                 "set_bytes": totals, "shared_car_bytes": shared, "stack_order": STACK,
                 "note": "rim 依三層山的目前位置扣除遮擋，山層要漂移時請整組（含 rim）一起動",
                 "layers": layers}

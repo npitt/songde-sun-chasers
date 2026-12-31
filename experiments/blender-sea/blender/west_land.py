@@ -137,7 +137,7 @@ def fields(kind):
         for dx in (-8, 5):
             C.poly([(x + dx * s, y - 8 * s), (x + (dx + 5) * s, y - 8 * s), (x + (dx + 5) * s, y - 3 * s), (x + dx * s, y - 3 * s)], "#ffd27a", -4.2)
 
-    for frac, y, s in ([(.13, 539, 1.0), (.47, 527, .75), (.91, 555, 1.2)] if kind == "desktop" else [(.16, 541, 1.0), (.62, 527, .7)]):
+    for frac, y, s in ([(.13, 539, 1.0), (.47, 527, .75), (.91, 555, 1.2)] if kind == "desktop" else [(.16, 541, 1.0), (.46, 527, .7)]):
         bush(frac * W - 22 * s, y, 9 * s)
         house(frac * W, y, s)
         bush(frac * W + 25 * s, y, 7 * s)
