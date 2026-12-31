@@ -324,6 +324,7 @@
     hero.dataset.cycle = 'demo';
     for (const name of ['sky', 'far', 'road']) {
       stages[name] = document.createElement('div');
+      stages[name].className = 'melt'; // 日落 → 黃昏在這個容器裡交叉淡化（見 trial.css 的 .melt）
       actors.before(stages[name]);
     }
     addLooks();
@@ -372,6 +373,7 @@
     clearTimeout(timer);
     timer = setTimeout(() => {
       restartCar();
+      if (demo) align(); // 重啟的動畫下一格才起跑，補回差距
       for (const scene of hero.querySelectorAll('.scene[data-tone="night"], .scene[data-tone="dusk"]')) if (!scene.hidden && scene.querySelector('.stars')) drawStars(scene);
       freeze();
     }, 150);

@@ -501,11 +501,20 @@ async function demoVideo() {
       const frames = path.join(out, `frames-${width}`);
       fs.rmSync(frames, { recursive: true, force: true });
       fs.mkdirSync(frames, { recursive: true });
-      const { context, page, seek } = await stepper(browser, trial, withQuery(url, 'demo=1'), 'demo', { width });
+      const player = await demoPlayer(browser, trial, withQuery(url, 'demo=1'), width, undefined, 2);
+      const { context, page } = player;
       const box = await page.locator(HERO).first().boundingBox();
       const total = Math.round(seconds * FPS);
+      // 錄第二輪，從日出淡入完成起算：開頭結尾接得起來。每格的動畫時間照展示秒數設定（和 ?at= 定格、
+      // 真實播放一致），否則暫停時鐘的誤差會讓換場時新舊景錯開
+      const from = seconds + 1.5;
       for (let i = 0; i < total; i += 1) {
-        await seek(i / FPS);
+        const at = from + i / FPS;
+        await player.seek(at);
+        await page.evaluate((t) => document.getAnimations().forEach((x) => {
+          x.pause();
+          x.currentTime = (t - Number(x.effect.target.closest('[data-born]')?.dataset.born || 0)) * 1000;
+        }), at);
         await page.screenshot({ path: path.join(frames, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 93, clip: box });
       }
       await context.close();
@@ -2573,9 +2582,9 @@ function judgeWindow(frames, change, label, fails, summary) {
  * 可到約 1 秒），在同一頁記下展示腳本啟動的時刻（defer 腳本跑完就是 DOMContentLoaded）算出差值，
  * 並讓一開始就有的動畫對齊。
  */
-async function demoPlayer(browser, server, url, width, reducedMotion) {
+async function demoPlayer(browser, server, url, width, reducedMotion, scale = 1) {
   const init = () => document.addEventListener('DOMContentLoaded', () => { window.__demoStart = performance.now(); });
-  const step = await stepper(browser, server, url, 'demo', { width, scale: 1, reducedMotion, init });
+  const step = await stepper(browser, server, url, 'demo', { width, scale, reducedMotion, init });
   const lead = await step.page.evaluate(() => (performance.now() - window.__demoStart) / 1000);
   if (!(lead >= 0 && lead <= 5)) throw new Error(`量不到展示模式的起點（差 ${lead}s）`);
   await step.page.evaluate((ms) => {
@@ -2900,15 +2909,17 @@ function liveDiff(live, refs) {
   return bad;
 }
 
+// 展示時鐘的起點：頁面在 syncPause 裡讀完 document.hidden 緊接著就記下起點，之後的首次排版要花幾十毫秒，
+// 所以記「載入完成前最後一次讀 document.hidden」的時刻，不用載入完成的時刻
+function markDemoStart() {
+  let last;
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => { if (window.__demoStart === undefined) last = performance.now(); return false; } });
+  document.addEventListener('DOMContentLoaded', () => { window.__demoStart = last ?? performance.now(); });
+}
+
 async function liveChecks(browser, server, url, fails) {
   const full = withQuery(url, 'demo=1');
-  // 展示時鐘的起點：頁面在 syncPause 裡讀完 document.hidden 緊接著就記下起點，之後的首次排版要花幾十毫秒，
-  // 所以記「載入完成前最後一次讀 document.hidden」的時刻，不用載入完成的時刻
-  const init = () => {
-    let last;
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => { if (window.__demoStart === undefined) last = performance.now(); return false; } });
-    document.addEventListener('DOMContentLoaded', () => { window.__demoStart = last ?? performance.now(); });
-  };
+  const init = markDemoStart;
   await Promise.all([390, 1280].flatMap((width) => LIVE_RUNS.map(async (item) => {
     const label = `[真實時鐘 ${width} ${item.name}]`;
     const { context, page } = await open(browser, server, full, width, { real: true, scale: 1, init });
@@ -3008,6 +3019,281 @@ async function runnerRounds(browser, server, url, fails) {
   }));
 }
 
+// ---- 日落 → 黃昏：同一景漸暗，不退景 ----
+
+// 母圖高 720：量天空、山、田、路面四區（列範圍）；山到田那一帶另查有沒有變成空景
+const MELT_BANDS = { 天空: [0, 330], 山: [440, 520], 田: [560, 630], 路面: [665, 720] };
+const MELT_EMPTY = [440, 630];
+const MELT_ALPHA = 0.02; // 兩份中遠景不透明度和與 1 的差
+const MELT_TRAIN = 0.5; // 兩份火車的位置差（px）
+const MELT_STEP = 3; // 各區平均亮度（0～255）每 0.05 秒最多變化
+// 山、田、鐵道圖層對畫面的貢獻（藏掉前後的平均差）：途中不可低於頭尾較小值的七成
+const MELT_KEEP = 0.7;
+
+/** 頁面內：兩份山景（中遠景）各自的不透明度與火車 x。 */
+function meltState() {
+    const hero = document.querySelector('.hero:not(.mini-hero)');
+    const box = hero.getBoundingClientRect();
+    return [...hero.querySelectorAll('.scene')].filter((s) => s.querySelector('.ridges')).map((scene) => {
+      let alpha = 1;
+      for (let node = scene; node && node !== hero; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        alpha *= style.display === 'none' || style.visibility === 'hidden' ? 0 : Number(style.opacity);
+      }
+      const train = scene.querySelector('.train');
+      return { tone: scene.dataset.tone, alpha, train: train && train.getBoundingClientRect().width ? train.getBoundingClientRect().left - box.left : null };
+    });
+  }
+
+async function meltFrame(page, helper) {
+  const state = await page.evaluate(meltState);
+  const movers = '.car, .runner, .runner *, .train, .hero-text { visibility: hidden !important; }';
+  await page.evaluate(() => getComputedStyle(document.querySelector('.hero:not(.mini-hero)')).opacity);
+  const shots = [await shotWith(page, movers), await shotWith(page, `${movers} .ridges, .ridges *, .layer.fields, .layer.fields *, .layer.rail, .layer.rail * { visibility: hidden !important; }`)];
+  const measured = await helper.evaluate(async ([a, b, bands, empty]) => {
+    const [p, q] = await Promise.all([load(a), load(b)]);
+    const rows = ([from, to]) => [Math.floor((p.height * from) / 720), Math.floor((p.height * to) / 720)];
+    const luma = Object.fromEntries(Object.entries(bands).map(([name, band]) => {
+      const [from, to] = rows(band);
+      let sum = 0;
+      for (let i = from * p.width * 4; i < to * p.width * 4; i += 4) sum += 0.2126 * p.data[i] + 0.7152 * p.data[i + 1] + 0.0722 * p.data[i + 2];
+      return [name, sum / ((to - from) * p.width)];
+    }));
+    const [from, to] = rows(empty);
+    let diff = 0;
+    for (let i = from * p.width * 4; i < to * p.width * 4; i += 4) diff += delta(p, q, i);
+    return { luma, land: diff / ((to - from) * p.width) };
+  }, [...shots, MELT_BANDS, MELT_EMPTY]);
+  return { far: state, ...measured };
+}
+
+/** 不透明度和、交叉淡化、火車：定格與真實播放共用。回傳 null 表示看不到火車。 */
+function judgeFar(frames, label, fails) {
+  const at = (f) => `t=${f.t.toFixed(2)}`;
+  const sum = frames.map((f) => f.far.reduce((s, x) => s + x.alpha, 0));
+  const off = frames.map((f, i) => ({ f, v: sum[i] })).reduce((a, b) => (Math.abs(b.v - 1) > Math.abs(a.v - 1) ? b : a));
+  if (Math.abs(off.v - 1) > MELT_ALPHA) fails.add(`${label} 中遠景不透明度和不是 1：${at(off.f)} 為 ${off.v.toFixed(2)}（退景或疊兩份）`);
+  const middle = frames[Math.floor(frames.length / 2)];
+  if (middle.far.filter((x) => x.alpha > 0.2 && x.alpha < 0.8).length !== 2) fails.add(`${label} 換場中段不是兩份中遠景交叉淡化：${at(middle)} 為 ${middle.far.map((x) => `${x.tone} ${x.alpha.toFixed(2)}`).join('、')}`);
+  // 火車：兩份同位置，而且一路往左；每一步和「平均速度 × 實際間隔」差不到 1px（或兩成）
+  let apart = { d: 0 };
+  const track = [];
+  for (const f of frames) {
+    const xs = f.far.filter((x) => x.alpha > 0.01 && x.train !== null).map((x) => x.train);
+    if (!xs.length) { fails.add(`${label} 看不到火車：${at(f)}`); return null; }
+    const d = Math.max(...xs) - Math.min(...xs);
+    if (d > apart.d) apart = { d, f };
+    track.push(xs[0]);
+  }
+  if (apart.d > MELT_TRAIN) fails.add(`${label} 兩份火車位置差 ${apart.d.toFixed(1)}px（${at(apart.f)}）`);
+  const speed = (track[track.length - 1] - track[0]) / (frames[frames.length - 1].t - frames[0].t);
+  if (!(speed < 0)) fails.add(`${label} 火車沒有往前（由右往左）開`);
+  const odd = track.slice(1).findIndex((x, i) => {
+    const want = speed * (frames[i + 1].t - frames[i].t);
+    return x - track[i] > 0.1 || Math.abs(x - track[i] - want) > Math.max(1, Math.abs(want) * 0.2);
+  });
+  if (odd >= 0) fails.add(`${label} 火車前進不連續：${at(frames[odd])} 這一步 ${(track[odd + 1] - track[odd]).toFixed(1)}px（平均速度 ${speed.toFixed(0)}px/s）`);
+  return { sum: `${Math.min(...sum).toFixed(2)}～${Math.max(...sum).toFixed(2)}`, apart: apart.d };
+}
+
+function judgeMelt(frames, label, fails) {
+  const at = (f) => `t=${f.t.toFixed(2)}`;
+  const far = judgeFar(frames, label, fails);
+  if (!far) return;
+  const note = [];
+  for (const name of Object.keys(MELT_BANDS)) {
+    const values = frames.map((f) => f.luma[name]);
+    const first = values[0], last = values[values.length - 1];
+    const jumps = values.slice(1).map((v, i) => Math.abs(v - values[i]));
+    const big = Math.max(...jumps);
+    note.push(`${name} ${first.toFixed(1)}→${last.toFixed(1)}（單步最大 ${big.toFixed(1)}）`);
+    if (!(last < first)) fails.add(`${label} ${name}沒有整體變暗：${first.toFixed(1)} → ${last.toFixed(1)}`);
+    if (big > MELT_STEP) fails.add(`${label} ${name}亮度單步變化 ${big.toFixed(1)}（${at(frames[jumps.indexOf(big)])}，上限 ${MELT_STEP}）`);
+  }
+  const land = frames.map((f) => f.land);
+  const floor = Math.min(land[0], land[land.length - 1]) * MELT_KEEP;
+  const low = frames.reduce((a, b) => (b.land < a.land ? b : a));
+  if (!(low.land >= floor && low.land > 3)) fails.add(`${label} 山田帶出現空景：${at(low)} 圖層貢獻 ${low.land.toFixed(1)}（頭尾 ${land[0].toFixed(1)}／${land[land.length - 1].toFixed(1)}，需 ≥${floor.toFixed(1)}）`);
+  console.log(`${label} ${note.join('、')}；不透明度和 ${far.sum}、火車差 ${far.apart.toFixed(2)}px、山田圖層貢獻 ${land[0].toFixed(1)}→最低 ${low.land.toFixed(1)}→${land[land.length - 1].toFixed(1)}`);
+}
+
+/** 展示 27.0～28.5 秒：?at= 定格每 0.05 秒查全部項目；真實時鐘播放逐畫格查不透明度和與火車。 */
+async function meltChecks(browser, server, url, fails) {
+  const full = withQuery(url, 'demo=1');
+  // 換場最後一格舊景就移除；27.0 起、28.5 止
+  const times = span(27, 28.5, 0.05);
+  await Promise.all([390, 1280].map(async (width) => {
+    const helper = await initHelper(browser);
+    const frozen = [];
+    for (const t of times) {
+      const x = await open(browser, server, withQuery(full, `at=${t}`), width, { fixed: true, scale: 1 });
+      await decode(x.page);
+      await sleep(120);
+      frozen.push({ t, ...(await meltFrame(x.page, helper)) });
+      await x.context.close();
+    }
+    judgeMelt(frozen, `[日落→黃昏 ?at= ${width}]`, fails);
+    // 真實播放（不裝假時鐘）。換場那一刻的計時器可能晚幾毫秒，從 27.05 起算
+    const { context, page } = await open(browser, server, full, width, { real: true, scale: 1, init: markDemoStart });
+    const played = await page.evaluate(([source]) => new Promise((resolve) => {
+      const read = new Function(`return (${source})()`);
+      const out = [];
+      const tick = () => requestAnimationFrame(() => {
+        const t = (document.timeline.currentTime - window.__demoStart) / 1000;
+        if (t > 28.5) { resolve(out); return; }
+        if (t >= 27.05) out.push({ t, far: read() });
+        tick();
+      });
+      tick();
+    }), [meltState.toString()]);
+    await context.close();
+    const label = `[日落→黃昏 播放 ${width}]`;
+    if (played.length < 8) fails.add(`${label} 只取到 ${played.length} 個畫格`);
+    else {
+      const far = judgeFar(played, label, fails);
+      if (far) console.log(`${label} 真實播放 ${played.length} 個畫格：不透明度和 ${far.sum}、火車差 ${far.apart.toFixed(2)}px`);
+    }
+    await helper.close();
+  }));
+}
+
+// ---- 手機（831 以下）夜晚月亮 ----
+
+const MOON_WIDTHS = [320, 360, 389, 390, 429, 430, 700];
+const MOON_SEAMS = [[389, 390], [429, 430], [591, 592]];
+const MOON_PHASES = [0.1, 0.25, 0.4, 0.5, 0.75];
+const MOON_HOURS = ['19:30', '21:00', '0:00', '3:00', '4:20'];
+const MOON_RIGHT = 8; // 月亮與倒影的像素距橫幅右緣
+const MOON_LEFT = 1; // 左側只要求不貼邊
+const MOON_GAP = 6; // 月亮圓盤距倒數卡與文字
+const MOON_SEAM = 0.5; // 跨斷點時中心 x（橫幅寬 %）的差
+const moonReflectLimit = (w) => Math.max(3, w * 0.01);
+
+async function moonLayoutChecks(browser, server, url, fails) {
+  const cases = MOON_PHASES.flatMap((moon) => MOON_HOURS.map((hour) => {
+    const [h, m] = hour.split(':').map(Number);
+    const value = (h < 12 ? h + 24 : h) + m / 60;
+    // 和 moonChecks 同一套判準：升落進度 0.1～0.88 且照亮 ≥9% 時一定要看得到
+    const progress = ((value - ((6 + moon * 24) % 24) + 48) % 24) / 12;
+    return { moon, hour, key: `moon=${moon}&hour=${hour}`, should: progress >= 0.1 && progress <= 0.88 && (1 - Math.cos(2 * Math.PI * moon)) / 2 >= 0.09 };
+  }));
+  const widths = [...new Set([...MOON_WIDTHS, ...MOON_SEAMS.flat()])];
+  const centers = new Map();
+  const queue = [...widths];
+  await Promise.all([0, 1, 2].map(async () => {
+    while (queue.length) {
+      const width = queue.shift();
+      const full = MOON_WIDTHS.includes(width);
+      const helper = await initHelper(browser);
+      const found = new Map();
+      let seen = 0;
+      const worst = { right: Infinity, left: Infinity, gap: Infinity, off: 0, cloud: 0 };
+      for (const item of cases) {
+        const label = `[手機月亮 ${width} ${item.key}]`;
+        const x = await open(browser, server, withQuery(url, `tone=night&${item.key}`), width, { fixed: true, time: TIMES.night, scale: 1 });
+        await toneApplied(x.page, 'night');
+        await decode(x.page);
+        const info = await x.page.evaluate(() => {
+          const hero = document.querySelector('.hero:not(.mini-hero)');
+          document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 5000; });
+          const box = hero.getBoundingClientRect();
+          const moon = hero.querySelector('.moon');
+          const shown = (el) => el && el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
+          if (!shown(moon)) return { width: box.width };
+          const m = moon.getBoundingClientRect();
+          const cx = m.left + m.width / 2, cy = m.top + m.height / 2, r = (m.width / 2) * (100 / 104);
+          const gap = (q, inset = 0) => Math.hypot(cx - Math.max(q.left, Math.min(cx, q.right)), cy - Math.max(q.top + q.height * inset, Math.min(cy, q.bottom - q.height * inset))) - r;
+          const rects = [...hero.querySelectorAll('.count-unit')].map((el) => gap(el.getBoundingClientRect()))
+            .concat([...hero.querySelectorAll('h1, .hero-text p')].flatMap((el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              return [...range.getClientRects()].map((q) => gap(q, 0.15));
+            }));
+          const reflections = [...hero.querySelectorAll('.gold, .sunglint, .path')].filter(shown)
+            .map((el) => { const q = el.getBoundingClientRect(); return { name: el.getAttribute('class'), x: q.left + q.width / 2 - box.left }; });
+          return { width: box.width, x: cx - box.left, y: cy - box.top, r, gap: Math.min(...rects), reflections };
+        });
+        let pixels = null;
+        if (info.x !== undefined) {
+          const alone = '.hero * { visibility: hidden !important; }';
+          const only = `${alone} .hero :is(.moon, .moon-lit, .gold, .gold *, .sunglint, .sunglint *, .path) { visibility: visible !important; }`;
+          const mark = '.moon-lit { fill: #ff00ff !important; } .moon { filter: none !important; }';
+          const clouds = '.cloud { visibility: hidden !important; }';
+          const shots = [await shotWith(x.page, only), await shotWith(x.page, alone)];
+          // 雲在漂移的兩端各查一次
+          const covers = [];
+          for (const end of [2, 3]) {
+            await x.page.evaluate((k) => document.querySelectorAll('.hero .cloud').forEach((c) => c.getAnimations().forEach((a) => {
+              const t = a.effect.getTiming();
+              a.currentTime = t.delay + k * t.duration;
+            })), end);
+            covers.push([await shotWith(x.page, mark), await shotWith(x.page, `${mark} ${clouds}`)]);
+          }
+          pixels = await helper.evaluate(async ([list, disc, pairs]) => {
+            const [a, b] = await Promise.all(list.map(load));
+            let n = 0, min = Infinity, max = -Infinity;
+            for (let i = 0; i < a.data.length; i += 4) {
+              if (delta(a, b, i) <= 8) continue;
+              const px = (i / 4) % a.width;
+              n += 1;
+              min = Math.min(min, px);
+              max = Math.max(max, px + 1);
+            }
+            let covered = 0;
+            for (const pair of pairs) {
+              const [p, q] = await Promise.all(pair.map(load));
+              let count = 0;
+              for (let y = Math.max(0, Math.floor(disc.y - disc.r)); y < Math.min(p.height, disc.y + disc.r); y += 1) {
+                for (let px = Math.max(0, Math.floor(disc.x - disc.r)); px < Math.min(p.width, disc.x + disc.r); px += 1) {
+                  if (Math.hypot(px + 0.5 - disc.x, y + 0.5 - disc.y) <= disc.r - 0.5 && delta(p, q, (y * p.width + px) * 4) > 12) count += 1;
+                }
+              }
+              covered = Math.max(covered, count);
+            }
+            return { n, left: min, right: a.width - max, covered };
+          }, [shots, { x: info.x, y: info.y, r: info.r }, covers]);
+        }
+        await x.context.close();
+        if (!pixels || pixels.n < 4) {
+          if (item.should) fails.add(`${label} 應該看得到月亮卻沒有`);
+          continue;
+        }
+        seen += 1;
+        found.set(item.key, (info.x / info.width) * 100);
+        if (!full) continue;
+        worst.right = Math.min(worst.right, pixels.right);
+        worst.left = Math.min(worst.left, pixels.left);
+        worst.gap = Math.min(worst.gap, info.gap);
+        worst.cloud = Math.max(worst.cloud, pixels.covered);
+        if (pixels.right < MOON_RIGHT) fails.add(`${label} 月亮或倒影距右緣只有 ${pixels.right}px（需 ≥${MOON_RIGHT}）`);
+        if (pixels.left < MOON_LEFT) fails.add(`${label} 月亮或倒影被左緣切到`);
+        if (info.gap < MOON_GAP) fails.add(`${label} 月亮距倒數卡或文字只有 ${info.gap.toFixed(1)}px（需 ≥${MOON_GAP}）`);
+        if (pixels.covered > 2) fails.add(`${label} 雲蓋住月亮 ${pixels.covered} 個像素`);
+        if (!info.reflections.length) fails.add(`${label} 找不到月亮的倒影`);
+        for (const r of info.reflections) {
+          worst.off = Math.max(worst.off, Math.abs(r.x - info.x));
+          if (Math.abs(r.x - info.x) > moonReflectLimit(info.width)) fails.add(`${label} 倒影 ${r.name} 中心和月亮差 ${(r.x - info.x).toFixed(1)}px（上限 ${moonReflectLimit(info.width).toFixed(1)}）`);
+        }
+      }
+      centers.set(width, found);
+      if (full) console.log(`[手機月亮 ${width}] ${cases.length} 組中看得到 ${seen} 組；右側最少 ${worst.right}px、左側最少 ${worst.left}px、距卡片文字最近 ${worst.gap.toFixed(1)}px、雲蓋住最多 ${worst.cloud} 像素、倒影中心最大差 ${worst.off.toFixed(1)}px`);
+      await helper.close();
+    }
+  }));
+  for (const [a, b] of MOON_SEAMS) {
+    let worst = null, n = 0;
+    for (const [key, pct] of centers.get(a)) {
+      if (!centers.get(b).has(key)) continue;
+      n += 1;
+      const d = Math.abs(centers.get(b).get(key) - pct);
+      if (!worst || d > worst.d) worst = { d, key, a: pct, b: centers.get(b).get(key) };
+    }
+    if (!worst) { fails.add(`[手機月亮 ${a}→${b}] 沒有兩邊都看得到月亮的組合`); continue; }
+    console.log(`[手機月亮 ${a}→${b}] ${n} 組，中心 x 最大差 ${worst.d.toFixed(2)}%`);
+    if (worst.d > MOON_SEAM) fails.add(`[手機月亮 ${a}→${b}] 位置跳換：${worst.key} 由 ${worst.a.toFixed(1)}% 到 ${worst.b.toFixed(1)}%（上限差 ${MOON_SEAM}）`);
+  }
+}
+
 /** 展示模式定格截圖。 */
 async function demoStill(browser, server, url, width, at) {
   const { context, page, log } = await open(browser, server, withQuery(url, `demo=1&at=${at}`), width, { fixed: true });
@@ -3071,7 +3357,10 @@ async function check() {
         await sunPathChecks(browser, server, url, 'sunset', fails);
       }
     }
-    if (tones.includes('night')) await moonChecks(browser, server, url, fails);
+    if (tones.includes('night')) {
+      await moonChecks(browser, server, url, fails);
+      await moonLayoutChecks(browser, server, url, fails);
+    }
     if (tones.includes('night') || tones.includes('sunset')) await textOverlapChecks(browser, server, url, tones, fails);
     for (const tone of tones.filter((t) => t === 'dusk' || t === 'night')) {
       await beamCheck(browser, server, url, tone, fails);
@@ -3084,6 +3373,7 @@ async function check() {
       await toggleChecks(browser, server, url, fails);
       await runnerRounds(browser, server, url, fails);
       await liveChecks(browser, server, url, fails);
+      await meltChecks(browser, server, url, fails);
     }
     for (const tone of tones) {
       await pageChecks(browser, server, withQuery(url, toneQuery(tone)), tone, fails, all);

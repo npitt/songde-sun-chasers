@@ -451,27 +451,37 @@ p { margin: 0.4rem 0; }
 .twinkle.t2 { animation-duration: 11s; animation-delay: -7s; }
 @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 /* 月亮：--mp 是升落進度（0 升起、1 落下，由 trial.js 依台灣時間與月相算）。
-   從右側海平線後升起（裁切同日出），在倒數方塊右側、高大的雲左邊升起，一路升高並往右，最後移出右上角。
-   月光帶、碎光都用 --sun-x，所以永遠在月亮正下方 */
+   變數：--sun-x 月亮中心 x（光暈、月光帶、碎光共用，永遠在月亮正下方）、--mr 月亮半徑、
+   --ky 升高的比例（--mp 0.1 → 0.9）、--lift 升高的總距離、--kout 最後離場的比例（--mp 0.9 → 0.97）、
+   --mo 整組的透明度、--gw 倒影（碎光）的寬度。都從海平線後升起（裁切同日出） */
 :where(.scene)[data-tone="night"] > * {
-  --mr: 14px; --ky: clamp(0, (var(--mp) - 0.1) / 0.8, 1); --kout: max(0, (var(--mp) - 0.9) * 10);
-  --sun-x: calc(min(var(--m0), var(--m1)) + (var(--m1) - min(var(--m0), var(--m1))) * var(--kx) + (2 * var(--mr) + 14px) * var(--kout));
+  --ky: clamp(0, (var(--mp) - 0.1) / 0.8, 1); --kout: clamp(0, (var(--mp) - 0.9) / 0.07, 1);
 }
-/* 831 以下固定在一條直線上升降，右側的雲才讓得開；最後往右移出（--mp 到 0.97 時剛好整顆出去）。
-   390–831：倒數卡右緣（中線右 140px）與橫幅右緣的正中間；
-   389 以下卡片右邊放不下，只在卡片下方的天空升到卡底 8px 處 */
-@media (max-width: 831px) { :where(.scene)[data-tone="night"] > * { --mx: calc(75cqw + 70px); --kup: 0px; --sun-x: calc(var(--mx) + (100cqw - var(--mx) + var(--mr) + 2px) / 0.7 * var(--kout)); } }
-@media (max-width: 389px) { :where(.scene)[data-tone="night"] > * { --mr: 11px; --mx: 82cqw; --lift: calc(var(--pad-b) - 215 * var(--u) - 2 * var(--mr) - 11px); } }
-@media (min-width: 592px) { :where(.scene)[data-tone="night"] > * { --mr: 19px; } }
-@media (min-width: 832px) { :where(.scene)[data-tone="night"] > * { --m0: calc(50cqw + 144px + var(--mr)); --m1: calc(100cqw - var(--mr) - 8px); --kx: clamp(0, (var(--mp) - 0.25) / 0.3, 1); } }
-/* 雲移到月亮左邊，最靠右漂移時仍離月亮 6px 以上 */
-@media (max-width: 831px) { :where(.scene)[data-tone="night"] .cloud-a { right: calc(100cqw - var(--mx) + var(--mr) + var(--a) + 6px); } }
-@media (max-width: 591px) { :where(.scene)[data-tone="night"] .cloud-b { display: none; } }
-@media (min-width: 592px) and (max-width: 831px) { :where(.scene)[data-tone="night"] .cloud-a { width: 96px; } }
+/* 831 以下：和日出太陽同一塊天空（倒數卡下方），固定在 70% 直線上升，最高時上緣距卡底 8px，最後原地淡出。
+   倒影以月亮為中心，寬度不超過月亮到右緣的兩倍再扣 16px，所以右側至少留 8px */
+@media (max-width: 831px) {
+  :where(.scene)[data-tone="night"] > * {
+    --sun-x: 70cqw; --mr: clamp(11px, 25cqw - 72px, 14px); --mo: calc(1 - var(--kout)); --kup: 0px;
+    --lift: calc(var(--pad-b) - 215 * var(--u) - 2 * var(--mr) - 11px);
+    --gw: min(460 * var(--u), 2 * (100cqw - var(--sun-x)) - 16px);
+  }
+  /* 雲在月亮右邊，漂到最左時仍離月亮 8px；很窄時放不下 */
+  :where(.scene)[data-tone="night"] .cloud-a { right: calc(var(--a) + 2px); width: min(110px, 100cqw - var(--sun-x) - var(--mr) - 2 * var(--a) - 10px); }
+  :where(.scene)[data-tone="night"] .cloud-b { right: 42cqw; }
+}
+@media (max-width: 359px) { :where(.scene)[data-tone="night"] .cloud-a { display: none; } }
+/* 832 以上：在倒數方塊右側、高大的雲左邊升起，一路升高並往右（--m0 → --m1），最後移出右上角 */
+@media (min-width: 832px) {
+  :where(.scene)[data-tone="night"] > * {
+    --mr: 19px; --mo: 1; --m0: calc(50cqw + 144px + var(--mr)); --m1: calc(100cqw - var(--mr) - 8px); --kx: clamp(0, (var(--mp) - 0.25) / 0.3, 1);
+    --sun-x: calc(min(var(--m0), var(--m1)) + (var(--m1) - min(var(--m0), var(--m1))) * var(--kx) + (2 * var(--mr) + 14px) * max(0, (var(--mp) - 0.9) * 10));
+    --lift: calc(505 * var(--u) - 2 * var(--mr) - 15px); --kup: calc(2 * var(--mr) * max(0, (var(--mp) - 0.9) * 10)); --gw: calc(460 * var(--u));
+  }
+}
 @media (min-width: 900px) { :where(.scene)[data-tone="night"] > * { --mr: 23px; --m0: calc(50cqw + 296px); --kx: clamp(0, (var(--mp) - 0.4) / 0.5, 1); } }
 :where(.scene)[data-tone="night"] .sun {
-  top: 100%;
-  transform: translateY(calc(var(--mr) + 1px - (2 * var(--mr) + 4px) * min(1, var(--mp) * 10) - var(--lift, calc(505 * var(--u) - 2 * var(--mr) - 15px)) * var(--ky) - var(--kup, calc(2 * var(--mr))) * var(--kout)));
+  top: 100%; opacity: var(--mo);
+  transform: translateY(calc(var(--mr) + 1px - (2 * var(--mr) + 4px) * min(1, var(--mp) * 10) - var(--lift) * var(--ky) - var(--kup)));
 }
 :where(.scene)[data-tone="night"] .sun i { display: none; }
 :where(.scene)[data-tone="night"] .moon { display: block; position: absolute; width: calc(2 * var(--mr)); height: calc(2 * var(--mr)); transform: translate(-50%, -50%); overflow: visible; filter: drop-shadow(0 0 5px #dfe8ff66); }
@@ -481,9 +491,6 @@ p { margin: 0.4rem 0; }
 .scene[data-tone="night"][data-no-moon] :is(.moon, .path, .sunglint, .gold), .scene[data-tone="night"][data-no-moon] .sun::before { display: none; }
 :where(.scene)[data-tone="night"] .sun::before { width: calc(var(--mr) * 7); height: calc(var(--mr) * 7); opacity: var(--lit, 0.9); background: radial-gradient(closest-side, #cfdcff73 0%, #b4c6ff38 34%, #9fb4ff14 66%, #9fb4ff00 100%); }
 @media (min-width: 900px) { :where(.scene)[data-tone="night"] .sun::before { width: 230px; height: 230px; } }
-/* 副標排成一行時右邊很窄：升到副標下方就好 */
-@media (min-width: 475px) and (max-width: 591px) { .scene[data-tone="night"] > * { --lift: calc(505 * var(--u) - 134px); } }
-@media (min-width: 592px) and (max-width: 831px) { .scene[data-tone="night"] > * { --lift: calc(505 * var(--u) - 144px); } }
 :where(.scene)[data-tone="night"] .cloud img { filter: url(#night-cloud); }
 :where(.scene)[data-tone="night"] .headland { filter: url(#night-land); }
 :where(.scene)[data-tone="night"] .sea { filter: brightness(0.42) saturate(0.75) hue-rotate(14deg); }
@@ -495,17 +502,17 @@ p { margin: 0.4rem 0; }
 /* 月亮下方的銀白反光帶，亮度跟著月相 */
 :where(.scene)[data-tone="night"] .path {
   display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - 70px); width: 140px;
-  mix-blend-mode: screen; opacity: var(--lit, 0.9);
+  mix-blend-mode: screen; opacity: calc(var(--lit, 0.9) * var(--mo));
   background: radial-gradient(ellipse 50% 120% at 50% 0, #cddcffb3, #a8bcf04d 55%, #a8bcf000 100%);
   clip-path: polygon(40% 0, 60% 0, 88% 100%, 12% 100%);
   -webkit-mask-image: repeating-linear-gradient(#000 0 2px, #0003 2px 5px, #000 5px 6px, #0000 6px 9px); mask-image: repeating-linear-gradient(#000 0 2px, #0003 2px 5px, #000 5px 6px, #0000 6px 9px);
 }
-:where(.scene)[data-tone="night"] .sunglint { filter: grayscale(1) sepia(0.4) hue-rotate(180deg) brightness(1.1); mix-blend-mode: screen; opacity: calc(var(--lit, 0.9) * 0.85); }
+:where(.scene)[data-tone="night"] .sunglint { left: calc(var(--sun-x) - var(--gw) / 2); width: var(--gw); filter: grayscale(1) sepia(0.4) hue-rotate(180deg) brightness(1.1); mix-blend-mode: screen; opacity: calc(var(--lit, 0.9) * 0.85 * var(--mo)); }
 @media (max-width: 591px) {
   :where(.scene)[data-tone="night"] .path { display: none; }
   :where(.scene)[data-tone="night"] .gold {
-    display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - 150 * var(--u)); width: calc(300 * var(--u));
-    opacity: calc(var(--lit, 0.9) * 0.75); filter: drop-shadow(0 0 2px #a8bcf0b3);
+    display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - min(300 * var(--u), var(--gw)) / 2); width: min(300 * var(--u), var(--gw));
+    opacity: calc(var(--lit, 0.9) * 0.75 * var(--mo)); filter: drop-shadow(0 0 2px #a8bcf0b3);
     -webkit-mask-image: radial-gradient(ellipse 46% 108% at 50% 0, #000 25%, #0007 65%, #0000 100%); mask-image: radial-gradient(ellipse 46% 108% at 50% 0, #000 25%, #0007 65%, #0000 100%);
   }
   :where(.scene)[data-tone="night"] .gold rect { fill: #aec2f4; }
@@ -609,7 +616,8 @@ p { margin: 0.4rem 0; }
 :where(.scene)[data-tone="dusk"] .glow { opacity: 0.3; }
 
 /* 雲：手機放在倒數卡下方的天空兩側（右邊那朵讓開太陽），寬版放在文字兩側 */
-.west .cloud { bottom: auto; --a: 6px; }
+/* 日落與黃昏是同一朵雲：漂移跟著整個展示的時間走（--t0），換場時才不會跳位 */
+.west .cloud { bottom: auto; --a: 6px; animation-delay: calc(var(--d) + var(--t0, 0s)); }
 .west .w-a { --t: 140s; --d: -40s; right: 8px; top: calc(100% - var(--pad-b) + 4px); width: min(62px, 33.3cqw - 40px); }
 .west .w-b { --t: 170s; --d: -90s; left: 27cqw; top: calc(100% - var(--pad-b) + 7px); width: 60px; }
 @media (min-width: 592px) {
@@ -818,13 +826,28 @@ p { margin: 0.4rem 0; }
 }
 
 /* ── 展示模式換場（1.5 秒）：天空交融；中遠景先退入天色（0–0.7s），下一景再出現（0.8–1.5s），
-   所以任何一刻最多一顆太陽。路面是新的蓋在舊的上面淡入，蓋滿後才收掉舊的，不會透明。
+   所以任何一刻最多一顆太陽（日落 → 黃昏例外，見下面的 .melt）。路面是新的蓋在舊的上面淡入，蓋滿後才收掉舊的，不會透明。
    離場時間從這一段開始算（每段 9 秒），?at= 才能定格在換場中途 ── */
 .part-sky.enter { animation: scene-in 1.5s linear both; }
 .part-far { animation: scene-out 0.7s linear 9s forwards; }
 .part-far.enter { animation: scene-in 0.7s linear 0.8s backwards, scene-out 0.7s linear 9s forwards; }
 .part-road { animation: scene-out 0.5s linear 10s forwards; }
 .part-road.enter { animation: scene-in 1s linear backwards, scene-out 0.5s linear 10s forwards; }
+/* 日落 → 黃昏是同一片山、田、鐵道與路，不退景：中遠景與路面用同一段 1.5 秒交叉淡化。
+   plus-lighter 讓「舊的 1→0」加「新的 0→1」剛好等於兩張圖的線性混合（半透明的霞光、雲、暮色也不會疊兩份），
+   山、火車、雲、路在兩景的位置相同，所以看到的只是同一景逐漸變暗、燈漸亮。天空沿用上面的 .part-sky.enter */
+.melt { isolation: isolate; }
+@supports (mix-blend-mode: plus-lighter) {
+  .part-far.enter:where([data-tone="sunset"]) { animation: scene-in 0.7s linear 0.8s backwards, scene-out 1.5s linear 9s forwards; }
+  .part-road.enter:where([data-tone="sunset"]) { animation: scene-in 1s linear backwards, scene-out 1.5s linear 9s forwards; }
+  .part-far.enter:where([data-tone="dusk"]) { animation: scene-in 1.5s linear backwards, scene-out 0.7s linear 9s forwards; mix-blend-mode: plus-lighter; }
+  .part-road.enter:where([data-tone="dusk"]) { animation: scene-in 1.5s linear backwards, scene-out 0.5s linear 10s forwards; mix-blend-mode: plus-lighter; }
+}
+/* 不支援 plus-lighter 時：新的先蓋滿（1 秒），再收掉舊的 */
+@supports not (mix-blend-mode: plus-lighter) {
+  .part-far.enter:where([data-tone="sunset"]) { animation: scene-in 0.7s linear 0.8s backwards, scene-out 0.5s linear 10s forwards; }
+  .part-far.enter:where([data-tone="dusk"]) { animation: scene-in 1s linear backwards, scene-out 0.7s linear 9s forwards; }
+}
 /* 海平線以下平時被海或田蓋住；換場時中遠景退掉，露出的是接近該景色調的薄霧，才不會閃一片亮色 */
 .part-sky::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(100% * 216 / 720); background: linear-gradient(var(--h0), var(--h1) 24%, var(--h2) 52%); }
 .part-sky[data-tone="sunrise"] { --h0: #ffd482; --h1: #6f7aa4; --h2: #3a6189; }
@@ -882,7 +905,7 @@ p { margin: 0.4rem 0; }
 /* 減少動態效果：跑者仍慢慢跑、雲極慢移動，其他停下，車停在路邊 */
 @media (prefers-reduced-motion: reduce) {
   .track, .foam .track, .pulse, .bob, .headland picture, .birds, .birds path, .car, .car-lean, .car .car-wheel, .running, .drinking, .beam-fade { animation: none; }
-  .cloud { animation-duration: calc(var(--t) * 5); animation-delay: calc(var(--d) * 5); }
+  .cloud, .west .cloud { animation-duration: calc(var(--t) * 5); animation-delay: calc(var(--d) * 5 + var(--t0, 0s)); }
   .runner { animation: runner-slow 70s linear -14s infinite; }
   .pose { --c: 1.2s; }
   .twinkle, .car .beam, .runner .beam, [data-rising] .sun, [data-rising] .gold, [data-rising] .sunglint, [data-rising] .glow, [data-rising] .sky::before, [data-rising] .sky::after, [data-rising] .layer.rim, [data-rising] .glint, [data-rising] .veil, [data-rising] .layer.dim, [data-rising] .train .dim, .hero .evening { animation: none !important; }
