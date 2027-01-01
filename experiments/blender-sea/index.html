@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>橫幅試做：白天海邊</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="trial.css">
+  <script src="trial.js" defer></script>
+</head>
+<body>
+<main>
+  <section class="hero" aria-labelledby="team" data-tone="day">
+    <!-- 風景由 trial.js 依時段從下面的 template 建立，插在車的前面（展示模式另外拆成天空、中遠景、路面三層） -->
+    <!-- 人車層：換時段也是同一組元素 -->
+    <div class="scenery actors" aria-hidden="true">
+      <!-- 路燈（夜晚） -->
+      <div class="posts">
+        <div class="post">
+          <i class="cone"></i><i class="pool"></i>
+          <svg viewBox="0 0 30 84">
+            <path class="edge" d="M5.5 82 L6.6 16 Q7 6 18 6 L22 6.4"/>
+            <path class="pole" d="M5.5 82 L6.6 16 Q7 6 18 6 L22 6.4"/>
+            <path class="rim" d="M6.9 80 L7.9 17 Q8.4 8.4 16 7.4"/>
+            <path class="base" d="M2.6 83 L3.6 74 L7.6 74 L8.6 83 Z"/>
+            <path class="bulb" d="M20.4 8.6 Q24 13 27.6 8.6 Z"/>
+            <path class="shade" d="M19 9 Q19.6 3.6 24 3.6 Q28.4 3.6 29 9 Z"/>
+          </svg>
+          <i class="halo"></i>
+        </div>
+        <div class="post">
+          <i class="cone"></i><i class="pool"></i>
+          <svg viewBox="0 0 30 84">
+            <path class="edge" d="M5.5 82 L6.6 16 Q7 6 18 6 L22 6.4"/>
+            <path class="pole" d="M5.5 82 L6.6 16 Q7 6 18 6 L22 6.4"/>
+            <path class="rim" d="M6.9 80 L7.9 17 Q8.4 8.4 16 7.4"/>
+            <path class="base" d="M2.6 83 L3.6 74 L7.6 74 L8.6 83 Z"/>
+            <path class="bulb" d="M20.4 8.6 Q24 13 27.6 8.6 Z"/>
+            <path class="shade" d="M19 9 Q19.6 3.6 24 3.6 Q28.4 3.6 29 9 Z"/>
+          </svg>
+          <i class="halo"></i>
+        </div>
+      </div>
+      <!-- 車在靠海的後車道，跑者在前面的路肩 -->
+      <div class="car">
+        <span class="shadow"></span>
+        <span class="beam"></span>
+        <div class="car-lean">
+          <img class="car-body" src="layers/car-body.webp" alt="">
+          <img class="car-gloss" alt="">
+          <!-- 夜裡車頂與窗沿的一線冷光 -->
+          <svg class="car-edge" viewBox="0 0 300 113"><path d="M21 20 Q25 13.5 36 12 Q108 4.5 172 10.5 L186 16 L216 40"/><path d="M19 49.8 L213 48.8"/></svg>
+          <i class="lamp tail"></i><i class="lamp head"></i>
+        </div>
+        <img class="car-wheel rear" src="layers/car-wheel.webp" alt="">
+        <img class="car-wheel front" src="layers/car-wheel.webp" alt="">
+      </div>
+    </div>
+    <!-- 日落時路面與車的暮色（在車之上、跑者之下，跑者才不會跟著變灰） -->
+    <div class="evening" aria-hidden="true"></div>
+    <div class="scenery front" aria-hidden="true">
+      <div class="runner">
+        <span class="shadow"></span>
+        <span class="beam-fade"><span class="beam"></span></span>
+        <svg viewBox="0 0 40 48">
+          <!-- 跑步六格輪流（由腳本依關節角度算出座標） -->
+          <g class="running">
+            <g class="pose p1"><g class="far"><path class="skin-d" stroke-width="2.9" d="M21.5 16.9 L23.6 22.5 L29.3 21.2"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 16.9 L23.6 22.5 L29.3 21.2"/><circle class="skin-f" cx="29.3" cy="21.2" r="1.6"/></g><g class="far"><path class="skin-d" stroke-width="3.5" d="M18.0 26.3 L15.4 35.5 L6.4 32.0"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 26.3 L15.4 35.5 L6.4 32.0"/><path class="reflect" d="M9.4 34.6 L10.5 31.6"/><path class="short-d" stroke-width="5.2" d="M18.0 26.3 L16.3 32.0"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 26.3 L16.3 32.0"/><path class="shoe" d="M5.8 32.5 L7.8 35.7"/><path class="sole" d="M5.4 33.8 L8.0 37.0"/></g><path class="skin-d" stroke-width="3.5" d="M18.0 26.3 L22.8 34.6 L25.4 43.8"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 26.3 L22.8 34.6 L25.4 43.8"/><path class="reflect" d="M26.3 39.9 L23.2 40.7"/><path class="short-d" stroke-width="5.2" d="M18.0 26.3 L21.0 31.5"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 26.3 L21.0 31.5"/><path class="shoe" d="M24.8 44.3 L29.0 43.6"/><path class="sole" d="M24.4 45.6 L29.2 44.9"/><path class="shorts" d="M14.5 26.9 L16.3 22.3 L21.9 24.5 L20.1 28.6Z"/><path class="vest" d="M16.0 23.2 L17.3 18.4 L19.1 15.0 L22.4 14.8 L24.4 16.8 L24.2 20.8 L21.5 25.3Z"/><path class="vest-d" d="M16.0 23.2 L17.3 18.4 L19.1 15.0 L19.7 18.6 L18.9 22.3 L19.6 24.6Z"/><path class="stripe" d="M17.1 19.6 L23.5 21.6"/><path class="reflect sash" d="M18.7 15.9 L21.1 24.0"/><path class="skin-d" stroke-width="2.8" d="M22.2 15.3 L24.0 10.7"/><g transform="rotate(4 24.0 10.7)"><circle class="skin-f" cx="24.0" cy="10.7" r="4.3"/><path class="hair" d="M19.6 10.1 Q19.0 14.1 22.0 14.3 Q21.6 11.5 23.4 9.3Z"/><path class="cap" d="M19.4 9.9 Q20.0 5.1 24.6 5.7 Q28.0 6.3 28.2 9.1Z"/><path class="brim" d="M27.4 8.9 L31.0 9.5"/><circle class="eye" cx="26.2" cy="11.2" r=".65"/></g><path class="skin-d" stroke-width="2.9" d="M21.5 16.9 L18.7 22.2 L23.5 25.5"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 16.9 L18.7 22.2 L23.5 25.5"/><circle class="skin-f" cx="23.5" cy="25.5" r="1.6"/></g>
+            <g class="pose p2"><g class="far"><path class="skin-d" stroke-width="2.9" d="M21.5 14.8 L20.0 20.6 L25.3 22.8"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 14.8 L20.0 20.6 L25.3 22.8"/><circle class="skin-f" cx="25.3" cy="22.8" r="1.6"/></g><g class="far"><path class="skin-d" stroke-width="3.5" d="M18.0 24.2 L21.0 33.3 L11.4 33.3"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 24.2 L21.0 33.3 L11.4 33.3"/><path class="reflect" d="M15.2 34.7 L15.2 31.5"/><path class="short-d" stroke-width="5.2" d="M18.0 24.2 L19.9 29.9"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 24.2 L19.9 29.9"/><path class="shoe" d="M10.8 33.8 L13.5 36.6"/><path class="sole" d="M10.4 35.1 L13.7 37.9"/></g><path class="skin-d" stroke-width="3.5" d="M18.0 24.2 L19.0 33.7 L15.1 42.5"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 24.2 L19.0 33.7 L15.1 42.5"/><path class="reflect" d="M18.3 39.8 L15.3 38.5"/><path class="short-d" stroke-width="5.2" d="M18.0 24.2 L18.6 30.2"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 24.2 L18.6 30.2"/><path class="shoe" d="M14.5 43.0 L18.6 43.8"/><path class="sole" d="M14.1 44.3 L18.8 45.1"/><path class="shorts" d="M14.5 24.9 L16.3 20.3 L21.9 22.4 L20.1 26.5Z"/><path class="vest" d="M16.0 21.1 L17.3 16.3 L19.1 12.9 L22.4 12.7 L24.4 14.8 L24.2 18.7 L21.5 23.2Z"/><path class="vest-d" d="M16.0 21.1 L17.3 16.3 L19.1 12.9 L19.7 16.5 L18.9 20.2 L19.6 22.5Z"/><path class="stripe" d="M17.1 17.5 L23.5 19.5"/><path class="reflect sash" d="M18.5 13.9 L23.3 20.6"/><path class="skin-d" stroke-width="2.8" d="M22.2 13.2 L24.0 8.6"/><g transform="rotate(4 24.0 8.6)"><circle class="skin-f" cx="24.0" cy="8.6" r="4.3"/><path class="hair" d="M19.6 8.0 Q19.0 12.0 22.0 12.2 Q21.6 9.4 23.4 7.2Z"/><path class="cap" d="M19.4 7.8 Q20.0 3.0 24.6 3.6 Q28.0 4.2 28.2 7.0Z"/><path class="brim" d="M27.4 6.8 L31.0 7.4"/><circle class="eye" cx="26.2" cy="9.1" r=".65"/></g><path class="skin-d" stroke-width="2.9" d="M21.5 14.8 L21.3 20.8 L27.0 21.8"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 14.8 L21.3 20.8 L27.0 21.8"/><circle class="skin-f" cx="27.0" cy="21.8" r="1.6"/></g>
+            <g class="pose p3"><g class="far"><path class="skin-d" stroke-width="2.9" d="M21.5 15.6 L17.6 20.2 L21.5 24.5"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 15.6 L17.6 20.2 L21.5 24.5"/><circle class="skin-f" cx="21.5" cy="24.5" r="1.6"/></g><g class="far"><path class="skin-d" stroke-width="3.5" d="M18.0 25.0 L24.4 32.1 L24.1 41.7"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 25.0 L24.4 32.1 L24.1 41.7"/><path class="reflect" d="M26.1 38.1 L22.9 38.0"/><path class="short-d" stroke-width="5.2" d="M18.0 25.0 L22.0 29.5"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 25.0 L22.0 29.5"/><path class="shoe" d="M23.5 42.2 L27.7 42.2"/><path class="sole" d="M23.1 43.5 L27.9 43.5"/></g><path class="skin-d" stroke-width="3.5" d="M18.0 25.0 L13.8 33.6 L6.7 40.0"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 25.0 L13.8 33.6 L6.7 40.0"/><path class="reflect" d="M10.6 38.7 L8.5 36.3"/><path class="short-d" stroke-width="5.2" d="M18.0 25.0 L15.4 30.4"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 25.0 L15.4 30.4"/><path class="shoe" d="M6.1 40.5 L9.8 42.2"/><path class="sole" d="M5.7 41.8 L10.0 43.5"/><path class="shorts" d="M14.5 25.7 L16.3 21.1 L21.9 23.2 L20.1 27.3Z"/><path class="vest" d="M16.0 21.9 L17.3 17.1 L19.1 13.7 L22.4 13.6 L24.4 15.6 L24.2 19.5 L21.5 24.1Z"/><path class="vest-d" d="M16.0 21.9 L17.3 17.1 L19.1 13.7 L19.7 17.3 L18.9 21.0 L19.6 23.3Z"/><path class="stripe" d="M17.1 18.4 L23.5 20.3"/><path class="reflect sash" d="M19.5 14.3 L22.0 22.5"/><path class="skin-d" stroke-width="2.8" d="M22.2 14.0 L24.0 9.4"/><g transform="rotate(4 24.0 9.4)"><circle class="skin-f" cx="24.0" cy="9.4" r="4.3"/><path class="hair" d="M19.6 8.8 Q19.0 12.8 22.0 13.0 Q21.6 10.2 23.4 8.0Z"/><path class="cap" d="M19.4 8.6 Q20.0 3.8 24.6 4.4 Q28.0 5.0 28.2 7.8Z"/><path class="brim" d="M27.4 7.6 L31.0 8.2"/><circle class="eye" cx="26.2" cy="9.9" r=".65"/></g><path class="skin-d" stroke-width="2.9" d="M21.5 15.6 L24.6 20.7 L29.9 18.4"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 15.6 L24.6 20.7 L29.9 18.4"/><circle class="skin-f" cx="29.9" cy="18.4" r="1.6"/></g>
+            <g class="pose p4"><g class="far"><path class="skin-d" stroke-width="2.9" d="M21.5 16.9 L18.7 22.2 L23.5 25.5"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 16.9 L18.7 22.2 L23.5 25.5"/><circle class="skin-f" cx="23.5" cy="25.5" r="1.6"/></g><g class="far"><path class="skin-d" stroke-width="3.5" d="M18.0 26.3 L22.8 34.6 L25.4 43.8"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 26.3 L22.8 34.6 L25.4 43.8"/><path class="reflect" d="M26.3 39.9 L23.2 40.7"/><path class="short-d" stroke-width="5.2" d="M18.0 26.3 L21.0 31.5"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 26.3 L21.0 31.5"/><path class="shoe" d="M24.8 44.3 L29.0 43.6"/><path class="sole" d="M24.4 45.6 L29.2 44.9"/></g><path class="skin-d" stroke-width="3.5" d="M18.0 26.3 L15.4 35.5 L6.4 32.0"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 26.3 L15.4 35.5 L6.4 32.0"/><path class="reflect" d="M9.4 34.6 L10.5 31.6"/><path class="short-d" stroke-width="5.2" d="M18.0 26.3 L16.3 32.0"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 26.3 L16.3 32.0"/><path class="shoe" d="M5.8 32.5 L7.8 35.7"/><path class="sole" d="M5.4 33.8 L8.0 37.0"/><path class="shorts" d="M14.5 26.9 L16.3 22.3 L21.9 24.5 L20.1 28.6Z"/><path class="vest" d="M16.0 23.2 L17.3 18.4 L19.1 15.0 L22.4 14.8 L24.4 16.8 L24.2 20.8 L21.5 25.3Z"/><path class="vest-d" d="M16.0 23.2 L17.3 18.4 L19.1 15.0 L19.7 18.6 L18.9 22.3 L19.6 24.6Z"/><path class="stripe" d="M17.1 19.6 L23.5 21.6"/><path class="reflect sash" d="M19.5 15.6 L22.0 23.7"/><path class="skin-d" stroke-width="2.8" d="M22.2 15.3 L24.0 10.7"/><g transform="rotate(4 24.0 10.7)"><circle class="skin-f" cx="24.0" cy="10.7" r="4.3"/><path class="hair" d="M19.6 10.1 Q19.0 14.1 22.0 14.3 Q21.6 11.5 23.4 9.3Z"/><path class="cap" d="M19.4 9.9 Q20.0 5.1 24.6 5.7 Q28.0 6.3 28.2 9.1Z"/><path class="brim" d="M27.4 8.9 L31.0 9.5"/><circle class="eye" cx="26.2" cy="11.2" r=".65"/></g><path class="skin-d" stroke-width="2.9" d="M21.5 16.9 L23.6 22.5 L29.3 21.2"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 16.9 L23.6 22.5 L29.3 21.2"/><circle class="skin-f" cx="29.3" cy="21.2" r="1.6"/></g>
+            <g class="pose p5"><g class="far"><path class="skin-d" stroke-width="2.9" d="M21.5 14.8 L21.3 20.8 L27.0 21.8"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 14.8 L21.3 20.8 L27.0 21.8"/><circle class="skin-f" cx="27.0" cy="21.8" r="1.6"/></g><g class="far"><path class="skin-d" stroke-width="3.5" d="M18.0 24.2 L19.0 33.7 L15.1 42.5"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 24.2 L19.0 33.7 L15.1 42.5"/><path class="reflect" d="M18.3 39.8 L15.3 38.5"/><path class="short-d" stroke-width="5.2" d="M18.0 24.2 L18.6 30.2"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 24.2 L18.6 30.2"/><path class="shoe" d="M14.5 43.0 L18.6 43.8"/><path class="sole" d="M14.1 44.3 L18.8 45.1"/></g><path class="skin-d" stroke-width="3.5" d="M18.0 24.2 L21.0 33.3 L11.4 33.3"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 24.2 L21.0 33.3 L11.4 33.3"/><path class="reflect" d="M15.2 34.7 L15.2 31.5"/><path class="short-d" stroke-width="5.2" d="M18.0 24.2 L19.9 29.9"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 24.2 L19.9 29.9"/><path class="shoe" d="M10.8 33.8 L13.5 36.6"/><path class="sole" d="M10.4 35.1 L13.7 37.9"/><path class="shorts" d="M14.5 24.9 L16.3 20.3 L21.9 22.4 L20.1 26.5Z"/><path class="vest" d="M16.0 21.1 L17.3 16.3 L19.1 12.9 L22.4 12.7 L24.4 14.8 L24.2 18.7 L21.5 23.2Z"/><path class="vest-d" d="M16.0 21.1 L17.3 16.3 L19.1 12.9 L19.7 16.5 L18.9 20.2 L19.6 22.5Z"/><path class="stripe" d="M17.1 17.5 L23.5 19.5"/><path class="reflect sash" d="M18.5 13.9 L23.3 20.6"/><path class="skin-d" stroke-width="2.8" d="M22.2 13.2 L24.0 8.6"/><g transform="rotate(4 24.0 8.6)"><circle class="skin-f" cx="24.0" cy="8.6" r="4.3"/><path class="hair" d="M19.6 8.0 Q19.0 12.0 22.0 12.2 Q21.6 9.4 23.4 7.2Z"/><path class="cap" d="M19.4 7.8 Q20.0 3.0 24.6 3.6 Q28.0 4.2 28.2 7.0Z"/><path class="brim" d="M27.4 6.8 L31.0 7.4"/><circle class="eye" cx="26.2" cy="9.1" r=".65"/></g><path class="skin-d" stroke-width="2.9" d="M21.5 14.8 L20.0 20.6 L25.3 22.8"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 14.8 L20.0 20.6 L25.3 22.8"/><circle class="skin-f" cx="25.3" cy="22.8" r="1.6"/></g>
+            <g class="pose p6"><g class="far"><path class="skin-d" stroke-width="2.9" d="M21.5 15.6 L24.6 20.7 L29.9 18.4"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 15.6 L24.6 20.7 L29.9 18.4"/><circle class="skin-f" cx="29.9" cy="18.4" r="1.6"/></g><g class="far"><path class="skin-d" stroke-width="3.5" d="M18.0 25.0 L13.8 33.6 L6.7 40.0"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 25.0 L13.8 33.6 L6.7 40.0"/><path class="reflect" d="M10.6 38.7 L8.5 36.3"/><path class="short-d" stroke-width="5.2" d="M18.0 25.0 L15.4 30.4"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 25.0 L15.4 30.4"/><path class="shoe" d="M6.1 40.5 L9.8 42.2"/><path class="sole" d="M5.7 41.8 L10.0 43.5"/></g><path class="skin-d" stroke-width="3.5" d="M18.0 25.0 L24.4 32.1 L24.1 41.7"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 25.0 L24.4 32.1 L24.1 41.7"/><path class="reflect" d="M26.1 38.1 L22.9 38.0"/><path class="short-d" stroke-width="5.2" d="M18.0 25.0 L22.0 29.5"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 25.0 L22.0 29.5"/><path class="shoe" d="M23.5 42.2 L27.7 42.2"/><path class="sole" d="M23.1 43.5 L27.9 43.5"/><path class="shorts" d="M14.5 25.7 L16.3 21.1 L21.9 23.2 L20.1 27.3Z"/><path class="vest" d="M16.0 21.9 L17.3 17.1 L19.1 13.7 L22.4 13.6 L24.4 15.6 L24.2 19.5 L21.5 24.1Z"/><path class="vest-d" d="M16.0 21.9 L17.3 17.1 L19.1 13.7 L19.7 17.3 L18.9 21.0 L19.6 23.3Z"/><path class="stripe" d="M17.1 18.4 L23.5 20.3"/><path class="reflect sash" d="M19.5 14.3 L22.0 22.5"/><path class="skin-d" stroke-width="2.8" d="M22.2 14.0 L24.0 9.4"/><g transform="rotate(4 24.0 9.4)"><circle class="skin-f" cx="24.0" cy="9.4" r="4.3"/><path class="hair" d="M19.6 8.8 Q19.0 12.8 22.0 13.0 Q21.6 10.2 23.4 8.0Z"/><path class="cap" d="M19.4 8.6 Q20.0 3.8 24.6 4.4 Q28.0 5.0 28.2 7.8Z"/><path class="brim" d="M27.4 7.6 L31.0 8.2"/><circle class="eye" cx="26.2" cy="9.9" r=".65"/></g><path class="skin-d" stroke-width="2.9" d="M21.5 15.6 L17.6 20.2 L21.5 24.5"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M21.5 15.6 L17.6 20.2 L21.5 24.5"/><circle class="skin-f" cx="21.5" cy="24.5" r="1.6"/></g>
+          </g>
+          <!-- 停下喝水 -->
+          <g class="drinking"><g class="far"><path class="skin-d" stroke-width="3.5" d="M18.0 26.6 L20.3 35.9 L21.0 45.5"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 26.6 L20.3 35.9 L21.0 45.5"/><path class="reflect" d="M22.6 41.7 L19.5 42.0"/><path class="short-d" stroke-width="5.2" d="M18.0 26.6 L19.5 32.4"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 26.6 L19.5 32.4"/><path class="shoe" d="M20.4 46.0 L24.6 45.7"/><path class="sole" d="M20.0 47.3 L24.8 47.0"/></g><g class="far"><path class="skin-d" stroke-width="2.9" d="M18.3 17.0 L13.2 22.0 L17.0 26.0"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M18.3 17.0 L13.2 22.0 L17.0 26.0"/></g><path class="skin-d" stroke-width="3.5" d="M18.0 26.6 L17.3 36.2 L16.7 45.8"/><path class="skin" stroke-width="2.2" transform="translate(.55 -.45)" d="M18.0 26.6 L17.3 36.2 L16.7 45.8"/><path class="reflect" d="M18.8 42.2 L15.6 42.0"/><path class="short-d" stroke-width="5.2" d="M18.0 26.6 L17.6 32.6"/><path class="short" stroke-width="3.2" transform="translate(.55 -.45)" d="M18.0 26.6 L17.6 32.6"/><path class="shoe" d="M16.1 46.3 L20.3 46.3"/><path class="sole" d="M15.7 47.6 L20.5 47.6"/><path class="shorts" d="M14.9 28.3 L15.1 23.6 L21.1 23.8 L20.8 28.0Z"/><path class="vest" d="M15.1 24.5 L14.7 19.8 L15.4 16.1 L18.4 15.0 L21.0 16.2 L22.0 19.8 L21.0 24.7Z"/><path class="vest-d" d="M15.1 24.5 L14.7 19.8 L15.4 16.1 L17.1 19.2 L17.5 22.8 L19.0 24.6Z"/><path class="stripe" d="M15.0 20.9 L21.7 20.7"/><path class="reflect sash" d="M15.8 16.7 L21.5 23.1"/><path class="skin-d" stroke-width="2.8" d="M18.4 15.4 L18.8 10.6"/><g transform="rotate(-18 18.8 10.6)"><circle class="skin-f" cx="18.8" cy="10.6" r="4.3"/><path class="hair" d="M14.4 10.0 Q13.8 14.0 16.8 14.2 Q16.4 11.4 18.2 9.2Z"/><path class="cap" d="M14.2 9.8 Q14.8 5.0 19.4 5.6 Q22.8 6.2 23.0 9.0Z"/><path class="brim" d="M22.2 8.8 L25.8 9.4"/><circle class="eye" cx="21.0" cy="11.1" r=".65"/></g><path class="bottle" d="M25.6 14.6 L22.4 9.6"/><path class="bottle-cap" d="M22.4 9.6 L21.6 8.6"/><path class="skin-d" stroke-width="2.9" d="M18.3 17.0 L24.0 20.5 L25.0 13.2"/><path class="skin" stroke-width="1.8" transform="translate(.55 -.45)" d="M18.3 17.0 L24.0 20.5 L25.0 13.2"/><circle class="skin-f" cx="25" cy="13.2" r="1.7"/></g>
+        </svg>
+        <i class="headlamp"></i><i class="backlight"></i>
+      </div>
+    </div>
+    <svg class="tones" aria-hidden="true" width="0" height="0">
+        <!-- 雙色調：依明暗換色 -->
+        <filter id="dawn-land" color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values=".21 .72 .07 0 0 .21 .72 .07 0 0 .21 .72 .07 0 0 0 0 0 1 0"/>
+          <feComponentTransfer><feFuncR type="table" tableValues=".11 .2 .35 .57 .84"/><feFuncG type="table" tableValues=".12 .2 .32 .46 .63"/><feFuncB type="table" tableValues=".29 .43 .6 .7 .72"/></feComponentTransfer>
+        </filter>
+        <filter id="night-cloud" color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values=".21 .72 .07 0 0 .21 .72 .07 0 0 .21 .72 .07 0 0 0 0 0 1 0"/>
+          <feComponentTransfer><feFuncR type="table" tableValues=".05 .07 .09 .12 .2 .44"/><feFuncG type="table" tableValues=".07 .1 .13 .18 .28 .54"/><feFuncB type="table" tableValues=".15 .2 .26 .34 .46 .72"/></feComponentTransfer>
+        </filter>
+        <filter id="night-land" color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values=".21 .72 .07 0 0 .21 .72 .07 0 0 .21 .72 .07 0 0 0 0 0 1 0"/>
+          <feComponentTransfer><feFuncR type="table" tableValues=".02 .04 .07 .13 .2"/><feFuncG type="table" tableValues=".04 .07 .12 .2 .3"/><feFuncB type="table" tableValues=".1 .16 .24 .36 .48"/></feComponentTransfer>
+        </filter>
+      </svg>
+    <template id="scene-sea">
+    <div class="scenery scene sea-side" aria-hidden="true">
+      <div class="sky"></div>
+      <!-- 日出：沿海平線往兩側擴散的光暈 -->
+      <div class="glow"></div>
+      <!-- 夜晚的星星由 trial.js 撒在文字以外的天空 -->
+      <svg class="stars"></svg>
+      <!-- 裁切容器的下緣就是海平線，太陽不會蓋到海面 -->
+      <div class="sunbox">
+        <div class="sun"><i></i>
+          <svg class="moon" viewBox="-2 -2 104 104">
+            <circle class="moon-dark" cx="50" cy="50" r="50"/>
+            <path class="moon-lit"/>
+          </svg>
+        </div>
+      </div>
+      <!-- data-layer 的圖由 trial.js 依時段給網址，一個時段只下載自己那張 -->
+      <div class="clouds">
+        <div class="cloud cloud-a"><img data-layer="cloud-a" alt=""></div>
+        <div class="cloud cloud-b"><img data-layer="cloud-b" alt=""></div>
+        <div class="cloud cloud-c"><img data-layer="cloud-c" alt=""></div>
+      </div>
+      <div class="layer headland">
+        <picture><source media="(min-width: 592px)" srcset="layers/headland-desktop.webp"><img src="layers/headland-mobile.webp" alt=""></picture>
+      </div>
+      <div class="mist"></div>
+      <!-- 循環圖層各三份並排，寬橫幅也不露空隙 -->
+      <div class="layer sea"><div class="track">
+        <picture><source media="(min-width: 592px)" srcset="layers/sea-desktop.webp"><img src="layers/sea-mobile.webp" alt=""></picture>
+        <picture><source media="(min-width: 592px)" srcset="layers/sea-desktop.webp"><img src="layers/sea-mobile.webp" alt=""></picture>
+        <picture><source media="(min-width: 592px)" srcset="layers/sea-desktop.webp"><img src="layers/sea-mobile.webp" alt=""></picture>
+      </div></div>
+      <div class="tint"></div>
+      <div class="layer ripple"><div class="pulse"><div class="track">
+        <picture><source media="(min-width: 592px)" srcset="layers/ripple-desktop.webp"><img src="layers/ripple-mobile.webp" alt=""></picture>
+        <picture><source media="(min-width: 592px)" srcset="layers/ripple-desktop.webp"><img src="layers/ripple-mobile.webp" alt=""></picture>
+        <picture><source media="(min-width: 592px)" srcset="layers/ripple-desktop.webp"><img src="layers/ripple-mobile.webp" alt=""></picture>
+      </div></div></div>
+      <!-- 太陽（月亮）正下方的反光 -->
+      <div class="path"></div>
+      <!-- 日出往鏡頭來的金色倒影 -->
+      <svg class="gold" viewBox="0 0 200 147" preserveAspectRatio="none">
+        <rect class="hi" x="98.1" y="0.6" width="4.3" height="0.8" rx="0.5"/><rect x="95.3" y="0.2" width="5.1" height="0.6" rx="0.3"/><rect x="94.6" y="0.4" width="3.4" height="0.6" rx="0.3"/><rect class="hi" x="97.7" y="1.9" width="4.7" height="0.7" rx="0.5"/><rect x="100.5" y="2.5" width="5.5" height="0.7" rx="0.3"/><rect x="93.8" y="2.3" width="3.8" height="0.7" rx="0.3"/><rect class="hi" x="97.3" y="4.4" width="5.8" height="0.9" rx="0.5"/><rect x="100.5" y="4.2" width="4.0" height="0.7" rx="0.3"/><rect x="92.6" y="3.8" width="3.5" height="0.7" rx="0.3"/><rect class="hi" x="96.1" y="5.8" width="6.3" height="1.1" rx="0.5"/><rect x="92.2" y="5.4" width="3.3" height="0.7" rx="0.3"/><rect x="101.0" y="5.7" width="3.4" height="0.7" rx="0.3"/><rect class="hi" x="97.8" y="7.7" width="4.6" height="1.0" rx="0.5"/><rect x="92.2" y="7.5" width="5.4" height="0.7" rx="0.4"/><rect x="94.6" y="8.5" width="4.8" height="0.7" rx="0.4"/><rect class="hi" x="97.1" y="10.1" width="5.5" height="1.0" rx="0.5"/><rect x="93.9" y="9.1" width="3.2" height="0.7" rx="0.4"/><rect x="104.6" y="9.4" width="6.7" height="0.7" rx="0.4"/><rect class="hi" x="97.0" y="11.7" width="5.9" height="0.8" rx="0.5"/><rect x="87.4" y="10.8" width="7.2" height="0.7" rx="0.4"/><rect x="89.4" y="11.0" width="3.8" height="0.7" rx="0.4"/><rect class="hi" x="96.1" y="13.9" width="7.5" height="1.0" rx="0.5"/><rect x="90.7" y="12.9" width="3.5" height="0.8" rx="0.4"/><rect x="102.4" y="14.2" width="6.8" height="0.8" rx="0.4"/><rect class="hi" x="95.3" y="15.2" width="6.3" height="1.0" rx="0.6"/><rect x="102.9" y="16.5" width="6.3" height="0.8" rx="0.4"/><rect x="90.1" y="15.4" width="7.0" height="0.8" rx="0.4"/><rect class="hi" x="95.6" y="17.4" width="6.9" height="1.2" rx="0.6"/><rect x="87.1" y="18.6" width="6.6" height="0.8" rx="0.4"/><rect x="107.7" y="18.7" width="5.6" height="0.8" rx="0.4"/><rect class="hi" x="94.2" y="20.1" width="8.2" height="0.9" rx="0.6"/><rect class="hi" x="104.8" y="20.0" width="1.2" height="1.2" rx="0.6"/><rect x="104.6" y="20.0" width="7.5" height="0.8" rx="0.4"/><rect x="109.4" y="18.4" width="8.2" height="0.8" rx="0.4"/><rect class="hi" x="96.1" y="21.3" width="6.9" height="0.9" rx="0.6"/><rect class="hi" x="104.3" y="21.6" width="1.2" height="1.0" rx="0.6"/><rect x="106.3" y="22.6" width="7.1" height="0.8" rx="0.4"/><rect x="89.6" y="20.6" width="3.5" height="0.8" rx="0.4"/><rect class="hi" x="91.2" y="23.8" width="11.1" height="1.3" rx="0.6"/><rect class="hi" x="104.3" y="24.0" width="2.8" height="1.1" rx="0.6"/><rect x="108.7" y="23.2" width="5.1" height="0.9" rx="0.4"/><rect x="105.4" y="23.7" width="5.5" height="0.9" rx="0.4"/><rect class="hi" x="92.9" y="26.0" width="11.3" height="0.9" rx="0.6"/><rect x="81.4" y="27.4" width="8.3" height="0.9" rx="0.4"/><rect x="89.8" y="26.1" width="4.7" height="0.9" rx="0.4"/><rect class="hi" x="91.1" y="28.8" width="12.5" height="1.3" rx="0.6"/><rect x="87.0" y="28.8" width="5.1" height="0.9" rx="0.5"/><rect x="110.2" y="28.0" width="7.4" height="0.9" rx="0.5"/><rect class="hi" x="93.0" y="31.3" width="8.3" height="1.1" rx="0.7"/><rect class="hi" x="102.7" y="31.1" width="4.9" height="1.2" rx="0.7"/><rect x="116.2" y="31.5" width="7.4" height="0.9" rx="0.5"/><rect x="108.7" y="31.6" width="4.3" height="0.9" rx="0.5"/><rect class="hi" x="89.9" y="33.5" width="14.8" height="1.5" rx="0.7"/><rect x="81.5" y="34.3" width="9.9" height="0.9" rx="0.5"/><rect x="81.5" y="34.6" width="9.3" height="0.9" rx="0.5"/><rect class="hi" x="90.3" y="36.0" width="8.9" height="1.3" rx="0.7"/><rect class="hi" x="101.8" y="35.7" width="8.8" height="1.2" rx="0.7"/><rect x="86.3" y="37.1" width="3.7" height="1.0" rx="0.5"/><rect x="111.5" y="36.8" width="10.0" height="1.0" rx="0.5"/><rect class="hi" x="90.2" y="38.3" width="10.0" height="1.3" rx="0.7"/><rect class="hi" x="103.7" y="37.9" width="4.9" height="1.5" rx="0.7"/><rect x="78.0" y="39.0" width="8.9" height="1.0" rx="0.5"/><rect x="106.7" y="38.4" width="9.8" height="1.0" rx="0.5"/><rect class="hi" x="89.2" y="41.5" width="14.5" height="1.1" rx="0.7"/><rect class="hi" x="105.4" y="40.8" width="6.7" height="1.4" rx="0.7"/><rect x="111.5" y="40.7" width="7.0" height="1.0" rx="0.5"/><rect x="80.4" y="39.9" width="9.4" height="1.0" rx="0.5"/><rect class="hi" x="90.8" y="43.2" width="11.2" height="1.3" rx="0.7"/><rect class="hi" x="104.9" y="44.1" width="5.1" height="1.4" rx="0.7"/><rect x="75.4" y="42.3" width="4.0" height="1.0" rx="0.5"/><rect x="123.0" y="44.7" width="7.2" height="1.0" rx="0.5"/><rect class="hi" x="90.4" y="46.8" width="19.6" height="1.6" rx="0.8"/><rect x="120.6" y="47.8" width="3.9" height="1.1" rx="0.5"/><rect x="86.2" y="45.3" width="4.0" height="1.1" rx="0.5"/><rect class="hi" x="90.9" y="49.0" width="16.7" height="1.5" rx="0.8"/><rect x="70.5" y="50.3" width="8.2" height="1.1" rx="0.5"/><rect x="126.3" y="49.4" width="3.2" height="1.1" rx="0.5"/><rect x="74.2" y="50.2" width="7.5" height="1.1" rx="0.5"/><rect class="hi" x="84.1" y="52.3" width="21.3" height="1.3" rx="0.8"/><rect class="hi" x="107.6" y="51.6" width="6.1" height="1.8" rx="0.8"/><rect x="82.8" y="50.5" width="4.2" height="1.1" rx="0.6"/><rect x="126.4" y="51.6" width="6.3" height="1.1" rx="0.6"/><rect x="78.6" y="52.3" width="9.8" height="1.1" rx="0.6"/><rect class="hi" x="90.3" y="54.8" width="21.5" height="1.6" rx="0.8"/><rect x="66.3" y="54.9" width="6.0" height="1.2" rx="0.6"/><rect x="114.7" y="53.8" width="3.2" height="1.2" rx="0.6"/><rect x="62.8" y="56.4" width="4.8" height="1.2" rx="0.6"/><rect class="hi" x="92.4" y="57.6" width="20.7" height="1.5" rx="0.8"/><rect x="110.6" y="58.5" width="6.9" height="1.2" rx="0.6"/><rect x="71.5" y="57.2" width="10.7" height="1.2" rx="0.6"/><rect x="69.1" y="56.3" width="6.4" height="1.2" rx="0.6"/><rect class="hi" x="84.5" y="61.3" width="25.4" height="1.9" rx="0.9"/><rect class="hi" x="113.3" y="61.0" width="3.3" height="1.4" rx="0.9"/><rect x="64.6" y="61.9" width="5.6" height="1.2" rx="0.6"/><rect x="112.5" y="60.3" width="10.6" height="1.2" rx="0.6"/><rect x="129.1" y="61.9" width="8.1" height="1.2" rx="0.6"/><rect class="hi" x="80.6" y="63.5" width="20.4" height="1.5" rx="0.9"/><rect class="hi" x="104.7" y="63.7" width="8.9" height="1.9" rx="0.9"/><rect x="126.7" y="64.1" width="6.3" height="1.2" rx="0.6"/><rect x="128.3" y="64.7" width="6.8" height="1.2" rx="0.6"/><rect x="76.6" y="62.5" width="10.4" height="1.2" rx="0.6"/><rect class="hi" x="85.1" y="66.6" width="24.1" height="1.5" rx="0.9"/><rect class="hi" x="111.4" y="67.1" width="6.1" height="1.6" rx="0.9"/><rect x="61.2" y="68.2" width="11.4" height="1.3" rx="0.6"/><rect x="71.8" y="68.7" width="3.8" height="1.3" rx="0.6"/><rect x="57.7" y="67.2" width="6.8" height="1.3" rx="0.6"/><rect class="hi" x="84.5" y="70.2" width="20.9" height="1.7" rx="0.9"/><rect class="hi" x="108.5" y="70.8" width="5.7" height="1.8" rx="0.9"/><rect x="65.1" y="70.9" width="3.3" height="1.3" rx="0.7"/><rect x="114.7" y="69.6" width="7.2" height="1.3" rx="0.7"/><rect x="115.4" y="72.0" width="7.1" height="1.3" rx="0.7"/><rect class="hi" x="87.1" y="74.1" width="24.0" height="1.9" rx="1.0"/><rect x="57.9" y="72.1" width="13.3" height="1.3" rx="0.7"/><rect x="116.4" y="75.1" width="9.6" height="1.3" rx="0.7"/><rect x="75.3" y="73.4" width="6.8" height="1.3" rx="0.7"/><rect class="hi" x="80.9" y="77.5" width="23.1" height="1.8" rx="1.0"/><rect class="hi" x="109.7" y="77.4" width="8.6" height="1.6" rx="1.0"/><rect x="120.7" y="77.6" width="12.7" height="1.4" rx="0.7"/><rect x="56.5" y="78.2" width="10.8" height="1.4" rx="0.7"/><rect x="63.4" y="77.8" width="5.1" height="1.4" rx="0.7"/><rect class="hi" x="81.1" y="80.0" width="20.9" height="1.4" rx="1.0"/><rect class="hi" x="104.1" y="80.8" width="9.4" height="2.1" rx="1.0"/><rect x="132.2" y="79.9" width="5.6" height="1.4" rx="0.7"/><rect x="140.0" y="81.9" width="6.8" height="1.4" rx="0.7"/><rect x="64.3" y="81.9" width="3.8" height="1.4" rx="0.7"/><rect class="hi" x="77.8" y="83.9" width="24.5" height="1.6" rx="1.0"/><rect class="hi" x="107.4" y="84.1" width="14.1" height="2.1" rx="1.0"/><rect x="137.4" y="84.1" width="5.1" height="1.4" rx="0.7"/><rect x="61.7" y="84.6" width="6.7" height="1.4" rx="0.7"/><rect x="124.3" y="85.5" width="12.3" height="1.4" rx="0.7"/><rect class="hi" x="84.8" y="87.9" width="23.6" height="2.0" rx="1.0"/><rect class="hi" x="110.8" y="87.5" width="4.6" height="2.1" rx="1.0"/><rect x="139.1" y="89.5" width="4.4" height="1.5" rx="0.7"/><rect x="129.6" y="89.0" width="14.0" height="1.5" rx="0.7"/><rect x="125.7" y="89.7" width="6.6" height="1.5" rx="0.7"/><rect class="hi" x="75.2" y="91.8" width="18.3" height="2.0" rx="1.1"/><rect class="hi" x="98.6" y="91.4" width="25.4" height="1.8" rx="1.1"/><rect x="66.2" y="92.7" width="10.2" height="1.5" rx="0.8"/><rect x="145.3" y="90.3" width="13.7" height="1.5" rx="0.8"/><rect x="55.0" y="93.7" width="3.7" height="1.5" rx="0.8"/><rect class="hi" x="70.8" y="95.1" width="36.7" height="1.6" rx="1.1"/><rect class="hi" x="112.4" y="95.1" width="9.4" height="2.1" rx="1.1"/><rect x="126.5" y="94.2" width="12.3" height="1.5" rx="0.8"/><rect x="146.5" y="95.0" width="12.5" height="1.5" rx="0.8"/><rect x="145.5" y="95.5" width="7.2" height="1.5" rx="0.8"/><rect class="hi" x="77.6" y="99.8" width="29.1" height="2.2" rx="1.1"/><rect class="hi" x="112.2" y="99.8" width="14.7" height="2.4" rx="1.1"/><rect x="147.2" y="100.9" width="11.2" height="1.6" rx="0.8"/><rect x="156.9" y="98.3" width="8.4" height="1.6" rx="0.8"/><rect x="149.2" y="98.6" width="5.1" height="1.6" rx="0.8"/><rect x="131.3" y="101.3" width="8.0" height="1.6" rx="0.8"/><rect class="hi" x="72.1" y="103.9" width="43.0" height="2.3" rx="1.2"/><rect class="hi" x="116.3" y="103.8" width="2.5" height="1.9" rx="1.2"/><rect x="45.7" y="103.3" width="7.7" height="1.6" rx="0.8"/><rect x="128.2" y="102.4" width="9.7" height="1.6" rx="0.8"/><rect x="149.0" y="105.6" width="5.3" height="1.6" rx="0.8"/><rect x="140.5" y="103.0" width="10.2" height="1.6" rx="0.8"/><rect class="hi" x="77.4" y="107.8" width="41.3" height="1.9" rx="1.2"/><rect x="154.1" y="105.7" width="13.8" height="1.7" rx="0.8"/><rect x="27.4" y="109.9" width="15.5" height="1.7" rx="0.8"/><rect x="37.7" y="108.4" width="9.1" height="1.7" rx="0.8"/><rect x="37.1" y="106.2" width="5.1" height="1.7" rx="0.8"/><rect class="hi" x="66.8" y="112.5" width="38.5" height="1.8" rx="1.2"/><rect class="hi" x="109.6" y="112.1" width="18.2" height="2.6" rx="1.2"/><rect x="137.6" y="113.5" width="4.8" height="1.7" rx="0.9"/><rect x="157.3" y="110.3" width="4.4" height="1.7" rx="0.9"/><rect x="121.7" y="110.9" width="13.4" height="1.7" rx="0.9"/><rect x="33.6" y="112.1" width="5.7" height="1.7" rx="0.9"/><rect class="hi" x="75.7" y="116.2" width="49.7" height="2.1" rx="1.2"/><rect class="hi" x="129.7" y="116.5" width="1.8" height="1.8" rx="1.2"/><rect x="158.4" y="117.7" width="5.0" height="1.7" rx="0.9"/><rect x="33.1" y="113.9" width="14.2" height="1.7" rx="0.9"/><rect x="135.8" y="116.7" width="8.4" height="1.7" rx="0.9"/><rect x="25.7" y="118.2" width="9.5" height="1.7" rx="0.9"/><rect class="hi" x="63.5" y="121.2" width="50.9" height="2.8" rx="1.3"/><rect class="hi" x="120.0" y="120.6" width="8.1" height="2.0" rx="1.3"/><rect x="174.6" y="121.3" width="4.6" height="1.8" rx="0.9"/><rect x="145.3" y="120.4" width="13.6" height="1.8" rx="0.9"/><rect x="61.4" y="121.7" width="4.5" height="1.8" rx="0.9"/><rect x="47.3" y="122.8" width="5.6" height="1.8" rx="0.9"/><rect class="hi" x="74.9" y="125.5" width="27.6" height="1.9" rx="1.3"/><rect class="hi" x="109.2" y="125.6" width="13.1" height="2.5" rx="1.3"/><rect x="148.4" y="127.9" width="15.4" height="1.8" rx="0.9"/><rect x="156.6" y="124.6" width="12.4" height="1.8" rx="0.9"/><rect x="27.3" y="126.2" width="14.9" height="1.8" rx="0.9"/><rect x="139.2" y="124.5" width="3.3" height="1.8" rx="0.9"/><rect class="hi" x="66.8" y="129.8" width="34.0" height="2.6" rx="1.3"/><rect class="hi" x="103.5" y="129.9" width="22.1" height="2.1" rx="1.3"/><rect x="9.1" y="130.2" width="11.0" height="1.9" rx="0.9"/><rect x="30.1" y="127.5" width="14.1" height="1.9" rx="0.9"/><rect x="53.7" y="130.0" width="13.2" height="1.9" rx="0.9"/><rect x="145.3" y="132.5" width="9.5" height="1.9" rx="0.9"/><rect class="hi" x="66.0" y="135.2" width="29.9" height="2.5" rx="1.4"/><rect class="hi" x="100.6" y="134.5" width="35.5" height="2.9" rx="1.4"/><rect x="51.6" y="136.6" width="16.0" height="1.9" rx="1.0"/><rect x="143.2" y="135.2" width="7.6" height="1.9" rx="1.0"/><rect x="24.9" y="136.5" width="16.2" height="1.9" rx="1.0"/><rect x="138.5" y="137.5" width="10.2" height="1.9" rx="1.0"/><rect class="hi" x="64.6" y="139.9" width="52.1" height="2.6" rx="1.4"/><rect class="hi" x="123.2" y="139.7" width="9.4" height="2.5" rx="1.4"/><rect x="140.5" y="140.1" width="9.3" height="2.0" rx="1.0"/><rect x="134.4" y="141.7" width="7.3" height="2.0" rx="1.0"/><rect x="34.1" y="140.0" width="14.8" height="2.0" rx="1.0"/><rect x="156.6" y="140.7" width="4.7" height="2.0" rx="1.0"/><rect class="hi" x="69.1" y="145.5" width="61.5" height="3.0" rx="1.4"/><rect x="3.5" y="145.3" width="10.3" height="2.0" rx="1.0"/><rect x="156.0" y="142.3" width="11.8" height="2.0" rx="1.0"/><rect x="171.3" y="147.5" width="18.3" height="2.0" rx="1.0"/><rect x="174.3" y="144.0" width="15.3" height="2.0" rx="1.0"/>
+      </svg>
+      <div class="sunglint"><img src="layers/sunglint.webp" alt=""></div>
+      <div class="layer foam"><div class="bob"><div class="track">
+        <picture><source media="(min-width: 592px)" srcset="layers/foam-desktop.webp"><img src="layers/foam-mobile.webp" alt=""></picture>
+        <picture><source media="(min-width: 592px)" srcset="layers/foam-desktop.webp"><img src="layers/foam-mobile.webp" alt=""></picture>
+        <picture><source media="(min-width: 592px)" srcset="layers/foam-desktop.webp"><img src="layers/foam-mobile.webp" alt=""></picture>
+      </div></div></div>
+      <div class="blocks"><img data-layer="blocks" alt=""></div>
+      <div class="birds">
+        <svg viewBox="0 0 48 20">
+          <path d="M2 8 Q7 3 10 9 Q13 3 18 8"/>
+          <path d="M22 15 Q26 11 28.5 16 Q31 11 35 15"/>
+          <path d="M33 5 Q36 2 38 6 Q40 2 43 5"/>
+        </svg>
+      </div>
+      <div class="layer shore">
+        <!-- 左邊鏡射的那份只在橫幅比圖寬時用來補滿 -->
+        <picture class="mirror"><source media="(min-width: 592px)" srcset="layers/shore-desktop.webp"><img src="layers/shore-mobile.webp" alt=""></picture>
+        <picture class="main"><source media="(min-width: 592px)" srcset="layers/shore-desktop.webp"><img src="layers/shore-mobile.webp" alt=""></picture>
+      </div>
+    </div>
+    </template>
+    <template id="scene-west">
+    <div class="scenery scene west" aria-hidden="true">
+      <div class="sky"></div>
+      <svg class="stars"></svg>
+      <!-- 太陽後面的霞光；太陽畫在所有山層後面，由 ridge-far 的稜線遮住 -->
+      <div class="glow"></div>
+      <div class="sunbox"><div class="sun"><i></i></div></div>
+      <div class="clouds">
+        <div class="cloud w-a"><img data-west="west-cloud-a" alt=""></div>
+        <div class="cloud w-b"><img data-west="west-cloud-b" alt=""></div>
+      </div>
+      <!-- 山、田與邊光同一組漂移；各層的圖由 trial.js 依寬度鋪三份（左右兩份鏡射） -->
+      <div class="ridges">
+        <div class="layer far" data-tile="ridge-far"></div>
+        <div class="layer far dim" data-tile="ridge-far"></div>
+        <div class="layer mid" data-tile="ridge-mid"></div>
+        <div class="layer mid dim" data-tile="ridge-mid"></div>
+        <div class="layer near" data-tile="ridge-near"></div>
+        <div class="layer near dim" data-tile="ridge-near"></div>
+        <div class="layer fields" data-tile="fields"></div>
+        <div class="layer rim" data-tile="rim"></div>
+      </div>
+      <!-- 太陽下方的水田反光 -->
+      <div class="glint"></div>
+      <div class="layer rail" data-tile="rail"></div>
+      <!-- 田與鐵道的暮色 -->
+      <div class="veil"></div>
+      <div class="windows">
+        <!-- 農舍窗燈（黃昏）：座標是母圖像素 -->
+        <i class="win d" style="--x: 244; --y: 533"></i><i class="win d" style="--x: 257; --y: 533"></i>
+        <i class="win d" style="--x: 897; --y: 524"></i><i class="win d" style="--x: 908; --y: 524"></i>
+        <i class="win d" style="--x: 1740; --y: 548"></i><i class="win d" style="--x: 1757; --y: 548"></i>
+        <i class="win m" style="--x: 119; --y: 535"></i><i class="win m" style="--x: 132; --y: 536"></i>
+        <i class="win m" style="--x: 355; --y: 524"></i><i class="win m" style="--x: 364; --y: 524"></i>
+      </div>
+      <div class="train"><img data-west="train" alt=""><img class="dim" data-west="train" alt=""><img class="lit" data-west="train-glow" alt=""></div>
+      <div class="layer road" data-tile="road"></div>
+      <div class="roadtint"></div>
+    </div>
+    </template>
+    <div class="hero-text">
+      <h1 id="team">松德追日小隊</h1>
+      <p>2027 CRUFU RUN 7th 夸父追日跨夜接力賽－東臺灣站</p>
+      <p class="count-label">距離 04/10 08:00（台灣時間）還有</p>
+      <div class="countdown" role="timer">
+        <div class="count-unit"><span class="count-value">0</span><span>天</span></div>
+        <div class="count-unit"><span class="count-value">00</span><span>時</span></div>
+        <div class="count-unit"><span class="count-value">00</span><span>分</span></div>
+        <div class="count-unit"><span class="count-value">00</span><span>秒</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

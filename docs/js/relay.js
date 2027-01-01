@@ -244,7 +244,7 @@ gate(document.getElementById('app'), 'guest', async (me, root) => {
         button('前進 10 分', () => { store.setClock(store.now() + 600000, store.clockRate); drawClock(); }),
         speed,
         button('另一車回報差 3 分', () => {
-          const last = store.track().handoffs.at(-1);
+          const last = store.track().handoffs.slice(-1)[0];
           if (!last) { toast('請先按一次交棒。', 'error'); return; }
           store.send('handoff', last.count, { at: new Date(Date.parse(last.at) + 180000).toISOString(), by: '另一車', car: last.car === 'A' ? 'B' : 'A' });
         }),

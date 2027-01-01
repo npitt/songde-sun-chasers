@@ -59,6 +59,6 @@ python3 -m http.server
 npm test
 ```
 
-目前全部測試通過。改了 `docs/` 裡被離線快取的檔案（包括 `config.js`），要先重算 `docs/sw.js` 的 `VERSION` 再測試，做法見 [UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)。
+目前全部測試通過。改了 `docs/` 裡被離線快取的檔案（包括 `config.js`），要先重算 `docs/sw.js` 的 `VERSION` 再測試，做法見 [UPGRADE-V2.md 第 5 節](UPGRADE-V2.md#5-之後修改網站檔案時的必做檢查)。首頁橫幅圖檔（`docs/img/hero/`）不在必載清單，換圖時執行 `node experiments/blender-sea/tools/publish.cjs`。
 
 若出現找不到 `playwright` 模組，請把環境變數 `NODE_PATH` 指向全域的 `node_modules`。詳見 [tests/README.md](tests/README.md)。

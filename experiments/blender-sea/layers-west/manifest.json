@@ -1,0 +1,227 @@
+{
+  "canvas": {
+    "desktop": {
+      "width": 1920,
+      "height": 720
+    },
+    "mobile": {
+      "width": 780,
+      "height": 720
+    }
+  },
+  "sun": {
+    "desktop": {
+      "x": 1344,
+      "x_pct": 70.0,
+      "ridge_y": 467
+    },
+    "mobile": {
+      "x": 520,
+      "x_pct": 66.67,
+      "ridge_y": 474
+    }
+  },
+  "set_bytes": {
+    "desktop": 168814,
+    "mobile": 99896
+  },
+  "shared_car_bytes": 18644,
+  "stack_order": [
+    "sun（網頁）",
+    "west-cloud-*",
+    "ridge-far",
+    "ridge-mid",
+    "ridge-near",
+    "fields",
+    "rim",
+    "rail",
+    "train",
+    "train-glow",
+    "road",
+    "car-body",
+    "car-gloss",
+    "car-wheel"
+  ],
+  "note": "rim 依三層山的目前位置扣除遮擋，山層要漂移時請整組（含 rim）一起動",
+  "layers": {
+    "west-cloud-a": {
+      "file": "west-cloud-a.webp",
+      "width": 520,
+      "height": 74,
+      "bytes": 6176,
+      "render_seconds": 4.35,
+      "composite_position": {
+        "desktop": [
+          1150,
+          258
+        ],
+        "mobile": [
+          430,
+          250
+        ]
+      }
+    },
+    "west-cloud-b": {
+      "file": "west-cloud-b.webp",
+      "width": 360,
+      "height": 52,
+      "bytes": 3984,
+      "render_seconds": 1.89,
+      "composite_position": {
+        "desktop": [
+          120,
+          272
+        ],
+        "mobile": [
+          -110,
+          276
+        ]
+      }
+    },
+    "ridge-far-desktop": {
+      "file": "ridge-far-desktop.webp",
+      "width": 1920,
+      "height": 220,
+      "bytes": 15498,
+      "render_seconds": 4.33,
+      "x": 0,
+      "y": 340
+    },
+    "ridge-mid-desktop": {
+      "file": "ridge-mid-desktop.webp",
+      "width": 1920,
+      "height": 180,
+      "bytes": 12548,
+      "render_seconds": 2.68,
+      "x": 0,
+      "y": 380
+    },
+    "ridge-near-desktop": {
+      "file": "ridge-near-desktop.webp",
+      "width": 1920,
+      "height": 180,
+      "bytes": 11826,
+      "render_seconds": 1.99,
+      "x": 0,
+      "y": 380
+    },
+    "fields-desktop": {
+      "file": "fields-desktop.webp",
+      "width": 1920,
+      "height": 162,
+      "bytes": 33580,
+      "render_seconds": 2.46,
+      "x": 0,
+      "y": 498
+    },
+    "rim-desktop": {
+      "file": "rim-desktop.webp",
+      "width": 1920,
+      "height": 270,
+      "bytes": 25860,
+      "render_seconds": 8.15,
+      "x": 0,
+      "y": 340
+    },
+    "rail-desktop": {
+      "file": "rail-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 14084,
+      "render_seconds": 0.96,
+      "x": 0,
+      "y": 520
+    },
+    "road-desktop": {
+      "file": "road-desktop.webp",
+      "width": 1920,
+      "height": 80,
+      "bytes": 9504,
+      "render_seconds": 1.13,
+      "x": 0,
+      "y": 640
+    },
+    "ridge-far-mobile": {
+      "file": "ridge-far-mobile.webp",
+      "width": 780,
+      "height": 220,
+      "bytes": 6266,
+      "render_seconds": 1.36,
+      "x": 0,
+      "y": 340
+    },
+    "ridge-mid-mobile": {
+      "file": "ridge-mid-mobile.webp",
+      "width": 780,
+      "height": 180,
+      "bytes": 5370,
+      "render_seconds": 0.91,
+      "x": 0,
+      "y": 380
+    },
+    "ridge-near-mobile": {
+      "file": "ridge-near-mobile.webp",
+      "width": 780,
+      "height": 180,
+      "bytes": 5032,
+      "render_seconds": 0.78,
+      "x": 0,
+      "y": 380
+    },
+    "fields-mobile": {
+      "file": "fields-mobile.webp",
+      "width": 780,
+      "height": 162,
+      "bytes": 15944,
+      "render_seconds": 0.98,
+      "x": 0,
+      "y": 498
+    },
+    "rim-mobile": {
+      "file": "rim-mobile.webp",
+      "width": 780,
+      "height": 270,
+      "bytes": 10686,
+      "render_seconds": 3.12,
+      "x": 0,
+      "y": 340
+    },
+    "rail-mobile": {
+      "file": "rail-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 6514,
+      "render_seconds": 0.36,
+      "x": 0,
+      "y": 520
+    },
+    "road-mobile": {
+      "file": "road-mobile.webp",
+      "width": 780,
+      "height": 80,
+      "bytes": 4170,
+      "render_seconds": 0.53,
+      "x": 0,
+      "y": 640
+    },
+    "train": {
+      "file": "train.webp",
+      "width": 900,
+      "height": 70,
+      "bytes": 14686,
+      "render_seconds": 0.36,
+      "faces": "left",
+      "wheel_ground_y": 628,
+      "y": 558,
+      "note": "圖的下緣＝車輪接地；x 由網頁移動"
+    },
+    "train-glow": {
+      "file": "train-glow.webp",
+      "width": 900,
+      "height": 70,
+      "bytes": 2424,
+      "render_seconds": 0.21,
+      "y": 558
+    }
+  }
+}

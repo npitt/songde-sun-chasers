@@ -240,7 +240,7 @@ export function mountChat(me) {
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && matchMedia('(pointer: fine)').matches) {
       event.preventDefault();
-      form.requestSubmit();
+      send.click(); // requestSubmit() 要 iOS 16
     }
   });
   // iPhone 打開鍵盤時，視窗的高度不會跟著變，整個聊天視窗會被往上推出畫面、下面露出底頁。

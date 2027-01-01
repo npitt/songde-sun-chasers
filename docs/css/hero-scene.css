@@ -1,0 +1,729 @@
+/* 首頁橫幅的新場景（海邊：破曉、日出、白天、夜晚；山景：日落、黃昏）。由 hero-scene.js 動態載入，標籤由 hero-art.js 產生。
+   ・類別、id、keyframes 一律加 sb- 前綴，不和 style.css 裡的舊橫幅、小橫幅相撞；標題與倒數的版面在 style.css
+   ・每一景分天空、中遠景、路面三層（.sb-part-*），各自帶 data-tone；人車用的時段在最外層 .sb[data-tone]
+   ・人、車、狗、火車的移動，以及喝水、喊話的時間都由 hero-scene.js 播放，這裡只有不會停的小循環
+   ・動畫只動 transform、opacity
+   ・--pad-b（倒數卡底部到橫幅底部的距離）取自 style.css */
+.sb {
+  /* 車的尺寸，由 layers/manifest.json 抄來；換圖時只改這裡 */
+  --car-w: 72px;           /* 車身圖顯示寬度 */
+  --body-ratio: 0.3767;   /* 車身圖高 ÷ 寬 */
+  --wheel-d: 0.19333;     /* 車輪直徑 ÷ 車身寬 */
+  --wheel-rear: 0.21333;  /* 後輪中心 x ÷ 車身寬 */
+  --wheel-front: 0.78667; /* 前輪中心 x ÷ 車身寬 */
+  --wheel-up: 0.03333;    /* 輪心高出車身圖底邊 ÷ 車身寬 */
+  /* 腳下或輪下的位置（母圖像素，由底邊往上量） */
+  --car-road: 44; --run-road: 16; --dog-road: 6;
+  position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; isolation: isolate; pointer-events: none; background: #2670b8;
+}
+.sb[data-tone="dawn"] { background: #2c2358; }
+.sb[data-tone="sunrise"] { background: #5a5a9c; }
+.sb:is([data-tone="sunset"], [data-tone="dusk"]) { background: #3a3468; }
+.sb[data-tone="night"] { background: #0b1230; }
+.sb-tones { position: absolute; }
+
+/* 風景容器：--u 是母圖一像素的顯示大小（以橫幅高度定比例） */
+.sb-scenery { position: absolute; inset: 0; z-index: 0; container-type: size; overflow: hidden; pointer-events: none; --mw: 780; }
+.sb-scenery > * { --u: calc(100cqh / 720); --tile: calc(var(--mw) * var(--u)); }
+/* 圖塊寬取整數像素，循環接縫才不會因半像素取樣而跳動 */
+@supports (width: round(1px, 1px)) { .sb-scenery > * { --tile: round(var(--mw) * var(--u), 1px); } }
+/* 消波塊左上角（manifest 的 blocks.position）與尺寸 */
+.sb-scenery > * { --bx: 540; --by: 587; --bw: 197; --bh: 69; }
+@media (min-width: 592px) { .sb-scenery { --mw: 1920; } .sb-scenery > * { --bx: 1359; } .sb { --car-w: 84px; } }
+.sb-scenery img { display: block; width: 100%; height: 100%; }
+
+/* 天色：整幅左右一致，標籤以上維持白字讀得清的藍，之後快速轉亮到海平線 */
+.sb-sky { position: absolute; inset: 0; background: linear-gradient(#2468b8 0%, #2569b9 16%, #2a70bf 32%, #2e76c3 44%, #3078c5 49%, #4790d3 54%, #6aaee3 59%, #93c9f2 64%, #bfe2f8 68%, #dff1fc 71%); }
+/* 太陽（夜晚是月亮）的水平位置；反光跟著它 */
+.sb-scenery > * { --sun-x: calc(100cqw - 25px); }
+@media (max-width: 359px) { .sb-scenery > * { --sun-x: calc(100cqw - 20px); } }
+@media (min-width: 592px) { .sb-scenery > * { --sun-x: calc(100cqw - 40px); } }
+@media (min-width: 900px) { .sb-scenery > * { --sun-x: 84cqw; } }
+.sb-sunbox { position: absolute; left: 0; right: 0; top: 0; bottom: calc(215 * var(--u)); overflow: hidden; }
+.sb-sun { position: absolute; left: var(--sun-x); top: 29px; width: 0; height: 0; }
+.sb-sun i, .sb-sun::before { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); }
+.sb-sun i { width: 26px; height: 26px; background: radial-gradient(circle at 50% 50%, #fffef4 0%, #fff2b0 45%, #ffd85a 100%); box-shadow: 0 0 6px 1px #ffe58ab3; }
+.sb-sun::before { content: ""; width: 72px; height: 72px; background: radial-gradient(closest-side, #fff3bd8c 0%, #ffe9a04d 30%, #ffe6961f 55%, #ffe69608 78%, #ffe69600 100%); }
+@media (max-width: 359px) {
+  .sb-sun { top: 22px; }
+  .sb-sun i { width: 22px; height: 22px; }
+  .sb-sun::before { width: 52px; height: 52px; }
+}
+/* 橫幅 560–868：文字兩側不夠寬，太陽仍留在角落 */
+@media (min-width: 592px) {
+  .sb-sun { top: 36px; }
+  .sb-sun i { width: 36px; height: 36px; box-shadow: 0 0 10px 2px #ffe58aa6; }
+  .sb-sun::before { width: 110px; height: 110px; }
+}
+@media (min-width: 900px) {
+  .sb-sun { top: 24cqh; }
+  .sb-sun i { width: 46px; height: 46px; box-shadow: 0 0 14px 3px #ffe58aa6; }
+  .sb-sun::before { width: 200px; height: 200px; }
+}
+
+/* 雲：完整不透明，不進文字與倒數方塊，原地小幅漂移；雲底與海平線之間留一線天空。
+   手機：遠方的小雲，放在倒數方塊下緣與海平線之間 */
+.sb-cloud { position: absolute; --u: calc(100cqh / 720); --horizon: calc(215 * var(--u)); bottom: calc(var(--horizon) + 7px); animation: sb-cloud var(--t) ease-in-out var(--d) infinite alternate; --a: 10px; }
+.sb-cloud img { height: auto; }
+.sb-cloud-a { --t: 96s; --d: -30s; right: 12px; width: min(104px, 29cqw); }
+.sb-cloud-b { --t: 118s; --d: -71s; right: 40cqw; width: 48px; }
+.sb-cloud-c { --t: 74s; --d: -50s; left: 12px; width: min(84px, 24cqw); }
+/* 中等寬度：倒數方塊左右兩側 */
+@media (min-width: 592px) {
+  .sb-cloud { --a: 20px; bottom: calc(var(--horizon) + 10px); }
+  .sb-cloud-a { right: 22px; width: min(180px, calc(50cqw - 188px)); }
+  .sb-cloud-b { display: none; }
+  .sb-cloud-c { left: 22px; width: min(140px, calc(50cqw - 188px)); }
+}
+/* 寬橫幅：大朵在文字欄左側、塔狀在右、小朵在倒數方塊右邊 */
+@media (min-width: 832px) {
+  .sb-cloud-a { left: 20px; right: auto; bottom: auto; top: 22%; width: min(calc(515 * var(--u)), calc(50cqw - 254px)); }
+  .sb-cloud-b { display: block; right: 20px; bottom: calc(var(--horizon) + 12px); width: min(165px, calc(50cqw - 270px)); }
+  .sb-cloud-c { left: max(63cqw, calc(50cqw + 164px)); bottom: calc(var(--horizon) + 10px); width: calc(297 * var(--u)); }
+}
+/* 白天、夜晚寬版：小朵塞在倒數方塊與塔狀雲之間，放不下就不顯示（日出另有位置） */
+@media (min-width: 832px) {
+  :where(.sb-scene)[data-tone="day"] .sb-cloud-c, :where(.sb-scene)[data-tone="night"] .sb-cloud-c { --a: 10px; left: calc(50cqw + 152px); width: min(calc(297 * var(--u)), calc(50cqw - 200px - min(165px, 50cqw - 270px))); }
+}
+@media (min-width: 832px) and (max-width: 927px) {
+  :where(.sb-scene)[data-tone="day"] .sb-cloud-c, :where(.sb-scene)[data-tone="night"] .sb-cloud-c { display: none; }
+}
+@keyframes sb-cloud { from { transform: translateX(calc(-1 * var(--a))); } to { transform: translateX(var(--a)); } }
+
+/* 海邊圖層：底邊 = (720 - 母圖下緣) */
+.sb-layer { position: absolute; left: 0; right: 0; }
+.sb-headland { bottom: calc(200 * var(--u)); height: calc(140 * var(--u)); }
+.sb-headland img { position: absolute; left: -8px; top: 0; width: var(--tile); height: 100%; animation: sb-drift 46s ease-in-out infinite alternate; }
+@keyframes sb-drift { from { transform: translateX(0); } to { transform: translateX(7px); } }
+.sb-sea, .sb-ripple { bottom: calc(75 * var(--u)); height: calc(140 * var(--u)); }
+.sb-track { position: relative; height: 100%; animation: sb-loop var(--t) linear infinite; }
+.sb-track img { position: absolute; top: 0; height: 100%; width: var(--tile); }
+.sb-track img:nth-child(1) { left: 0; }
+.sb-track img:nth-child(2) { left: var(--tile); }
+.sb-track img:nth-child(3) { left: calc(2 * var(--tile)); }
+.sb-sea .sb-track img { width: calc(var(--tile) + 0.6px); }
+.sb-sea { --t: 90s; }
+.sb-ripple { --t: 34s; }
+@keyframes sb-loop { from { transform: translateX(0); } to { transform: translateX(calc(-1 * var(--tile))); } }
+.sb-pulse { height: 100%; animation: sb-pulse 4.5s ease-in-out infinite; }
+@keyframes sb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+/* 浪花（元素與位置在 hero-art.js 的 SURF_*）。每處一輪：碎浪由外側推近（0–21%）→ 打上消波塊或堤岸濺起 → 泡沫攤開、往外退、變薄（–80%）→ 安靜。
+   圖由 blender/surf.py 產生；.sb-spray 是逐格播放的序列圖，sb-burst、sb-slap 由該程式印出，格數或時間改了要一起換。
+   推近加速、退水放慢，都寫成較密的停點，中間是等速 */
+.sb-foam { bottom: calc(70 * var(--u)); height: calc(130 * var(--u)); } /* 母圖 y 520–650 */
+.sb-surf { position: absolute; width: 0; height: 0; top: calc((var(--y) - 520) * var(--u)); right: calc((var(--mw) - var(--bx) - var(--x)) * var(--u)); transform: scale(var(--size)); }
+/* 三輪一個變化：大小、左右、位置都不同；換的那一刻整組都是透明的 */
+.sb-vary { position: absolute; animation: sb-vary calc(var(--t) * 3) step-end var(--d) infinite; }
+@keyframes sb-vary { 0% { transform: scale(0.88, 0.7); } 33.333% { transform: translateX(calc(24 * var(--u))) scale(-0.95, 0.85); } 66.667%, 100% { transform: translateX(calc(-16 * var(--u))) scale(1.12, 1.12); } }
+.sb-surf .sb-wave, .sb-surf .sb-wash { position: absolute; opacity: 0; transform-origin: 50% 90%; }
+.sb-surf .sb-wave { width: calc(380 * var(--u)); height: calc(34 * var(--u)); left: calc(-150 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wave var(--t) linear var(--d) infinite; }
+.sb-surf .sb-wash { width: calc(340 * var(--u)); height: calc(30 * var(--u)); left: calc(-170 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wash var(--t) linear var(--d) infinite; }
+@keyframes sb-wave {
+  0% { transform: translateY(calc(-34 * var(--u))) scale(0.86, 0.35); opacity: 0; }
+  2.25% { transform: translateY(calc(-32.9 * var(--u))) scale(0.868, 0.377); opacity: 0.082; }
+  4.5% { transform: translateY(calc(-30.9 * var(--u))) scale(0.882, 0.428); opacity: 0.234; }
+  6.75% { transform: translateY(calc(-27.9 * var(--u))) scale(0.903, 0.502); opacity: 0.457; }
+  9% { transform: translateY(calc(-24 * var(--u))) scale(0.93, 0.6); opacity: 0.75; }
+  12% { transform: translateY(calc(-21.4 * var(--u))) scale(0.938, 0.644); opacity: 0.777; }
+  15% { transform: translateY(calc(-16.5 * var(--u))) scale(0.952, 0.725); opacity: 0.828; }
+  18% { transform: translateY(calc(-9.38 * var(--u))) scale(0.973, 0.844); opacity: 0.902; }
+  21% { transform: translateY(calc(0 * var(--u))) scale(1, 1); opacity: 1; }
+  24% { transform: translateY(calc(2.06 * var(--u))) scale(1.02, 0.794); opacity: 0.828; }
+  27% { transform: translateY(calc(3 * var(--u))) scale(1.03, 0.7); opacity: 0.75; }
+  29.25% { transform: translateY(calc(2.5 * var(--u))) scale(1.04, 0.625); opacity: 0.562; }
+  31.5% { transform: translateY(calc(2 * var(--u))) scale(1.04, 0.55); opacity: 0.375; }
+  33.75% { transform: translateY(calc(1.5 * var(--u))) scale(1.04, 0.475); opacity: 0.188; }
+  36%, 100% { transform: translateY(calc(1 * var(--u))) scale(1.05, 0.4); opacity: 0; }
+}
+@keyframes sb-wash {
+  0%, 22% { transform: translateY(calc(2 * var(--u))) scale(0.8, 0.45); opacity: 0; }
+  24.25% { transform: translateY(calc(1.22 * var(--u))) scale(0.855, 0.587); opacity: 0.371; }
+  26.5% { transform: translateY(calc(0.625 * var(--u))) scale(0.896, 0.691); opacity: 0.653; }
+  28.75% { transform: translateY(calc(0.219 * var(--u))) scale(0.925, 0.762); opacity: 0.846; }
+  31% { transform: translateY(calc(0 * var(--u))) scale(0.94, 0.8); opacity: 0.95; }
+  37.25% { transform: translateY(calc(-1.09 * var(--u))) scale(0.956, 0.831); opacity: 0.895; }
+  43.5% { transform: translateY(calc(-3.5 * var(--u))) scale(0.99, 0.9); opacity: 0.775; }
+  49.75% { transform: translateY(calc(-5.91 * var(--u))) scale(1.02, 0.969); opacity: 0.655; }
+  56% { transform: translateY(calc(-7 * var(--u))) scale(1.04, 1); opacity: 0.6; }
+  62% { transform: translateY(calc(-7.94 * var(--u))) scale(1.05, 0.977); opacity: 0.506; }
+  68% { transform: translateY(calc(-10 * var(--u))) scale(1.07, 0.925); opacity: 0.3; }
+  74% { transform: translateY(calc(-12.1 * var(--u))) scale(1.09, 0.873); opacity: 0.0938; }
+  80%, 100% { transform: translateY(calc(-13 * var(--u))) scale(1.1, 0.85); opacity: 0; }
+}
+.sb-spray { position: absolute; overflow: hidden; }
+.sb-spray img { position: absolute; left: 0; top: 0; }
+.sb-burst { width: calc(176 * var(--u)); height: calc(112 * var(--u)); left: calc(-76 * var(--u)); top: calc(-104 * var(--u)); }
+.sb-burst img { width: 600%; height: 400%; animation: sb-burst var(--t) step-end var(--d) infinite; }
+.sb-slap { width: calc(124 * var(--u)); height: calc(46 * var(--u)); left: calc(-48 * var(--u)); top: calc(-42 * var(--u)); }
+.sb-slap img { width: 400%; height: 300%; animation: sb-slap var(--t) step-end var(--d) infinite; }
+/* 消波塊：平常只到一半高，三輪才一次大浪；撞點固定，不左右換 */
+.sb-main .sb-burst, .sb-gap .sb-burst { transform-origin: 43% 93%; animation: sb-power calc(var(--t) * 3) step-end var(--d) infinite; }
+.sb-main .sb-wave { left: calc(-105 * var(--u)); }
+.sb-main .sb-vary, .sb-gap .sb-vary { animation: none; }
+@keyframes sb-power { 0% { transform: scale(0.72, 0.6); } 33.333% { transform: scale(1.06, 0.96); } 66.667%, 100% { transform: scale(0.8, 0.5); } }
+/* 消波塊前緣的水貼著堤岸晃一下就散，不往上爬到石頭上 */
+.sb-foam-front .sb-wash { animation-name: sb-lap; }
+@keyframes sb-lap { 0%, 22% { transform: scale(0.7, 0.3); opacity: 0; } 32% { transform: scale(0.95, 0.65); opacity: 0.95; } 52% { transform: scale(1.04, 0.45); opacity: 0.7; } 72%, 100% { transform: scale(1.08, 0.3); opacity: 0; } }
+@media (max-width: 591px) { .sb-wide { display: none; } }
+@keyframes sb-burst { 0% { transform: translate(-83.33%, -75%); } 21.00% { transform: translate(0%, 0%); } 21.48% { transform: translate(-16.67%, 0%); } 21.96% { transform: translate(-33.33%, 0%); } 22.44% { transform: translate(-50%, 0%); } 23.04% { transform: translate(-66.67%, 0%); } 23.64% { transform: translate(-83.33%, 0%); } 24.36% { transform: translate(0%, -25%); } 25.08% { transform: translate(-16.67%, -25%); } 25.92% { transform: translate(-33.33%, -25%); } 26.76% { transform: translate(-50%, -25%); } 27.60% { transform: translate(-66.67%, -25%); } 28.56% { transform: translate(-83.33%, -25%); } 29.52% { transform: translate(0%, -50%); } 30.48% { transform: translate(-16.67%, -50%); } 31.56% { transform: translate(-33.33%, -50%); } 32.64% { transform: translate(-50%, -50%); } 33.84% { transform: translate(-66.67%, -50%); } 35.16% { transform: translate(-83.33%, -50%); } 36.60% { transform: translate(0%, -75%); } 38.16% { transform: translate(-16.67%, -75%); } 39.84% { transform: translate(-33.33%, -75%); } 41.76% { transform: translate(-50%, -75%); } 43.20% { transform: translate(-66.67%, -75%); } 44.40%, 100% { transform: translate(-83.33%, -75%); } }
+@keyframes sb-slap { 0% { transform: translate(-75%, -66.67%); } 22.00% { transform: translate(0%, 0%); } 22.99% { transform: translate(-25%, 0%); } 24.12% { transform: translate(-50%, 0%); } 25.40% { transform: translate(-75%, 0%); } 26.82% { transform: translate(0%, -33.33%); } 28.38% { transform: translate(-25%, -33.33%); } 30.08% { transform: translate(-50%, -33.33%); } 31.92% { transform: translate(-75%, -33.33%); } 33.90% { transform: translate(0%, -66.67%); } 36.02% { transform: translate(-25%, -66.67%); } 38.29% { transform: translate(-50%, -66.67%); } 40.13%, 100% { transform: translate(-75%, -66.67%); } }
+.sb-shore { bottom: 0; height: calc(140 * var(--u)); } /* manifest：y 580–720 */
+.sb-shore img { position: absolute; top: 0; height: 100%; width: var(--tile); right: 0; }
+.sb-shore .sb-mirror { right: calc(var(--tile) - 0.5px); transform: scaleX(-1); }
+
+.sb-sunglint { position: absolute; bottom: calc(75 * var(--u)); height: calc(140 * var(--u)); left: calc(var(--sun-x) - 230 * var(--u)); width: calc(460 * var(--u)); transform-origin: 50% 0; }
+.sb-blocks { position: absolute; right: calc((var(--mw) - var(--bx) - var(--bw)) * var(--u)); bottom: calc((720 - var(--by) - var(--bh)) * var(--u)); width: calc(var(--bw) * var(--u)); height: calc(var(--bh) * var(--u)); }
+
+/* 海鳥：在左上的天空小範圍盤旋，不進倒數方塊與文字 */
+.sb-birds { position: absolute; left: 6px; top: 40px; width: 30px; --dx: 8px; animation: sb-birds 17s ease-in-out infinite alternate; }
+@media (min-width: 390px) { .sb-birds { width: 40px; --dx: 14px; } }
+@media (min-width: 832px) { .sb-birds { left: 7cqw; top: 30px; width: 52px; --dx: 90px; } }
+.sb-birds svg { display: block; width: 100%; overflow: visible; }
+.sb-birds path { fill: none; stroke: #f6fbff; stroke-width: 1.4; stroke-linecap: round; transform-box: fill-box; transform-origin: 50% 70%; animation: sb-flap 1.6s ease-in-out infinite; }
+.sb-birds path:nth-child(2) { animation-duration: 1.9s; animation-delay: -0.7s; }
+.sb-birds path:nth-child(3) { animation-duration: 1.4s; animation-delay: -0.3s; }
+@keyframes sb-birds { from { transform: translate(0, 0); } to { transform: translate(var(--dx), -7px); } }
+@keyframes sb-flap { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.25); } }
+
+/* 只在某些時段顯示的元素 */
+.sb-glow, .sb-gold, .sb-stars, .sb-moon, .sb-mist, .sb-tint, .sb-path { display: none; }
+
+/* ── 日出：晨藍 → 粉紫 → 珊瑚粉 → 金橘；--s 是太陽高度 0–1。不用整片壓色，顏色才乾淨 ── */
+/* 太陽走連續的淺弧：x 由 62% 等速移到 70%（--sdx），高度 --lift × s × (1.2 − 0.2s)，先快後慢。
+   手機的升幅由倒數卡底部倒推：最高時日盤上緣距卡底 10px。反光、光暈共用同一個 x */
+:is(.sb-scene[data-tone="sunrise"] > *, .sb-scene[data-tone="dawn"] > :not(.sb-sunbox)) {
+  --sun-x: 62cqw; --sdx: 8cqw; --sr: clamp(11px, 25cqw - 72px, 13px);
+  --lift: calc(var(--pad-b) - 215 * var(--u) - 10px - var(--sr));
+  --arc: calc(var(--s) * (1.2 - 0.2 * var(--s)));
+  --gw: min(420 * var(--u), 2 * (100cqw - var(--sun-x) - var(--sdx)) - 8px); /* 反光寬度：走到最右時也不切邊 */
+}
+@media (min-width: 592px) { :is(.sb-scene[data-tone="sunrise"] > *, .sb-scene[data-tone="dawn"] > :not(.sb-sunbox)) { --sun-x: calc(50cqw + 194px); --sdx: 20px; --sr: 20px; --lift: calc(var(--sr) + 48px); } }
+@media (min-width: 900px) { :is(.sb-scene[data-tone="sunrise"] > *, .sb-scene[data-tone="dawn"] > :not(.sb-sunbox)) { --sr: 24px; } }
+@media (min-width: 948px) { :is(.sb-scene[data-tone="sunrise"] > *, .sb-scene[data-tone="dawn"] > :not(.sb-sunbox)) { --sun-x: max(72cqw, 50cqw + 210px); --sdx: 24px; } }
+/* 天空三層：底層是太陽剛離海（0.5），::before 淡入玫瑰紫（0），::after 淡入藍金（1）。
+   粉色帶從倒數標籤下方開始；文字後面維持夠深的晨藍紫 */
+:where(.sb-scene)[data-tone="sunrise"] .sb-sky { background: linear-gradient(#2c4690 0%, #3d52a0 20%, #5a5ca8 34%, #7562aa 43%, #8864a8 48%, #c072a6 52%, #ee7e9a 56.5%, #ff8c86 61%, #ffac72 66%, #ffd482 71%); }
+:where(.sb-scene)[data-tone="sunrise"] .sb-sky::before, :where(.sb-scene)[data-tone="sunrise"] .sb-sky::after { content: ""; position: absolute; inset: 0; }
+:where(.sb-scene)[data-tone="sunrise"] .sb-sky::before { opacity: max(0, 1 - var(--s) * 2); background: linear-gradient(#232c6c 0%, #3a347e 24%, #5c3f88 40%, #7d488a 48%, #b84f88 54%, #e05c80 60%, #f97a68 65%, #ffa050 71%); }
+:where(.sb-scene)[data-tone="sunrise"] .sb-sky::after { opacity: max(0, var(--s) * 2 - 1); background: linear-gradient(#2b5aa6 0%, #3e68ae 22%, #5670b0 38%, #696cb4 48%, #9c8cd4 54%, #eaa4c8 59%, #ffbca6 63%, #ffdc90 66.5%, #fff4b4 71%); }
+:where(.sb-scene)[data-tone="sunrise"] .sb-sun {
+  left: var(--sun-x); top: 100%;
+  transform: translate(calc(var(--sdx) * var(--s)), calc(-1 * var(--lift) * var(--arc)));
+}
+/* 本體不透明、近白的淡金，是畫面最亮處 */
+:where(.sb-scene)[data-tone="sunrise"] .sb-sun i { width: calc(2 * var(--sr)); height: calc(2 * var(--sr)); background: radial-gradient(circle, #ffffff 0%, #fffdf0 55%, #fff1bc 100%); box-shadow: 0 0 5px 2px #fff3bc, 0 0 14px 5px #ffdc72e6; }
+:where(.sb-scene)[data-tone="sunrise"] .sb-sun::before { width: calc(var(--sr) * 4.8); height: calc(var(--sr) * 4.8); background: radial-gradient(closest-side, #ffe486f2 0%, #ffd672a6 36%, #ffd08438 66%, #ffd0a000 100%); }
+/* 光暈沿海平線往兩側擴散（不高過倒數標籤） */
+:where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-glow {
+  display: block; position: absolute; left: calc(var(--sun-x) - 70cqw); width: 140cqw; height: 19cqh; bottom: calc(215 * var(--u));
+  transform: translateX(calc(var(--sdx) * var(--s, 0)));
+  background:
+    radial-gradient(ellipse 16% 62% at 50% 100%, #fff6c8, #ffd573b3 45%, #ffc06000 100%),
+    radial-gradient(ellipse 50% 34% at 50% 100%, #ffe08ae6, #ffb05e80 50%, #ffa05a00 100%);
+}
+/* 雲用日出專用圖（亮面在右）；讓開太陽，在太陽右邊的鏡射，亮面才朝著太陽 */
+:where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-a { right: 12px; width: min(90px, 100cqw - var(--sun-x) - var(--sdx) - var(--sr) - 30px); }
+:where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-a img { transform: scaleX(-1); }
+:where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-b { right: 54cqw; }
+/* 很窄或中等寬度時太陽右邊放不下雲 */
+@media (max-width: 359px) { :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-a { display: none; } }
+@media (min-width: 592px) and (max-width: 831px) { :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-a { display: none; } }
+@media (min-width: 832px) {
+  :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-a { --a: 20px; right: auto; top: 15%; width: min(calc(515 * var(--u)), calc(50cqw - 254px)); }
+  :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-a img { transform: none; }
+  :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-b { display: none; }
+  :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-c { left: 12cqw; bottom: calc(var(--horizon) + 22px); width: min(calc(250 * var(--u)), calc(38cqw - 165px)); }
+}
+@media (min-width: 948px) {
+  :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-b { display: block; right: 20px; width: min(165px, 50cqw - 270px); }
+  :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-cloud-b img { transform: scaleX(-1); }
+}
+/* 岬角：藍紫剪影、保留稜谷；只在底部留一線粉金薄霧 */
+:where(.sb-scene)[data-tone="sunrise"] .sb-headland { filter: url(#sb-dawn-land); }
+/* 窄手機把岬角往左讓，尖端不擋住剛露出的太陽 */
+@media (max-width: 591px) { :where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-headland img { left: min(-8px, 62cqw - var(--sr) - 428 * var(--u) - 10px); } }
+:where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-mist {
+  display: block; position: absolute; left: 0; width: 50%; bottom: calc(211 * var(--u)); height: calc(14 * var(--u));
+  background: linear-gradient(#ffc8b000, #ffc4a8b3 60%, #ffd8a000);
+  -webkit-mask-image: linear-gradient(90deg, #000 70%, #0000); mask-image: linear-gradient(90deg, #000 70%, #0000);
+}
+/* 海面：深青藍，近海平線映粉紫 */
+:where(.sb-scene)[data-tone="sunrise"] .sb-sea { filter: brightness(0.74) saturate(1.15) hue-rotate(6deg); }
+:where(.sb-scene):is([data-tone="sunrise"], [data-tone="dawn"]) .sb-tint {
+  display: block; position: absolute; left: 0; right: 0; bottom: calc(75 * var(--u)); height: calc(140 * var(--u));
+  background: linear-gradient(#ffc39ae6 0%, #ee86a8a6 10%, #a866b866 32%, #5a50a833 62%, #20307000 100%);
+}
+:where(.sb-scene)[data-tone="sunrise"] .sb-ripple { filter: sepia(0.5) saturate(1.6) hue-rotate(-14deg); }
+/* 往鏡頭來的金色倒影：由窄到寬的碎光，底下墊一層柔光讓它連成一道 */
+:where(.sb-scene)[data-tone="sunrise"] .sb-gold {
+  display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - var(--gw) / 2); width: var(--gw);
+  overflow: visible; transform-origin: 50% 0; transform: translateX(calc(var(--sdx) * var(--s))) scaleY(calc(0.85 + 0.15 * var(--s))); opacity: calc(0.88 + 0.12 * var(--s));
+  filter: drop-shadow(0 0 3px #ff9c3c99);
+  background: radial-gradient(ellipse 24% 104% at 50% 0, #ffcc5ab3, #ffaa3c40 55%, #ffa03c00 100%);
+}
+.sb-gold rect { fill: #ffc24e; }
+.sb-gold rect.sb-hi { fill: #fff0b0; }
+:where(.sb-scene)[data-tone="sunrise"] .sb-sunglint { left: calc(var(--sun-x) - var(--gw) / 2); width: var(--gw); filter: sepia(1) saturate(5) hue-rotate(-12deg); mix-blend-mode: screen; transform: translateX(calc(var(--sdx) * var(--s))) scaleY(calc(0.4 + 0.6 * var(--s))); opacity: calc(0.4 + 0.6 * var(--s)); }
+:where(.sb-scene)[data-tone="sunrise"] .sb-foam { filter: brightness(0.64) sepia(1) hue-rotate(178deg) saturate(0.62) drop-shadow(0.6px -0.6px 0 #ffd5a1cc); } /* 灰藍的水，只有朝陽的薄邊帶杏金 */
+:where(.sb-scene)[data-tone="sunrise"] .sb-shore { filter: brightness(0.94) sepia(0.22) saturate(1.25) hue-rotate(-6deg); }
+
+/* ── 夜晚：深藍天、星月、路燈與車燈 ── */
+:where(.sb-scene)[data-tone="night"] .sb-sky { background: linear-gradient(#060819 0%, #0b1129 26%, #111b40 46%, #1b2b5c 60%, #2c4478 70%, #32497c 72%); }
+:where(.sb-scene):is([data-tone="night"], [data-tone="dawn"]) .sb-stars { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.sb-twinkle { animation: sb-twinkle 7s ease-in-out infinite; }
+.sb-twinkle.sb-t1 { animation-duration: 9s; animation-delay: -3s; }
+.sb-twinkle.sb-t2 { animation-duration: 11s; animation-delay: -7s; }
+@keyframes sb-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+/* 月亮（夜晚與破曉共用）：--mp 是升落進度（0 升起、1 落下，由 hero-scene.js 依時間與月相算），--lit 是月相亮度。
+   變數：--sun-x 月亮中心 x（光暈、月光帶、碎光共用，永遠在月亮正下方）、--mr 月亮半徑、
+   --ky 升高的比例（--mp 0.1 → 0.9）、--lift 升高的總距離、--kout 最後離場的比例（--mp 0.9 → 0.97）、
+   --mo 整組的透明度、--gw 倒影（碎光）的寬度。都從海平線後升起（裁切同日出） */
+:is(:where(.sb-scene)[data-tone="night"] > *, :where(.sb-scene)[data-tone="dawn"] > .sb-sunbox) {
+  --ky: clamp(0, (var(--mp) - 0.1) / 0.8, 1); --kout: clamp(0, (var(--mp) - 0.9) / 0.07, 1);
+}
+/* 831 以下：和日出太陽同一塊天空（倒數卡下方），固定在 70% 直線上升，最高時上緣距卡底 8px，最後原地淡出。
+   倒影以月亮為中心，寬度不超過月亮到右緣的兩倍再扣 16px，所以右側至少留 8px */
+@media (max-width: 831px) {
+  :is(:where(.sb-scene)[data-tone="night"] > *, :where(.sb-scene)[data-tone="dawn"] > .sb-sunbox) {
+    --sun-x: 70cqw; --mr: clamp(11px, 25cqw - 72px, 14px); --mo: calc(1 - var(--kout)); --kup: 0px;
+    --lift: calc(var(--pad-b) - 215 * var(--u) - 2 * var(--mr) - 11px);
+    --gw: min(460 * var(--u), 2 * (100cqw - var(--sun-x)) - 16px);
+  }
+  /* 雲在月亮右邊，漂到最左時仍離月亮 8px；很窄時放不下 */
+  :where(.sb-scene)[data-tone="night"] .sb-cloud-a { right: calc(var(--a) + 2px); width: min(110px, 100cqw - var(--sun-x) - var(--mr) - 2 * var(--a) - 10px); }
+  :where(.sb-scene)[data-tone="night"] .sb-cloud-b { right: 42cqw; }
+}
+@media (max-width: 359px) { :where(.sb-scene)[data-tone="night"] .sb-cloud-a { display: none; } }
+/* 832 以上：在倒數方塊右側、高大的雲左邊升起，一路升高並往右（--m0 → --m1），最後移出右上角；倒影快超出右緣時才收窄 */
+@media (min-width: 832px) {
+  :is(:where(.sb-scene)[data-tone="night"] > *, :where(.sb-scene)[data-tone="dawn"] > .sb-sunbox) {
+    --mr: 19px; --mo: 1; --m0: calc(50cqw + 144px + var(--mr)); --m1: calc(100cqw - var(--mr) - 8px); --kx: clamp(0, (var(--mp) - 0.25) / 0.3, 1);
+    --sun-x: calc(min(var(--m0), var(--m1)) + (var(--m1) - min(var(--m0), var(--m1))) * var(--kx) + (2 * var(--mr) + 14px) * max(0, (var(--mp) - 0.9) * 10));
+    --lift: calc(505 * var(--u) - 2 * var(--mr) - 15px); --kup: calc(2 * var(--mr) * max(0, (var(--mp) - 0.9) * 10)); --gw: min(460 * var(--u), 2 * (100cqw - var(--sun-x)) - 16px);
+  }
+}
+@media (min-width: 900px) { :is(:where(.sb-scene)[data-tone="night"] > *, :where(.sb-scene)[data-tone="dawn"] > .sb-sunbox) { --mr: 23px; --m0: calc(50cqw + 296px); --kx: clamp(0, (var(--mp) - 0.4) / 0.5, 1); } }
+:where(.sb-scene):is([data-tone="night"], [data-tone="dawn"]) .sb-sun {
+  top: 100%; opacity: var(--mo);
+  transform: translateY(calc(var(--mr) + 1px - (2 * var(--mr) + 4px) * min(1, var(--mp) * 10) - var(--lift) * var(--ky) - var(--kup)));
+}
+:where(.sb-scene):is([data-tone="night"], [data-tone="dawn"]) .sb-sun i { display: none; }
+:where(.sb-scene):is([data-tone="night"], [data-tone="dawn"]) .sb-moon { display: block; position: absolute; width: calc(2 * var(--mr)); height: calc(2 * var(--mr)); transform: translate(-50%, -50%); overflow: visible; filter: drop-shadow(0 0 5px #dfe8ff66); }
+.sb-moon-dark { fill: #c4d2ff; fill-opacity: 0.045; }
+.sb-moon-lit { fill: #f6f4dc; }
+/* 沒有月亮（未升起、已移出、新月附近）：月亮、光暈與月光帶都不畫 */
+.sb-scene[data-no-moon] :is(.sb-moon, .sb-path, .sb-sunglint, .sb-gold), .sb-scene[data-no-moon] .sb-sun::before { display: none; }
+:where(.sb-scene):is([data-tone="night"], [data-tone="dawn"]) .sb-sun::before { width: calc(var(--mr) * 7); height: calc(var(--mr) * 7); opacity: var(--lit, 0.9); background: radial-gradient(closest-side, #cfdcff73 0%, #b4c6ff38 34%, #9fb4ff14 66%, #9fb4ff00 100%); }
+@media (min-width: 900px) { :where(.sb-scene):is([data-tone="night"], [data-tone="dawn"]) .sb-sun::before { width: 230px; height: 230px; } }
+:where(.sb-scene)[data-tone="night"] .sb-cloud img { filter: url(#sb-night-cloud); }
+:where(.sb-scene)[data-tone="night"] .sb-headland { filter: url(#sb-night-land); }
+:where(.sb-scene)[data-tone="night"] .sb-sea { filter: brightness(0.42) saturate(0.75) hue-rotate(14deg); }
+:where(.sb-scene)[data-tone="night"] .sb-tint {
+  display: block; position: absolute; left: 0; right: 0; bottom: calc(75 * var(--u)); height: calc(140 * var(--u)); mix-blend-mode: color; opacity: 0.8;
+  background: linear-gradient(#34508c, #1c3270 45%, #15285c);
+}
+:where(.sb-scene)[data-tone="night"] .sb-ripple { filter: brightness(0.55) saturate(0.5) hue-rotate(20deg); opacity: 0.6; }
+/* 月亮下方的倒影：一層很淡的柔光，上面是 svg 裡的碎光；亮度跟著月相。寬度不超過 --gw，右側不切邊 */
+:where(.sb-scene)[data-tone="night"] .sb-path {
+  display: block; position: absolute; bottom: calc(68 * var(--u)); height: calc(147 * var(--u)); left: calc(var(--sun-x) - min(330 * var(--u), var(--gw)) / 2); width: min(330 * var(--u), var(--gw));
+  fill: #dce6ff; opacity: calc(var(--lit, 0.9) * var(--mo));
+  background: radial-gradient(ellipse 24% 100% at 50% 0, rgba(190, 208, 255, 0.3), rgba(168, 188, 240, 0.1) 55%, rgba(168, 188, 240, 0) 100%);
+}
+:where(.sb-scene)[data-tone="night"] .sb-sunglint { display: none; }
+:where(.sb-scene)[data-tone="night"] .sb-foam { filter: brightness(0.66) sepia(1) hue-rotate(175deg) saturate(0.9); opacity: 0.55; }
+:where(.sb-scene)[data-tone="night"] .sb-blocks { filter: brightness(0.46) saturate(0.6) hue-rotate(10deg); }
+:where(.sb-scene)[data-tone="night"] .sb-shore { filter: brightness(0.55) saturate(0.75) hue-rotate(10deg); }
+:where(.sb-scene)[data-tone="night"] .sb-birds { display: none; }
+
+/* ── 破曉（04:30–06:00）：夜藍到橘粉，太陽未出。沿用日出的圖，全靠調色；--dawn 由 0 到 1，1 時接上日出的開頭 ── */
+:where(.sb-scene)[data-tone="dawn"] .sb-sky { background: linear-gradient(#0d1338 0%, #1b1f55 24%, #34296b 40%, #55306f 50%, #8a3f72 58%, #c25a6a 65%, #e88a5c 71%); }
+:where(.sb-scene)[data-tone="dawn"] .sb-sky::before { content: ""; position: absolute; inset: 0; opacity: var(--dawn, 0.5); background: linear-gradient(#232c6c 0%, #3a347e 24%, #5c3f88 40%, #7d488a 48%, #b84f88 54%, #e05c80 60%, #f97a68 65%, #ffa050 71%); }
+:where(.sb-scene)[data-tone="dawn"] .sb-stars { opacity: calc(0.6 * (1 - var(--dawn, 0.5))); }
+/* 月亮和夜晚走同一條路；換成帶天色的淡紫白，天亮時越來越透，隱入天色 */
+:where(.sb-scene)[data-tone="dawn"] .sb-sunbox { opacity: calc(0.95 - 0.67 * var(--dawn, 0.5)); }
+:where(.sb-scene)[data-tone="dawn"] .sb-moon-lit { fill: #e2d4fb; }
+:where(.sb-scene)[data-tone="dawn"] .sb-moon { filter: none; -webkit-mask-image: linear-gradient(200deg, #000 25%, #0009 95%); mask-image: linear-gradient(200deg, #000 25%, #0009 95%); }
+/* 太陽將出現的地方先亮起來 */
+:where(.sb-scene)[data-tone="dawn"] .sb-glow { opacity: calc(0.1 + 0.3 * var(--dawn, 0.5)); }
+:where(.sb-scene)[data-tone="dawn"] .sb-cloud img { filter: url(#sb-dawn-cloud) brightness(calc(0.72 + 0.4 * var(--dawn, 0.5))); }
+:where(.sb-scene)[data-tone="dawn"] .sb-headland { filter: url(#sb-dawn-land) brightness(calc(0.5 + 0.35 * var(--dawn, 0.5))); }
+:where(.sb-scene)[data-tone="dawn"] .sb-mist { opacity: calc(0.15 + 0.6 * var(--dawn, 0.5)); }
+:where(.sb-scene)[data-tone="dawn"] .sb-sea { filter: brightness(calc(0.44 + 0.24 * var(--dawn, 0.5))) saturate(0.95) hue-rotate(10deg); }
+:where(.sb-scene)[data-tone="dawn"] .sb-tint { opacity: calc(0.4 + 0.45 * var(--dawn, 0.5)); }
+:where(.sb-scene)[data-tone="dawn"] .sb-ripple { filter: brightness(0.75) sepia(0.5) saturate(1.4) hue-rotate(-40deg); opacity: calc(0.45 + 0.35 * var(--dawn, 0.5)); }
+:where(.sb-scene)[data-tone="dawn"] .sb-foam { filter: brightness(calc(0.48 + 0.18 * var(--dawn, 0.5))) sepia(1) hue-rotate(190deg) saturate(0.85); opacity: calc(0.62 + 0.2 * var(--dawn, 0.5)); }
+:where(.sb-scene)[data-tone="dawn"] .sb-blocks { filter: brightness(calc(0.5 + 0.3 * var(--dawn, 0.5))) saturate(0.75); }
+:where(.sb-scene)[data-tone="dawn"] .sb-shore { filter: brightness(calc(0.55 + 0.27 * var(--dawn, 0.5))) saturate(0.9) hue-rotate(6deg); }
+:where(.sb-scene)[data-tone="dawn"] :is(.sb-sunglint, .sb-birds) { display: none; }
+
+/* ── 朝西的日落山景與黃昏。位置取自 layers-west/manifest.json；
+   --wx 是母圖左緣在畫面上的位置，讓太陽落點（母圖 --sm）落在 --sun-x ── */
+.sb-west > * {
+  --sm: 520; --ry: 474; --sr: clamp(11px, 25cqw - 72px, 13px); --sun-x: 66.7cqw;
+  --wx: calc(var(--sun-x) - var(--sm) * var(--u));
+  --k1: min(1, var(--s, 0.5) * 2); --k2: max(0, var(--s, 0.5) * 2 - 1);
+  /* 日落起點高出稜線多少；831 以下再受倒數卡限制：日盤上緣距卡底 10px */
+  --high: min(1.8 * var(--sr), var(--pad-b, 999px) - (720 - var(--ry)) * var(--u) - 10px - var(--sr));
+}
+/* 430–591：版面仍是手機的，只換成桌機圖層（人車與路面的定位不動，所以 --mw 只改在其他圖層上） */
+@media (min-width: 430px) {
+  .sb-west > * { --sm: 1344; --ry: 467; }
+  .sb-west > :is(.sb-ridges, .sb-layer:not(.sb-road), .sb-windows) { --mw: 1920; }
+}
+@media (min-width: 592px) { .sb-west > * { --sr: 14px; } }
+@media (min-width: 832px) { .sb-west > * { --sr: 18px; --sun-x: max(70cqw, 50cqw + 176px); } }
+@media (min-width: 900px) { .sb-west > * { --sr: 20px; } }
+/* 天空：底層是太陽碰到稜線（0.5），::before 是太陽還高（0），::after 是落下後（1） */
+.sb-west .sb-sky { background: linear-gradient(#2e3770 0%, #3d4079 22%, #5c4b86 36%, #82568c 46%, #b06282 52%, #dc7668 58%, #f89a55 63%, #ffb866 72%); }
+.sb-west .sb-sky::before, .sb-west .sb-sky::after { content: ""; position: absolute; inset: 0; }
+.sb-west .sb-sky::before { opacity: max(0, 1 - var(--s, 0.5) * 2); background: linear-gradient(#35548a 0%, #475f8e 22%, #60638c 36%, #7c6286 46%, #c47c74 53%, #f59c58 58%, #ffc058 63%, #ffd884 72%); }
+.sb-west .sb-sky::after { opacity: max(0, var(--s, 0.5) * 2 - 1); background: linear-gradient(#20244f 0%, #2d2b60 22%, #47336f 36%, #66397a 46%, #8c427a 52%, #bc5270 58%, #e87060 63%, #f08858 72%); }
+:where(.sb-scene)[data-tone="dusk"] .sb-sky { background: linear-gradient(#10143a 0%, #1b1e4c 24%, #2e2862 40%, #4a3470 49%, #7c4480 55%, #c46c84 62%, #d07c7c 72%); }
+:where(.sb-scene)[data-tone="dusk"] .sb-sky::before, :where(.sb-scene)[data-tone="dusk"] .sb-sky::after { display: none; }
+:where(.sb-scene)[data-tone="dusk"] .sb-stars { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* 太陽：中心相對稜線（母圖 y --ry），0 在上方、0.5 碰到稜線、1 整顆沒入 */
+.sb-west .sb-sunbox { bottom: 0; }
+.sb-west .sb-sun { top: auto; bottom: calc((720 - var(--ry)) * var(--u)); left: var(--sun-x); transform: translateY(calc((var(--sr) + 5px) * var(--k2) - var(--high) * (1 - var(--k1)))); }
+.sb-west .sb-sun i { width: calc(2 * var(--sr)); height: calc(2 * var(--sr)); background: radial-gradient(circle, #ffffff 0%, #fffbe2 55%, #ffeaa0 100%); box-shadow: 0 0 5px 2px #ffeaa8, 0 0 14px 5px #ffb850e0; }
+.sb-west .sb-sun::before { width: calc(var(--sr) * 6); height: calc(var(--sr) * 6); background: radial-gradient(closest-side, #ffd87ad9 0%, #ffb8608c 36%, #ff9c5433 66%, #ff905000 100%); }
+:where(.sb-scene)[data-tone="dusk"] .sb-sunbox, :where(.sb-scene)[data-tone="dusk"] .sb-glint { display: none; }
+/* 霞光沿稜線展開，太陽落下後仍留著 */
+.sb-west .sb-glow {
+  display: block; position: absolute; left: calc(var(--sun-x) - 70cqw); width: 140cqw; height: 20cqh; bottom: calc((700 - var(--ry)) * var(--u)); opacity: calc(1 - 0.15 * var(--k2));
+  background: radial-gradient(ellipse 14% 66% at 50% 100%, #ffe6a0, #ffb060a6 45%, #ff905000 100%), radial-gradient(ellipse 46% 40% at 50% 100%, #ffa860b3, #f0706055 55%, #f0706000 100%);
+}
+:where(.sb-scene)[data-tone="dusk"] .sb-glow { opacity: 0.3; }
+
+/* 雲：手機放在倒數卡下方的天空兩側（右邊那朵讓開太陽），寬版放在文字兩側 */
+.sb-west .sb-cloud { bottom: auto; --a: 6px; }
+.sb-west .sb-w-a { --t: 140s; --d: -40s; right: 8px; top: calc(100% - var(--pad-b) + 4px); width: min(62px, 33.3cqw - 40px); }
+.sb-west .sb-w-b { --t: 170s; --d: -90s; left: 27cqw; top: calc(100% - var(--pad-b) + 7px); width: 60px; }
+@media (min-width: 592px) {
+  .sb-west .sb-w-a { --a: 10px; right: 14px; top: 132px; width: calc(50cqw - 166px); }
+  .sb-west .sb-w-b { --a: 10px; left: 14px; top: 112px; width: calc(50cqw - 182px); }
+}
+@media (min-width: 832px) {
+  .sb-west .sb-w-a { right: 24px; top: 108px; width: min(266px, 50cqw - 236px); }
+  .sb-west .sb-w-b { left: 30px; top: 146px; width: min(180px, 50cqw - 240px); }
+}
+:where(.sb-scene)[data-tone="dusk"] .sb-cloud { filter: brightness(0.74) saturate(1.2) hue-rotate(-24deg); }
+
+/* 山、田、鐵道、路：貼齊底邊、以高度定比例 */
+.sb-ridges { position: absolute; inset: 0; animation: sb-ridge-drift 110s ease-in-out var(--t0, 0s) infinite alternate; }
+@keyframes sb-ridge-drift { from { transform: translateX(calc(-6 * var(--u))); } to { transform: translateX(calc(6 * var(--u))); } }
+.sb-west .sb-tiles img { position: absolute; top: 0; height: 100%; width: calc(var(--tile) + 0.6px); left: var(--wx); }
+.sb-west .sb-tiles .sb-before { left: calc(var(--wx) - var(--tile)); transform: scaleX(-1); }
+.sb-west .sb-tiles .sb-after { left: calc(var(--wx) + var(--tile)); transform: scaleX(-1); }
+/* 路面和海邊的 shore 一樣靠右鋪、用同一套寬度，兩景的標線才會疊在同一個位置，換場時不跳 */
+.sb-west .sb-road .sb-main { left: auto; right: 0; width: var(--tile); }
+.sb-west .sb-road .sb-before { left: auto; right: calc(var(--tile) - 0.5px); width: var(--tile); }
+.sb-west .sb-road .sb-after { display: none; }
+.sb-ridge-far { bottom: calc(160 * var(--u)); height: calc(220 * var(--u)); }
+.sb-ridge-mid, .sb-ridge-near { bottom: calc(160 * var(--u)); height: calc(180 * var(--u)); }
+.sb-fields { bottom: calc(60 * var(--u)); height: calc(162 * var(--u)); }
+.sb-rim { bottom: calc(110 * var(--u)); height: calc(270 * var(--u)); opacity: calc(1 - 0.75 * var(--s, 0.5)); }
+.sb-rail { bottom: calc(60 * var(--u)); height: calc(140 * var(--u)); }
+.sb-road { bottom: 0; height: calc(80 * var(--u)); }
+.sb-glint {
+  position: absolute; left: calc(var(--sun-x) - 150 * var(--u)); width: calc(300 * var(--u)); bottom: calc(118 * var(--u)); height: calc(88 * var(--u));
+  mix-blend-mode: screen; opacity: calc(1 - 0.92 * var(--s, 0.5));
+  background: radial-gradient(ellipse 50% 70% at 50% 25%, #ffd880, #ffa85066 50%, #ff905000 100%);
+  -webkit-mask-image: repeating-linear-gradient(#000 0 2px, #0002 2px 5px); mask-image: repeating-linear-gradient(#000 0 2px, #0002 2px 5px);
+}
+.sb-win { display: none; position: absolute; width: 7px; height: 6px; left: calc(var(--wx) + var(--x) * var(--u)); top: calc((var(--y)) * var(--u) + 100cqh - 720 * var(--u)); transform: translate(-50%, -50%); background: radial-gradient(closest-side, #ffe9a8 15%, #ffc45cb3 40%, #ffb04000); }
+@media (max-width: 429px) { :where(.sb-scene)[data-tone="dusk"] .sb-win-m { display: block; } }
+@media (min-width: 430px) { :where(.sb-scene)[data-tone="dusk"] .sb-win-d { display: block; } }
+
+/* 手機最前面那塊水田（母圖 x 295–724、y 80–106）原本是整片亮色，比太陽還搶眼：壓暗壓灰，只留太陽正下方一段反光 */
+@media (max-width: 429px) {
+  .sb-fields[data-ready]::after {
+    content: ""; position: absolute; left: calc(var(--wx) + 293 * var(--u)); width: calc(433 * var(--u)); top: calc(79.5 * var(--u)); height: calc(27.5 * var(--u));
+    background: linear-gradient(90deg, #a08092, #b48c92 28%, #f0c49c 46% 58%, #b48c92 76%, #a08092); mix-blend-mode: multiply;
+    clip-path: polygon(10% 0, 90.5% 0, 100% 100%, 0 100%);
+  }
+}
+
+/* 黃昏的山色：最遠層淡、最近層深，三層分得開。日落的漸暗副本也用同一組 */
+.sb-west { --f-far: brightness(0.7) saturate(0.95) hue-rotate(-8deg); --f-mid: brightness(0.5) saturate(1.05) hue-rotate(-10deg); --f-near: brightness(0.36) saturate(1.1) hue-rotate(-6deg); }
+:where(.sb-scene)[data-tone="dusk"] .sb-ridge-far, .sb-west .sb-ridge-far.sb-dim { filter: var(--f-far); }
+:where(.sb-scene)[data-tone="dusk"] .sb-ridge-mid, .sb-west .sb-ridge-mid.sb-dim { filter: var(--f-mid); }
+:where(.sb-scene)[data-tone="dusk"] .sb-ridge-near, .sb-west .sb-ridge-near.sb-dim { filter: var(--f-near); }
+:where(.sb-scene)[data-tone="dusk"] .sb-fields { filter: brightness(0.76) saturate(0.6); }
+:where(.sb-scene)[data-tone="dusk"] .sb-rim { opacity: 0.2; }
+:where(.sb-scene)[data-tone="dusk"] .sb-rail { filter: brightness(0.82) saturate(0.7); }
+:where(.sb-scene)[data-tone="dusk"] .sb-road { filter: brightness(0.88) saturate(0.7); }
+/* 日落到黃昏的漸暗只調 opacity：--s 是太陽下沉程度（0 高掛、1 落下） */
+.sb-tiles.sb-dim, .sb-train .sb-dim { opacity: calc(0.7 * var(--s, 0.5)); }
+:where(.sb-scene)[data-tone="dusk"] :is(.sb-tiles.sb-dim, .sb-train .sb-dim) { display: none; }
+/* 紫色正片疊底：亮黃的水面變成紫色天光反射。田與鐵道在這層，路面與人車在 .sb-evening，兩者在 y 590–625 交接 */
+.sb-veil, .sb-evening { position: absolute; left: 0; right: 0; pointer-events: none; background: #8c78b0; mix-blend-mode: multiply; }
+.sb-veil {
+  bottom: 0; height: calc(222 * var(--u)); opacity: calc(0.64 * var(--s, 0.5));
+  -webkit-mask-image: linear-gradient(#0000, #000 calc(10 * var(--u)), #000 calc(92 * var(--u)), #0000 calc(127 * var(--u)));
+  mask-image: linear-gradient(#0000, #000 calc(10 * var(--u)), #000 calc(92 * var(--u)), #0000 calc(127 * var(--u)));
+}
+:where(.sb-scene)[data-tone="dusk"] .sb-veil { opacity: 0.64; }
+/* 路面與人車的暮色：在車之上、跑者之下，跑者才不會跟著變灰。--sink 是日落下沉程度，設在 .sb；換時段時 0.7 秒漸變 */
+.sb-evening {
+  z-index: 1; bottom: 0; height: calc(100% * 130 / 720); opacity: 0; transition: opacity 0.7s linear;
+  -webkit-mask-image: linear-gradient(#0000, #000 27%); mask-image: linear-gradient(#0000, #000 27%);
+}
+.sb[data-tone="sunset"] .sb-evening { opacity: calc(0.64 * var(--sink, 0.5)); }
+.sb[data-tone="dusk"] .sb-evening { opacity: 0.64; }
+/* 路面加一層很淡的暖紫，和橘紫天空、田色相融 */
+.sb-roadtint { position: absolute; left: 0; right: 0; bottom: 0; height: calc(76 * var(--u)); background: #8c46704d; }
+:where(.sb-scene)[data-tone="dusk"] .sb-roadtint { background: #7a3c7840; }
+.sb-windows { position: absolute; inset: 0; animation: sb-ridge-drift 110s ease-in-out var(--t0, 0s) infinite alternate; }
+
+/* 火車：車輪接地 y 628，平常停在右邊畫面外，由右往左的移動交給 hero-scene.js */
+.sb-train { position: absolute; left: 0; bottom: calc(92 * var(--u)); width: calc(900 * var(--u)); height: calc(70 * var(--u)); transform: translateX(calc(100cqw + 8px)); }
+.sb-train img { position: absolute; inset: 0; }
+.sb-train .sb-lit { opacity: 0.85; }
+:where(.sb-scene)[data-tone="dusk"] .sb-train img:first-child { filter: brightness(0.74) saturate(0.9); }
+:where(.sb-scene)[data-tone="dusk"] .sb-train .sb-lit { opacity: 1; }
+
+/* ── 天氣：cloudy 蓋一層半透明灰藍（只設 opacity，不整片重算），clear 只留小朵。data-cloud、data-rain 由 sky.js 寫在橫幅上 ── */
+.sb-overcast { position: absolute; inset: 0; background: #5c6b80; opacity: 0; }
+.sb:is([data-tone="dawn"], [data-tone="dusk"], [data-tone="night"]) .sb-overcast { background: #262d42; }
+[data-cloud="cloudy"] .sb-overcast { opacity: 0.38; }
+[data-cloud="cloudy"] .sb-sun { opacity: calc(0.6 * var(--mo, 1)); }
+[data-cloud="cloudy"] .sb-stars { visibility: hidden; }
+[data-cloud="partly"] .sb-scene[data-tone="night"] .sb-stars { opacity: 0.55; }
+[data-cloud="clear"] :is(.sb-cloud-a, .sb-cloud-b, .sb-w-a) { visibility: hidden; }
+/* 雨絲：兩層斜線圖磚，各移動剛好一格 */
+.sb-rain { position: absolute; inset: 0; z-index: 1; overflow: hidden; display: none; }
+[data-rain] .sb-rain { display: block; }
+.sb-rain i { position: absolute; left: 0; bottom: 0; --rx: 36px; --ry: 180px; top: calc(-1 * var(--ry)); right: calc(-1 * var(--rx)); background-size: var(--rx) var(--ry); animation: sb-rain 0.62s linear infinite;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='180' stroke='%23fff' stroke-opacity='.42' stroke-linecap='round'%3E%3Cpath d='M12 8l-4 20M30 62l-4 20M17 104l-4 20M33 142l-4 20'/%3E%3C/svg%3E"); }
+.sb-rain i:nth-child(2) { --rx: 26px; --ry: 130px; animation-duration: 0.55s; opacity: 0.55;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='130' stroke='%23fff' stroke-opacity='.42' stroke-linecap='round' stroke-width='.8'%3E%3Cpath d='M9 14l-2.8 14M22 52l-2.8 14M14 94l-2.8 14'/%3E%3C/svg%3E"); }
+@keyframes sb-rain { from { transform: translate(0, 0); } to { transform: translate(calc(-1 * var(--rx)), var(--ry)); } }
+
+/* ── 夜裡的燈與反光：平常透明，黃昏到破曉亮起，0.7 秒淡入淡出 ── */
+.sb :is(.sb-lamp, .sb-posts, .sb-beam, .sb-headlamp, .sb-backlight, .sb-reflect, .sb-car-edge) { opacity: 0; transition: opacity 0.7s linear; }
+.sb:is([data-tone="dusk"], [data-tone="night"], [data-tone="dawn"]) :is(.sb-lamp, .sb-posts, .sb-beam, .sb-headlamp, .sb-backlight, .sb-reflect, .sb-car-edge) { opacity: 1; }
+/* 日落→黃昏在同一片風景上漸變 3 秒：兩份等速對調、在各層自己的範圍內相加，每一點都是兩者的線性混合；燈跟著慢慢亮 */
+.sb[data-morph] > [class^="sb-slot-"] { isolation: isolate; }
+.sb-over { mix-blend-mode: plus-lighter; }
+.sb[data-morph] :is(.sb-lamp, .sb-posts, .sb-beam, .sb-headlamp, .sb-backlight, .sb-reflect, .sb-car-edge) { transition-duration: 3s; }
+/* 路燈：橫幅窄時只留左邊一盞；都在車與跑者後面 */
+.sb-posts { position: absolute; inset: 0; }
+.sb-post { position: absolute; left: 6px; bottom: calc(62 * var(--u)); width: 26px; height: 73px; }
+.sb-post:nth-child(2) { display: none; }
+.sb-post svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sb-post .sb-edge { fill: none; stroke: #070c22; stroke-width: 4.4; stroke-linecap: round; }
+.sb-post .sb-pole { fill: none; stroke: #33416a; stroke-width: 2.6; stroke-linecap: round; }
+.sb-post .sb-rim-light { fill: none; stroke: #8494c4; stroke-width: 0.7; stroke-linecap: round; }
+.sb-post .sb-base, .sb-post .sb-shade { fill: #2b375c; stroke: #070c22; stroke-width: 1; stroke-linejoin: round; }
+.sb-post .sb-bulb { fill: #ffe7a8; }
+.sb-post i { position: absolute; border-radius: 50%; left: 80%; top: 12%; transform: translate(-50%, -50%); }
+.sb-post .sb-halo { width: 46px; height: 46px; background: radial-gradient(closest-side, #ffdf94b3, #ffc96a40 45%, #ffc96a00); }
+.sb-post .sb-cone { width: 56px; height: 74px; border-radius: 0; transform: translateX(-50%); background: linear-gradient(#ffd88a40, #ffd88a08); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); }
+.sb-post .sb-pool { top: calc(100% + 2px); width: 68px; height: 14px; background: radial-gradient(closest-side, #ffd27a80, #ffc46a33 60%, #ffc46a00); }
+@media (min-width: 592px) {
+  .sb-post { left: 7%; width: 30px; height: 84px; }
+  .sb-post:nth-child(2) { display: block; left: auto; right: 6%; }
+}
+
+/* ── 車（後車道）：移動、車輪轉動、點頭由 hero-scene.js 播放；一開始在左邊畫面外 ── */
+.sb-shadow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, #05102499, #05102447 60%, #05102400); }
+.sb-car {
+  --W: var(--car-w); --r: calc(var(--W) * var(--wheel-d) / 2);
+  position: absolute; left: 0; bottom: calc(var(--car-road) * var(--u)); width: var(--W);
+  height: calc(var(--r) + var(--W) * (var(--body-ratio) - var(--wheel-up)));
+  transform: translateX(calc(-2 * var(--W)));
+}
+.sb-car[data-car="white"] { --body-ratio: 0.4233; }
+.sb-car .sb-shadow { left: -4%; width: 108%; bottom: -4px; height: 10px; }
+.sb-car-lean { position: absolute; left: 0; width: 100%; bottom: calc(var(--r) - var(--W) * var(--wheel-up)); transform-origin: 70% 80%; }
+.sb-car :is(.sb-car-body, .sb-car-gloss) { height: auto; }
+.sb-car .sb-car-gloss { position: absolute; left: 0; top: 0; opacity: var(--gloss, 0.9); }
+.sb-car .sb-car-wheel { position: absolute; bottom: 0; width: calc(2 * var(--r)); height: calc(2 * var(--r)); }
+.sb-car .sb-rear { left: calc(var(--W) * var(--wheel-rear) - var(--r)); }
+.sb-car .sb-front-wheel { left: calc(var(--W) * var(--wheel-front) - var(--r)); }
+.sb-lamp { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); }
+.sb-lamp.sb-tail { left: 3.5%; top: 52%; width: 18px; height: 14px; background: radial-gradient(closest-side, #ff6a5ae6, #ff3b3066 45%, #ff3b3000); }
+.sb-lamp.sb-head { left: 95%; top: 63%; width: 30px; height: 20px; background: radial-gradient(closest-side, #fff6cfe6, #ffdf8a66 45%, #ffdf8a00); }
+[data-car="white"] .sb-lamp.sb-tail { top: 60%; }
+[data-car="white"] .sb-lamp.sb-head { top: 68%; }
+/* 車頂與窗沿的一線冷光 */
+.sb-car-edge { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.sb-car-edge path { fill: none; stroke: #b9d6ff; stroke-width: 3.8; stroke-linecap: round; stroke-linejoin: round; }
+/* 光束只往車頭前方，略朝下。漸層在框的四邊之前就淡到 0，沒有硬邊，也不用 blur；
+   進場時由 .sb-beam-fade 淡入才不會突然冒出來 */
+.sb-car .sb-beam {
+  position: absolute; left: 95%; bottom: 3px; width: 66px; height: 18px; transform-origin: 0 50%; transform: rotate(7deg);
+  background: radial-gradient(ellipse 100% 50% at 0 50%, rgba(255, 236, 180, 0.56), rgba(255, 228, 160, 0.28) 35%, rgba(255, 226, 154, 0.1) 68%, rgba(255, 226, 154, 0) 100%);
+}
+/* 地面光斑：抵銷母層的 7 度，貼平路面，上緣接到光束 */
+.sb-car .sb-beam::after { content: ""; position: absolute; left: 14%; bottom: 0; width: 68%; height: 9px; transform: rotate(-7deg); border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 228, 160, 0.38), rgba(255, 228, 160, 0)); }
+/* 各時段的車身明暗 */
+.sb[data-tone="sunrise"] { --gloss: 0.85; --car-tone: brightness(0.95) drop-shadow(1px -1px 0 #ffd59a99); }
+.sb[data-tone="sunset"] { --gloss: 0.8; --car-tone: brightness(0.92) drop-shadow(1px -1px 0 #ffc07a99); }
+.sb[data-tone="dusk"] { --gloss: 0.4; --car-tone: brightness(0.9) saturate(0.9) drop-shadow(0 -1px 0 #c0a8ee80); }
+.sb[data-tone="night"] { --gloss: 0.3; --car-tone: brightness(0.76) saturate(0.9) drop-shadow(0 -1px 0 #9db4ee80); }
+.sb[data-tone="dawn"] { --gloss: 0.4; --car-tone: brightness(0.84) saturate(0.9) drop-shadow(0 -1px 0 #c0a8ee80); }
+.sb-car > img, .sb-car .sb-car-body { filter: var(--car-tone, none); }
+
+/* ── 跑者那一排（前面的路肩）：跑者、陪跑、遞水隊友、狗。人物框 38×46，x 以框的左緣計算；一開始都在左邊畫面外 ── */
+.sb-front { z-index: 1; }
+.sb-walker, .sb-runner { position: absolute; left: 0; bottom: calc(var(--run-road) * var(--u)); width: 38px; height: 46px; transform: translateX(-90px); }
+/* 按鈕兩側各多 3px，點擊範圍才有 44px 寬 */
+.sb-runner { width: 44px; margin: 0 0 0 -3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.sb-runner:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 8px; }
+.sb-fig { position: absolute; left: 0; top: 0; width: 38px; height: 46px; }
+.sb-runner .sb-fig { left: 3px; }
+.sb-fig .sb-shadow, .sb-crew .sb-shadow { left: 3px; width: 30px; bottom: -3px; height: 7px; }
+/* viewBox 腳底在 y=46；淡色外緣讓人物從路面浮出來 */
+.sb { --rim: drop-shadow(0 0 0.6px #fff6e6) drop-shadow(0 0 0.6px #fff6e6cc) drop-shadow(-1px 1px 1px #0b1a3888); }
+.sb[data-tone="sunrise"] { --rim: brightness(0.97) drop-shadow(1px -0.5px 0 #ffd9a0) drop-shadow(-1px 1px 1px #0b1a3888); }
+.sb[data-tone="sunset"] { --rim: brightness(0.95) drop-shadow(1px -0.5px 0 #ffc890) drop-shadow(-1px 1px 1px #0b1a3888); }
+.sb:is([data-tone="dusk"], [data-tone="night"], [data-tone="dawn"]) { --rim: drop-shadow(0 0 0.6px #eef2ff) drop-shadow(0 0 0.6px #dfe8ffcc) drop-shadow(-1px 1px 1px #0b1a3888); }
+.sb-fig svg { position: absolute; left: 0; bottom: -2px; width: 100%; height: 100%; overflow: visible; filter: var(--rim); }
+/* 圖檔版的人物：和上面的 40×48 同一個比例，腳底對齊 */
+.sb-crew img, .sb-fig img { position: absolute; left: 0; bottom: -1.8px; width: 38px; height: 45.6px; filter: var(--rim); }
+.sb-fig .sb-photo { width: 41.8px; }
+.sb-fig .sb-umbrella { width: 41.8px; height: 58.9px; display: none; }
+.sb-fig path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.sb-fig .sb-skin { stroke: #efb287; }
+.sb-fig .sb-skin-d { stroke: #bd7a55; }
+.sb-fig .sb-skin-f { fill: #e9a97e; }
+.sb-fig .sb-far { filter: brightness(0.74); }
+.sb-fig .sb-short { stroke: #2e3d66; }
+.sb-fig .sb-short-d { stroke: #151d36; }
+.sb-fig .sb-shorts { fill: #1e2846; }
+.sb-fig .sb-vest { fill: #ff7d1f; }
+.sb-fig .sb-vest-d { fill: #cc4a0c; }
+.sb-fig .sb-stripe { stroke: #ffe27a; stroke-width: 0.9; }
+.sb-fig .sb-shoe { stroke: #f4f7ff; stroke-width: 2.8; }
+.sb-fig .sb-sole { stroke: #2fb7d9; stroke-width: 1; }
+.sb-fig .sb-hair { fill: #3a2a22; }
+.sb-fig .sb-cap { fill: #f6f8ff; }
+.sb-fig .sb-brim { stroke: #c9d3ea; stroke-width: 1.5; }
+.sb-fig .sb-eye { fill: #3a2a22; }
+.sb-fig .sb-bottle { stroke: #8fd8ff; stroke-width: 3.2; }
+.sb-fig .sb-bottle-cap { stroke: #1f5f9a; stroke-width: 2.2; }
+/* 夜裡肩胸的斜帶與腳踝的反光、頭燈、背後紅燈 */
+.sb-fig .sb-reflect { stroke: #f4f9ff; stroke-width: 1.5; }
+.sb-fig .sb-sash { stroke-width: 2; }
+.sb-headlamp, .sb-backlight { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); }
+.sb-headlamp { left: 71%; top: 14%; width: 8px; height: 8px; background: radial-gradient(closest-side, #fff 25%, #fff3c0cc 50%, #fff3c000); }
+.sb-backlight { left: 32%; top: 52%; width: 11px; height: 11px; background: radial-gradient(closest-side, #ff8a7a 20%, #ff3b30b3 45%, #ff3b3000); }
+.sb-fig .sb-beam {
+  position: absolute; left: 72%; top: 9%; width: 46px; height: 36px;
+  background: radial-gradient(ellipse 100% 90% at 0 12%, #fff3c0a6, #fff3c038 50%, #fff3c000 100%);
+  clip-path: polygon(0 8%, 100% 24%, 84% 100%);
+}
+/* 正在做什麼：data-act 是 run、drink、photo */
+.sb-runner :is(.sb-running, .sb-drinking, .sb-photo) { opacity: 0; }
+.sb-runner[data-act="run"] .sb-running, .sb-runner[data-act="drink"] .sb-drinking, .sb-runner[data-act="photo"] .sb-photo { opacity: 1; }
+.sb-flash { position: absolute; left: 36.7px; top: 6.7px; width: 22px; height: 22px; border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(closest-side, #fff 20%, #fff6b0b3 45%, #fff6b000); opacity: 0; }
+/* 六格跑姿，一個步態週期 0.72 秒 */
+.sb-pose { --c: 0.72s; opacity: 0; animation: var(--c) steps(1) infinite; }
+.sb-p1 { animation-name: sb-pose1; }
+.sb-p2 { animation-name: sb-pose2; }
+.sb-p3 { animation-name: sb-pose3; }
+.sb-p4 { animation-name: sb-pose4; }
+.sb-p5 { animation-name: sb-pose5; }
+.sb-p6 { animation-name: sb-pose6; }
+@keyframes sb-pose1 { 0% { opacity: 1; } 16.666667%, 100% { opacity: 0; } }
+@keyframes sb-pose2 { 0% { opacity: 0; } 16.666667% { opacity: 1; } 33.333333%, 100% { opacity: 0; } }
+@keyframes sb-pose3 { 0% { opacity: 0; } 33.333333% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes sb-pose4 { 0% { opacity: 0; } 50% { opacity: 1; } 66.666667%, 100% { opacity: 0; } }
+@keyframes sb-pose5 { 0% { opacity: 0; } 66.666667% { opacity: 1; } 83.333333%, 100% { opacity: 0; } }
+@keyframes sb-pose6 { 0% { opacity: 0; } 83.333333% { opacity: 1; } 100% { opacity: 0; } }
+/* 手機寬度改用小步慢跑的 12 格（週期寫在 .sb-jog 的 --c）；桌機與減少動態效果沿用上面的六格 */
+.sb-jog { display: none; position: absolute; left: -3px; top: -4px; width: 44px; height: 54px; overflow: hidden; }
+.sb-strip { position: absolute; left: 3px; top: 6px; width: 456px; height: 46px; animation: sb-strip var(--c) steps(12) calc(-1 * var(--shift, 0s)) infinite; }
+.sb-fig .sb-strip svg { bottom: 0; }
+/* 長圖裡每格各自成層再合成，邊緣的反鋸齒才和逐格淡出淡入的畫法一致 */
+.sb-strip .sb-step { will-change: opacity; }
+@keyframes sb-strip { to { transform: translateX(-456px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .sb-jog { display: block; }
+  .sb-stride { display: none; }
+  /* 藏起來的六格跑姿不必再跑（592 以上仍用它） */
+  @media (max-width: 591.98px) { .sb-stride .sb-pose { animation: none; } }
+}
+@media (min-width: 592px) {
+  .sb-jog { display: none; }
+  .sb-stride { display: inline; }
+}
+/* 陪跑：換背心與帽子的顏色，步伐錯開半拍 */
+.sb-buddy .sb-pose { animation-delay: -0.36s; }
+.sb-buddy .sb-strip { --shift: calc(var(--c) / 2); }
+.sb-buddy[data-off] :is(.sb-pose, .sb-strip) { animation: none; }
+.sb-buddy .sb-vest { fill: #2f9fe8; }
+.sb-buddy .sb-vest-d { fill: #1a66a8; }
+.sb-buddy .sb-cap { fill: #ffd23f; }
+.sb-buddy .sb-brim { stroke: #d9a514; }
+/* 下雨撐傘：靠鏡頭的手改用傘圖裡的那隻 */
+[data-rain] .sb-umbrella { display: block; }
+[data-rain] .sb-running .sb-near { display: none; }
+[data-rain] .sb-runner:not([data-act="run"]) .sb-umbrella { display: none; }
+/* 狗：兩格交替；圖 40×28，腳底在 y=26 */
+.sb-dog { position: absolute; left: 0; bottom: calc(var(--dog-road) * var(--u)); width: 34px; height: 22.1px; transform: translateX(-60px); }
+.sb-dog img { position: absolute; left: 0; top: 0; width: 34px; height: 23.8px; animation: sb-dog-a 0.3s steps(1) infinite; }
+.sb-dog img + img { animation-name: sb-dog-b; }
+.sb-dog[data-off] img { animation: none; }
+.sb-dog .sb-shadow { left: 2px; width: 30px; bottom: -3px; height: 6px; }
+@keyframes sb-dog-a { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes sb-dog-b { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 喊話與加油的泡泡：車與狗的底邊離橫幅底 86px、跑者的 57px，兩排錯開。--nudge 是不超出橫幅所需的左右位移 */
+.sb-say, .sb-cheer { position: absolute; z-index: 1; left: 50%; padding: 0.1rem 0.5rem; border-radius: 999px; background: #fff; color: #16204a; font-size: 0.8rem; font-weight: 700; line-height: 1.3; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateX(calc(-50% + var(--nudge, 0px))); }
+.sb-runner .sb-say { bottom: calc(57px - var(--run-road) * var(--u)); }
+[data-rain] .sb-runner .sb-say { bottom: calc(69px - var(--run-road) * var(--u)); }
+.sb-car .sb-say { bottom: calc(86px - var(--car-road) * var(--u)); }
+.sb-dog .sb-say { bottom: calc(86px - var(--dog-road) * var(--u)); }
+.sb-cheer { bottom: 100%; font-size: 0.85rem; padding: 0.15rem 0.55rem; }
+.sb-cheer:empty { display: none; }
+.sb-cheered .sb-fig { animation: sb-hop 0.5s ease-out 2; }
+.sb-cheered .sb-cheer { animation: sb-pop 1.4s ease-out forwards; }
+@keyframes sb-hop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-0.45rem); } }
+@keyframes sb-pop { 0% { opacity: 0; transform: translate(calc(-50% + var(--nudge, 0px)), 0.3rem) scale(0.7); } 15% { opacity: 1; transform: translate(calc(-50% + var(--nudge, 0px)), 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--nudge, 0px)), -0.5rem) scale(1); } }
+/* 加油與回話同時出現時只留加油 */
+.sb-cheered .sb-say { visibility: hidden; }
+
+/* ── 換場（1.5 秒）：天空交融；舊的中遠景先退入天色（0–0.7s），新的再出現（0.8–1.5s），所以任何一刻最多一顆太陽。
+   路面是新的蓋在舊的上面淡入，蓋滿後才收掉舊的，不會透明。
+   例外：日落→黃昏是同一景，不退景，見 hero-scene.js 的 morph()。
+   新景三層加 .sb-enter、舊景三層加 .sb-leave，起點都是換場那一刻；1.5 秒後由 hero-scene.js 移除舊景 ── */
+.sb-part-sky.sb-enter { animation: sb-in 1.5s linear both; }
+.sb-part-far.sb-enter { animation: sb-in 0.7s linear 0.8s backwards; }
+.sb-part-road.sb-enter { animation: sb-in 1s linear backwards; }
+.sb-part-far.sb-leave { animation: sb-out 0.7s linear forwards; }
+.sb-part-road.sb-leave { animation: sb-out 0.5s linear 1s forwards; }
+/* 海平線以下平時被海或田蓋住；換場時中遠景退掉，露出的是接近該景色調的薄霧，才不會閃一片亮色 */
+.sb-part-sky::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(100% * 216 / 720); background: linear-gradient(var(--h0), var(--h1) 24%, var(--h2) 52%); }
+.sb-part-sky[data-tone="dawn"] { --h0: #c8705e; --h1: #3d3768; --h2: #1f3560; }
+.sb-part-sky[data-tone="sunrise"] { --h0: #ffd482; --h1: #6f7aa4; --h2: #3a6189; }
+.sb-part-sky[data-tone="day"] { --h0: #dff1fc; --h1: #4fb0c8; --h2: #2a86ae; }
+.sb-part-sky[data-tone="sunset"] { --h0: #f0a86a; --h1: #93705a; --h2: #7d6050; }
+.sb-part-sky[data-tone="dusk"] { --h0: #a8687c; --h1: #55414a; --h2: #443840; }
+.sb-part-sky[data-tone="night"] { --h0: #32497c; --h1: #1f3668; --h2: #1c3160; }
+@keyframes sb-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sb-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* 被按鈕取得焦點時不可捲動裡面的內容 */
+@supports (overflow: clip) { .sb, .sb-scenery { overflow: clip; } }
+
+/* 頁面不可見或橫幅捲出畫面時全部暫停 */
+.sb[data-paused] *, .sb[data-paused] *::before, .sb[data-paused] *::after { animation-play-state: paused !important; }
+
+/* 減少動態效果：跑者仍慢慢跑、雲極慢移動，其他停下；換場直接切換 */
+@media (prefers-reduced-motion: reduce) {
+  .sb-track, .sb-pulse, .sb-vary, .sb-spray, .sb-spray img, .sb-surf .sb-wave, .sb-surf .sb-wash, .sb-headland img, .sb-birds, .sb-birds path, .sb-ridges, .sb-windows, .sb-twinkle, .sb-rain i, .sb-rain i:nth-child(2), .sb-dog img { animation: none; }
+  .sb-dog img + img { opacity: 0; }
+  .sb-spray { display: none; }
+  .sb-surf .sb-wash { opacity: 0.75; }
+  .sb-surf:nth-child(even) .sb-wash { opacity: 0.35; transform: translateY(calc(-8 * var(--u))) scale(0.8, 0.7); }
+  .sb-surf:nth-child(3n) .sb-wave { opacity: 0.85; transform: translateY(calc(-14 * var(--u))) scale(0.95, 0.7); }
+  .sb-cloud { animation-duration: calc(var(--t) * 5); animation-delay: calc(var(--d) * 5); }
+  .sb-pose { --c: 1.2s; }
+  .sb-scene, .sb-scene.sb-enter, .sb-scene.sb-leave { animation: none; }
+  .sb-cheered .sb-fig { animation: none; }
+  .sb-cheered .sb-cheer { animation: none; opacity: 1; }
+  .sb-evening, .sb :is(.sb-lamp, .sb-posts, .sb-beam, .sb-headlamp, .sb-backlight, .sb-reflect, .sb-car-edge) { transition: none; }
+}

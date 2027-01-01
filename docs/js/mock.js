@@ -180,7 +180,7 @@ const handoffLabel = (count) => (count === 0 ? '第 1 棒出發' : count === 30 
 /** 隊長更正後順序不合時的說明；handoffs 是更正之前的有效交接，conflicts 是更正之後的衝突。 */
 function fixWarning(handoffs, conflicts, event) {
   const at = Date.parse(event.at);
-  const before = handoffs.filter((x) => x.count < event.count && Date.parse(x.at) > at).at(-1);
+  const before = handoffs.filter((x) => x.count < event.count && Date.parse(x.at) > at).pop();
   if (before) return `這個時間早於${handoffLabel(before.count)}，因此沒有採用，這次交接已標示為待確認`;
   const broken = handoffs.filter((x) => x.count > event.count && Date.parse(x.at) < at);
   if (!broken.length) return '更正後的時間順序不合，相關的交接已標示為待確認';
@@ -191,7 +191,7 @@ function fixWarning(handoffs, conflicts, event) {
 function checkLate(event) {
   const { handoffs } = trackNow();
   const at = Date.parse(event.at);
-  const before = handoffs.filter((x) => x.count < event.count).at(-1);
+  const before = handoffs.filter((x) => x.count < event.count).pop();
   const after = handoffs.find((x) => x.count > event.count);
   if ((before && at < Date.parse(before.at)) || (after && at > Date.parse(after.at))) fail('BAD_REQUEST', '補登的時間必須在前後兩次交接之間');
 }
@@ -220,7 +220,7 @@ function oldCheckIn(me, { count, undo, at }) {
     if (log.length >= 31) fail('BAD_REQUEST', '已經抵達終點，沒有下一棒可以打卡');
     const time = at ? Date.parse(at) : Date.now();
     if (Number.isNaN(time) || time > Date.now() + 60000) fail('BAD_REQUEST', '打卡時間不可以是未來的時間');
-    if (log.length && time < Date.parse(log.at(-1))) fail('BAD_REQUEST', '打卡時間不可以早於上一棒的出發時間');
+    if (log.length && time < Date.parse(log[log.length - 1])) fail('BAD_REQUEST', '打卡時間不可以早於上一棒的出發時間');
     addEvent({ ...base, kind: 'handoff', count, at: new Date(time).toISOString() });
   }
   return { log: trackNow().log };

@@ -15,7 +15,7 @@ let site; let browser;
 before(async () => { site = await startStatic(); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); await site?.close(); });
 
-async function visit(name, role, viewport, { mockPatch } = {}) {
+async function visit(name, role, viewport, { mockPatch, query = '' } = {}) {
   const context = await browser.newContext({ viewport });
   const external = [];
   await routeContext(context, { external });
@@ -29,7 +29,7 @@ async function visit(name, role, viewport, { mockPatch } = {}) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
-  await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=${role}`);
+  await page.goto(`${site.origin}/docs/${name}.html?mock=1&role=${role}${query}`);
   await page.locator('.site-header').waitFor();
   await settle(page);
   return { page, context, errors, external };
@@ -214,13 +214,13 @@ describe('互動狀態（390px）', () => {
   });
 
   test('首頁跑者：點一下會加油；下雨時撐傘、沒下雨時不撐', async () => {
-    const { page, context, errors, external } = await visit('index', 'none', VIEWPORTS.mobile);
+    const { page, context, errors, external } = await visit('index', 'none', VIEWPORTS.mobile, { query: '&hero=old' });
     try {
       assert.equal(await page.locator('main .hero').getAttribute('data-rain'), null);
       assert.equal(await page.locator('#runner .umbrella').isVisible(), false);
       await page.locator('#runner').dispatchEvent('click'); // 跑者一直在移動，剛載入時還在畫面外，所以直接送出點擊事件
       assert.match(await page.locator('#cheer').textContent(), /！$/);
-      await page.goto(`${site.origin}/docs/index.html?mock=1&rain=1`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&rain=1`);
       await page.locator('main .hero[data-rain]').waitFor();
       assert.equal(await page.locator('#runner .umbrella').isVisible(), true);
       await noOverflow(page, 'index 下雨');
@@ -238,7 +238,7 @@ describe('互動狀態（390px）', () => {
     try {
       // 農曆廿一的月亮晚上十點半過後才升起，所以看半夜
       await page.clock.install({ time: new Date('2026-12-30T01:30:00+08:00') });
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=none`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=none`);
       await page.locator('#sun .moon-lit').waitFor();
       const facts = await page.evaluate(async () => {
         const { moonPhase, moonPath, lunarDay } = await import('./js/moon.js');
@@ -274,7 +274,7 @@ describe('互動狀態（390px）', () => {
       await routeContext(context, { external: [] });
       const page = await context.newPage();
       await page.clock.install({ time: new Date(time) });
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=none${query || ''}`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=none${query || ''}`);
       await page.locator('main .hero[data-cloud]').waitFor();
       await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' }); // 星星是淡入的，直接看最後的樣子
       const state = await page.evaluate(() => {
@@ -324,7 +324,7 @@ describe('互動狀態（390px）', () => {
     page.on('pageerror', (e) => errors.push(e.message));
     try {
       await page.clock.install({ time: new Date('2026-12-29T21:30:00+08:00') });
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&rain=1&moon=0.5`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&rain=1&moon=0.5`);
       await page.locator('.mini-hero[data-rain]').waitFor({ state: 'attached' });
       const mini = page.locator('.mini-hero');
       assert.equal(await mini.isVisible(), false);
@@ -410,7 +410,7 @@ describe('互動狀態（390px）', () => {
     try {
       await page.clock.install({ time: new Date('2026-12-29T12:00:00+08:00') });
       for (const road of ['palm', 'rail', 'sea']) {
-        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=${road}`);
+        await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&road=${road}`);
         await page.locator(`main .hero[data-road="${road}"]`).waitFor();
         await page.waitForFunction((name) => getComputedStyle(document.querySelector(`main .hero .road-${name}`)).opacity === '0.9', road);
         const seen = await page.evaluate(() => {
@@ -428,7 +428,7 @@ describe('互動狀態（390px）', () => {
       }
       // 停下來做的事每圈不同：喝水、拍照、補給車停靠遞水（路邊站著揮手加油的人已拿掉，fan 應為 0）
       const stopAt = async (query) => {
-        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=palm&${query}`);
+        await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&road=palm&${query}`);
         await page.locator('main .hero[data-road] .hero-runner[data-stop]').waitFor();
         return page.evaluate(() => {
           const hero = document.querySelector('main .hero'); const mini = document.querySelector('.mini-hero');
@@ -451,7 +451,7 @@ describe('互動狀態（390px）', () => {
       await noOverflow(page, '補給車停靠');
       // 晚上平常不停，補給車停靠的那一圈才停：車開大燈，停下來喝水的姿勢一樣有頭燈、尾燈、反光條
       await page.clock.setFixedTime(new Date('2026-12-29T22:00:00+08:00'));
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=aid&extra=none&cloud=5`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&stop=aid&extra=none&cloud=5`);
       await page.locator('main .hero[data-sky="night"] .hero-aid[data-on]').waitFor();
       const night = await page.evaluate(() => {
         const hero = document.querySelector('main .hero'); const css = (sel) => getComputedStyle(hero.querySelector(sel));
@@ -462,13 +462,13 @@ describe('互動狀態（390px）', () => {
         };
       });
       assert.deepEqual(night, { cross: 'runner-cross-day', drinking: 'runner-show-at-stop', aid: 'flex', beam: 'inline', gear: 'inline', photoGear: 'inline', buddy: false });
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&cloud=5`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&stop=drink&extra=none&cloud=5`);
       await page.locator('main .hero[data-sky="night"] .hero-runner[data-stop="drink"]').waitFor();
       assert.equal(await page.locator('main .hero .hero-runner').evaluate((el) => getComputedStyle(el).animationName), 'runner-cross', '晚上沒有補給車的那一圈不停');
       await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
       // 晚上路邊有反光導標，頭燈照到的才亮
       await page.clock.setFixedTime(new Date('2026-12-29T22:00:00+08:00'));
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&cloud=5`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&stop=drink&extra=none&cloud=5`);
       await page.locator('main .hero[data-sky="night"] .hero-posts i.lit').first().waitFor({ timeout: 20000 });
       const posts = await page.evaluate(() => {
         const hero = document.querySelector('main .hero'); const all = [...hero.querySelectorAll('.hero-posts i')];
@@ -479,12 +479,12 @@ describe('互動狀態（390px）', () => {
       assert.ok(posts.lit >= 1 && posts.lit <= 3, `亮著的導標數：${posts.lit}`);
       // 日出時跑到太陽下面：喊「追到了！」，太陽閃一下；這一圈只演一次
       await page.clock.setFixedTime(new Date('2026-12-29T06:40:00+08:00'));
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=chase&cloud=5`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&stop=drink&extra=chase&cloud=5`);
       await page.locator('main .hero[data-sky="sunrise"] .hero-sun.caught').waitFor({ timeout: 20000 });
       assert.equal(await page.locator('main .hero .runner-say.saying').textContent(), '追到了！');
       await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
       // 補給車開過跑者身邊時喊一句話，跑者回一句
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&car=5`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&stop=drink&extra=none&car=5`);
       const said = page.locator('main .hero .hero-car .car-say.saying');
       await said.waitFor({ state: 'attached', timeout: 20000 });
       assert.ok((await said.textContent()).length >= 2);
@@ -493,13 +493,13 @@ describe('互動狀態（390px）', () => {
       assert.ok((await reply.textContent()).length >= 2);
       assert.equal(await page.locator('main .hero .hero-runner .runner-say').getAttribute('aria-hidden'), 'true');
       // 狗追過去：邊跑邊叫，跑者回一句；跑完回到畫面外
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=drink&extra=none&dog=5`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&stop=drink&extra=none&dog=5`);
       const bark = page.locator('main .hero .hero-dog .car-say.saying');
       await bark.waitFor({ state: 'attached', timeout: 20000 });
       assert.match(await bark.textContent(), /^汪/);
       await page.locator('main .hero .runner-say.saying').waitFor({ state: 'attached', timeout: 10000 });
       // 遠處的火車和海鳥只在大橫幅；火車開過去後回到畫面外
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=sea&train=0`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&road=sea&train=0`);
       await page.locator('main .hero .hero-train.passing').waitFor({ state: 'attached' });
       const far = await page.evaluate(() => {
         const css = (sel) => getComputedStyle(document.querySelector(sel));
@@ -519,26 +519,26 @@ describe('互動狀態（390px）', () => {
       // 海鳥只有白天和日出才飛：日落、黃昏、晚上都不飛
       for (const [clock, flying] of [['06:40', 'block'], ['17:00', 'none'], ['18:30', 'none'], ['22:00', 'none']]) {
         await page.clock.setFixedTime(new Date(`2026-12-29T${clock}:00+08:00`));
-        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&road=sea`);
+        await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&road=sea`);
         await page.locator('main .hero[data-road="sea"][data-sky]').waitFor();
         assert.equal(await page.locator('main .hero .hero-birds').evaluate((el) => getComputedStyle(el).display), flying, clock);
       }
       await page.clock.setFixedTime(new Date('2026-12-29T12:00:00+08:00'));
       // 兩台車外型不同：白色車與深藍色休旅車，一次只顯示一台
       for (const ride of ['white', 'suv']) {
-        await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&stop=aid&extra=none&ride=${ride}`);
+        await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&stop=aid&extra=none&ride=${ride}`);
         await page.locator(`main .hero .hero-aid[data-car="${ride}"]`).waitFor({ state: 'attached' });
         const shown = await page.evaluate(() => ['white', 'suv'].filter((c) => getComputedStyle(document.querySelector(`main .hero .aid-car .car-${c}`)).display !== 'none'));
         assert.deepEqual(shown, [ride]);
       }
       // 補給車停在路邊時，另一台不會同時經過（兩台疊在一起會像有一台消失）；那一圈結束後才來
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0&stop=aid&extra=none`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&car=0&stop=aid&extra=none`);
       await page.locator('main .hero .hero-aid[data-on]').waitFor({ state: 'attached' });
       await page.waitForTimeout(2500);
       assert.equal(await page.locator('main .hero .hero-car.passing').count(), 0);
       await page.evaluate(() => document.querySelector('main .hero .hero-aid').removeAttribute('data-on'));
       await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
-      await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&car=0&stop=drink`);
+      await page.goto(`${site.origin}/docs/index.html?hero=old&mock=1&role=member&car=0&stop=drink`);
       await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' });
       assert.ok(['palm', 'rail', 'sea'].includes(await page.locator('main .hero').getAttribute('data-road')));
       await page.clock.fastForward(1000);

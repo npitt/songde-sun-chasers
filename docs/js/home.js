@@ -5,6 +5,7 @@ import { createRaceStore } from './race-store.js';
 import { createTrack, nextTurn, relayName } from './track.js';
 import { num, dateClock, span, finishCutoff } from './relay-calc.js';
 import { racePhase } from './phase.js';
+import { isMock } from './session.js';
 import { mountHero, mountMini } from './sky.js';
 
 initPage();
@@ -64,8 +65,16 @@ setInterval(tick, 1000);
 // 首頁天空：大橫幅和頁首的小橫幅演同一幕（見 sky.js）。捲過大橫幅後，小橫幅才在頁首出現。
 const hero = document.querySelector('.hero');
 const sun = document.getElementById('sun');
+/** 等整頁載完再做，不拖慢首屏。 */
+const afterLoad = (run) => { if (document.readyState === 'complete') run(); else window.addEventListener('load', run, { once: true }); };
 if (hero && sun) {
-  mountHero(hero, sun);
+  // 新版橫幅的開關在 index.html 的 data-scene；示範模式可用 ?hero=new|old 指定
+  const asked = isMock ? new URLSearchParams(location.search).get('hero') : null;
+  if (asked === 'new') hero.dataset.scene = 'sea';
+  const scene = hero.dataset.scene === 'sea' && asked !== 'old';
+  if (!scene) delete hero.dataset.scene;
+  mountHero(hero, sun); // 先畫原本的橫幅，新場景載好才換上；載不到就留在原本的
+  if (scene) afterLoad(() => import('./hero-scene.js').then((m) => m.mountScene(hero)).catch((error) => console.error(error)));
   const mini = mountMini();
   if (mini) {
     // 大橫幅幾乎捲出畫面（只剩頁首高度以內）時才顯示
@@ -76,18 +85,22 @@ if (hero && sun) {
   }
 }
 
-// 點跑者幫他加油：跳一下並冒出一句話
-const runner = document.getElementById('runner');
-const cheer = document.getElementById('cheer');
+// 點跑者幫他加油：跳一下並冒出一句話。新舊橫幅各有一個跑者按鈕，data-cheer 是該按鈕跳起來時加的類別
 const CHEERS = ['加油！', '衝啊！', '追日成功！', '你最棒！', '記得補水！', '快到了！', '穩穩跑！'];
 let cheerTimer = 0;
-runner?.addEventListener('click', () => {
-  cheer.textContent = CHEERS[Math.floor(Math.random() * CHEERS.length)];
-  runner.classList.remove('cheered');
-  void runner.offsetWidth; // 重新觸發動畫
-  runner.classList.add('cheered');
+let quiet = () => {};
+hero?.addEventListener('click', (event) => {
+  const runner = event.target.closest('#runner, [data-cheer]');
+  const cheer = runner?.querySelector('[aria-live]');
+  if (!cheer) return;
+  const mark = runner.dataset.cheer || 'cheered';
   clearTimeout(cheerTimer);
-  cheerTimer = setTimeout(() => { runner.classList.remove('cheered'); cheer.textContent = ''; }, 1500);
+  quiet();
+  cheer.textContent = CHEERS[Math.floor(Math.random() * CHEERS.length)];
+  void runner.offsetWidth; // 重新觸發動畫
+  runner.classList.add(mark);
+  quiet = () => { runner.classList.remove(mark); cheer.textContent = ''; };
+  cheerTimer = setTimeout(quiet, 1500);
 });
 
 const panel = document.getElementById('login');

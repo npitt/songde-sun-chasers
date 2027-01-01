@@ -1,0 +1,342 @@
+{
+  "canvas": {
+    "desktop": {
+      "width": 1920,
+      "height": 720
+    },
+    "mobile": {
+      "width": 780,
+      "height": 720
+    }
+  },
+  "horizon_y": 505,
+  "set_bytes": {
+    "day": {
+      "desktop": 161714,
+      "mobile": 99756
+    },
+    "sunrise": {
+      "desktop": 164038,
+      "mobile": 102080
+    }
+  },
+  "sunrise": {
+    "replaces": [
+      "cloud-a",
+      "cloud-b",
+      "cloud-c",
+      "blocks",
+      "car-gloss"
+    ],
+    "files_bytes": 33774,
+    "bytes_over_day": 2324,
+    "bytes_if_day_already_loaded": 33774
+  },
+  "stack_order": [
+    "cloud-*",
+    "headland",
+    "sea",
+    "ripple",
+    "sunglint",
+    "foam",
+    "blocks",
+    "shore",
+    "car-body",
+    "car-gloss",
+    "car-wheel"
+  ],
+  "layers": {
+    "cloud-a": {
+      "file": "cloud-a.webp",
+      "width": 516,
+      "height": 213,
+      "bytes": 7030,
+      "render_seconds": 1.92,
+      "composite_position": {
+        "desktop": [
+          50,
+          190
+        ],
+        "mobile": [
+          -230,
+          215
+        ]
+      }
+    },
+    "cloud-b": {
+      "file": "cloud-b.webp",
+      "width": 377,
+      "height": 285,
+      "bytes": 6336,
+      "render_seconds": 1.33,
+      "composite_position": {
+        "desktop": [
+          1490,
+          130
+        ],
+        "mobile": [
+          560,
+          190
+        ]
+      }
+    },
+    "cloud-c": {
+      "file": "cloud-c.webp",
+      "width": 297,
+      "height": 118,
+      "bytes": 4118,
+      "render_seconds": 0.56,
+      "composite_position": {
+        "desktop": [
+          1210,
+          372
+        ],
+        "mobile": [
+          310,
+          392
+        ]
+      }
+    },
+    "headland-desktop": {
+      "file": "headland-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 17668,
+      "render_seconds": 0.97,
+      "x": 0,
+      "y": 380
+    },
+    "sea-desktop": {
+      "file": "sea-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 20372,
+      "render_seconds": 8.6,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.561,
+        "adjacent_mean": 0.28,
+        "adjacent_p95": 0.729,
+        "ok": true
+      }
+    },
+    "foam-desktop": {
+      "file": "foam-desktop.webp",
+      "width": 1920,
+      "height": 60,
+      "bytes": 36088,
+      "render_seconds": 13.1,
+      "x": 0,
+      "y": 590,
+      "seam": {
+        "wrap": 1.288,
+        "adjacent_mean": 4.28,
+        "adjacent_p95": 12.575,
+        "ok": true
+      }
+    },
+    "shore-desktop": {
+      "file": "shore-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 6478,
+      "render_seconds": 0.74,
+      "x": 0,
+      "y": 580
+    },
+    "headland-mobile": {
+      "file": "headland-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 9184,
+      "render_seconds": 0.42,
+      "x": 0,
+      "y": 380
+    },
+    "sea-mobile": {
+      "file": "sea-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 8806,
+      "render_seconds": 3.63,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.621,
+        "adjacent_mean": 0.286,
+        "adjacent_p95": 0.717,
+        "ok": true
+      }
+    },
+    "foam-mobile": {
+      "file": "foam-mobile.webp",
+      "width": 780,
+      "height": 60,
+      "bytes": 16378,
+      "render_seconds": 5.64,
+      "x": 0,
+      "y": 590,
+      "seam": {
+        "wrap": 1.442,
+        "adjacent_mean": 5.0,
+        "adjacent_p95": 12.555,
+        "ok": true
+      }
+    },
+    "shore-mobile": {
+      "file": "shore-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 2942,
+      "render_seconds": 0.46,
+      "x": 0,
+      "y": 580
+    },
+    "car-body": {
+      "file": "car-body.webp",
+      "width": 300,
+      "height": 113,
+      "bytes": 8800,
+      "render_seconds": 0.25,
+      "composite_position": null,
+      "wheel_centers_pct": [
+        {
+          "name": "rear",
+          "x": 21.333,
+          "y": 91.15
+        },
+        {
+          "name": "front",
+          "x": 78.667,
+          "y": 91.15
+        }
+      ],
+      "wheel_diameter_pct_of_body_width": 19.333,
+      "ground_y_pct": 116.814,
+      "note": "百分比皆相對 car-body.webp（x 對寬、y 對高）；car-wheel.webp 邊長＝輪子直徑，置中疊在輪心上"
+    },
+    "car-wheel": {
+      "file": "car-wheel.webp",
+      "width": 58,
+      "height": 58,
+      "bytes": 2312,
+      "render_seconds": 0.06,
+      "composite_position": null
+    },
+    "ripple-desktop": {
+      "file": "ripple-desktop.webp",
+      "width": 1920,
+      "height": 140,
+      "bytes": 32892,
+      "render_seconds": 9.23,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.0,
+        "adjacent_mean": 0.327,
+        "adjacent_p95": 0.704,
+        "ok": true
+      }
+    },
+    "ripple-mobile": {
+      "file": "ripple-mobile.webp",
+      "width": 780,
+      "height": 140,
+      "bytes": 14230,
+      "render_seconds": 3.96,
+      "x": 0,
+      "y": 505,
+      "seam": {
+        "wrap": 0.029,
+        "adjacent_mean": 0.321,
+        "adjacent_p95": 0.67,
+        "ok": true
+      }
+    },
+    "sunglint": {
+      "file": "sunglint.webp",
+      "width": 460,
+      "height": 140,
+      "bytes": 5654,
+      "render_seconds": 0.27,
+      "composite_position": null
+    },
+    "blocks": {
+      "file": "blocks.webp",
+      "width": 197,
+      "height": 69,
+      "bytes": 6434,
+      "render_seconds": 2.93,
+      "composite_position": null,
+      "position": {
+        "desktop": {
+          "x": 1359,
+          "y": 587
+        },
+        "mobile": {
+          "x": 540,
+          "y": 587
+        }
+      }
+    },
+    "car-gloss": {
+      "file": "car-gloss.webp",
+      "width": 300,
+      "height": 113,
+      "bytes": 7532,
+      "render_seconds": 0.14,
+      "composite_position": null
+    },
+    "cloud-a-sunrise": {
+      "file": "cloud-a-sunrise.webp",
+      "width": 516,
+      "height": 213,
+      "bytes": 8396,
+      "render_seconds": 1.96,
+      "composite_position": null
+    },
+    "cloud-b-sunrise": {
+      "file": "cloud-b-sunrise.webp",
+      "width": 377,
+      "height": 285,
+      "bytes": 7396,
+      "render_seconds": 1.51,
+      "composite_position": null
+    },
+    "cloud-c-sunrise": {
+      "file": "cloud-c-sunrise.webp",
+      "width": 297,
+      "height": 118,
+      "bytes": 4812,
+      "render_seconds": 0.68,
+      "composite_position": null
+    },
+    "blocks-sunrise": {
+      "file": "blocks-sunrise.webp",
+      "width": 197,
+      "height": 69,
+      "bytes": 6190,
+      "render_seconds": 2.93,
+      "composite_position": null,
+      "position": {
+        "desktop": {
+          "x": 1359,
+          "y": 587
+        },
+        "mobile": {
+          "x": 540,
+          "y": 587
+        }
+      }
+    },
+    "car-gloss-sunrise": {
+      "file": "car-gloss-sunrise.webp",
+      "width": 300,
+      "height": 113,
+      "bytes": 6980,
+      "render_seconds": 0.15,
+      "composite_position": null
+    }
+  }
+}
