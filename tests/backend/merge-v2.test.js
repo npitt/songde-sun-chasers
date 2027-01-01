@@ -55,7 +55,8 @@ describe('線上資料升級到 v2', () => {
     assert.equal(JSON.stringify(b.table('Places')), before);
     assert.equal(b.state.props.get('SESSION_SECRET'), secret);
     assert.deepEqual(member('listPlaces').data.places.map((p) => [p.id, p.addedBy, p.mine]), [[place.id, '隊員甲', true]]);
-    assert.deepEqual(guest('listPlaces').data.places, []);
+    assert.equal(code(guest('listPlaces')), 'FORBIDDEN');
+    assert.equal(code(guest('getTrack')), 'FORBIDDEN');
 
     const now = new Date().toISOString();
     const handoff = (eventId) => ({ eventId, run: admin('getTrack').data.run, kind: 'handoff', count: 0, deviceAt: now, sentAt: now });

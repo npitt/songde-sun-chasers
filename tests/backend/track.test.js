@@ -22,9 +22,10 @@ const log = (b, t) => b.call('getTrack', t).data.log;
 const LINK = 'https://maps.app.goo.gl/AbCdEf12345';
 
 describe('交棒打卡 getTrack / checkIn / resetTrack', () => {
-  test('一開始沒有紀錄；親友也讀得到進度', () => {
-    const { b, g } = world();
-    const r = b.call('getTrack', g).data;
+  test('一開始沒有紀錄；隊員讀得到進度，guest 讀不到', () => {
+    const { b, g, m } = world();
+    assert.equal(code(b.call('getTrack', g)), 'FORBIDDEN');
+    const r = b.call('getTrack', m).data;
     assert.deepEqual(r.log, []);
     assert.ok(!Number.isNaN(Date.parse(r.now)));
   });
@@ -37,7 +38,7 @@ describe('交棒打卡 getTrack / checkIn / resetTrack', () => {
     const second = b.call('checkIn', m2, { count: 1 }).data.log;
     assert.equal(second.length, 2);
     assert.ok(Date.parse(second[1]) - Date.parse(second[0]) >= 40 * 60000);
-    assert.deepEqual(log(b, g), second);
+    assert.deepEqual(log(b, m), second);
     b.advance(40 * 60000);
     const third = b.call('checkIn', b.user('m3@example.com', 'member'), { count: 2 }).data.log;
     assert.equal(third.length, 3);
@@ -118,17 +119,19 @@ describe('位置分享連結 setShareLink', () => {
     const { b, g, m } = world();
     b.call('setShareLink', m, { url: LINK });
     const r = b.call('getTrack', g);
-    assert.equal(r.data.links, undefined);
-    assert.equal(r.data.myLink, undefined);
+    assert.equal(code(r), 'FORBIDDEN');
+    assert.equal(r.data, undefined);
     assert.doesNotMatch(JSON.stringify(r), /maps\.app\.goo\.gl/);
     assert.equal(code(b.call('setShareLink', g, { url: LINK })), 'FORBIDDEN');
   });
-  test('隊伍通話連結只給隊員；格式不對或沒填就是空的', () => {
+  test('隊伍通話連結只給隊員（guest 整個被拒）；格式不對或沒填就是空的', () => {
     const { b, g, m } = world();
     assert.equal(b.call('getTrack', m).data.meetUrl, '');
     b.sheet('Settings').rows.push(['meetUrl', 'https://meet.google.com/abc-defg-hij']);
     assert.equal(b.call('getTrack', m).data.meetUrl, 'https://meet.google.com/abc-defg-hij');
-    assert.doesNotMatch(JSON.stringify(b.call('getTrack', g)), /meet/);
+    const denied = b.call('getTrack', g);
+    assert.equal(code(denied), 'FORBIDDEN');
+    assert.doesNotMatch(JSON.stringify(denied), /meet/);
     for (const bad of ['https://evil.example.com/abc-defg-hij', 'javascript:alert(1)', 'http://meet.google.com/abc-defg-hij', 'https://meet.google.com/abc-defg-hij?x=1']) {
       b.setSetting('meetUrl', bad);
       assert.equal(b.call('getTrack', m).data.meetUrl, '', bad);

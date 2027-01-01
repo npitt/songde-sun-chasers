@@ -55,7 +55,9 @@ test('重複暱稱：管理頁顯示後端的繁中訊息', async () => {
   const page = await open(ADMIN, 'admin.html');
   const card = page.locator('li[data-email="p@example.com"]');
   await card.locator('input').fill(' 阿明 ');
-  await card.getByRole('button', { name: '核准為親友' }).click();
+  // 只有隊員要登入：待核准的人沒有「核准為非隊員」這條路
+  assert.deepEqual(await card.getByRole('button').allTextContents(), ['核准為隊員', '拒絕']);
+  await card.getByRole('button', { name: '核准為隊員' }).click();
   await page.getByText('暱稱「阿明」已有人使用').waitFor();
 });
 

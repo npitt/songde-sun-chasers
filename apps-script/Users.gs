@@ -89,7 +89,7 @@ function actionSetUser_(admin, params) {
   var nickname = params.nickname === undefined || params.nickname === null
     ? null : checkLine_(params.nickname, LIMITS.nickname, '暱稱');
 
-  return withLock_(function () {
+  return withLockThenExpire_(function () {
     var users = loadUsers_();
     // 取得鎖之後再確認一次，避免剛被撤銷的管理員趁空檔寫入。
     requireRole_(findByEmail_(users, admin.email) || newUser_(admin.identity), 'admin');
@@ -180,4 +180,4 @@ function actionAdminStats_() {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_USERS = 'relay-v2-20270106';
+var FILE_VERSION_USERS = 'relay-v2-20270107';

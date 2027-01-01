@@ -12,12 +12,15 @@ function ApiError(code, message) {
 /**
  * action 對照表。minRole 為 null 表示只要登入（不論是否核准）即可呼叫。
  * handler(user, params) 的 user 已完成驗證與角色檢查。
+ * isPublic: true 是唯一免登入的標記，目前只有 publicProgress；handler 不會收到請求內容，回應只能放可以公開的欄位。
+ * 隊內資料一律要 member 以上：guest 角色仍保留（隊長可再改成 member），但看不到任何隊內資料。
  */
 function getActions_() {
   return {
+    publicProgress: { isPublic: true, minRole: null, handler: actionPublicProgress_ },
     me: { minRole: null, handler: actionMeRenewing_ },
     signIn: { minRole: null, handler: actionSignIn_ },
-    listMedia: { minRole: 'guest', handler: actionListMedia_ },
+    listMedia: { minRole: 'member', handler: actionListMedia_ },
     initUpload: { minRole: 'member', handler: actionInitUpload_ },
     uploadChunk: { minRole: 'member', handler: actionUploadChunk_ },
     uploadStatus: { minRole: 'member', handler: actionUploadStatus_ },
@@ -26,19 +29,19 @@ function getActions_() {
     updateMedia: { minRole: 'member', handler: actionUpdateMedia_ },
     deleteMedia: { minRole: 'member', handler: actionDeleteMedia_ },
     setMediaHidden: { minRole: 'admin', handler: actionSetMediaHidden_ },
-    getLegs: { minRole: 'guest', handler: actionGetLegs_ },
+    getLegs: { minRole: 'member', handler: actionGetLegs_ },
     saveLegs: { minRole: 'member', handler: actionSaveLegs_ },
     setPace: { minRole: 'member', handler: actionSetPace_ },
     applyCalibration: { minRole: 'member', handler: actionApplyCalibration_ },
     listRelayLog: { minRole: 'admin', handler: actionListRelayLog_ },
-    listPlaces: { minRole: 'guest', handler: actionListPlaces_ },
+    listPlaces: { minRole: 'member', handler: actionListPlaces_ },
     lookupPlace: { minRole: 'member', handler: actionLookupPlace_ },
     savePlace: { minRole: 'member', handler: actionSavePlace_ },
     deletePlace: { minRole: 'member', handler: actionDeletePlace_ },
     chat: { minRole: 'member', handler: actionChat_ },
-    getPrep: { minRole: 'guest', handler: actionGetPrep_ },
+    getPrep: { minRole: 'member', handler: actionGetPrep_ },
     setPrepCheck: { minRole: 'member', handler: actionSetPrepCheck_ },
-    getTrack: { minRole: 'guest', handler: actionGetTrack_ },
+    getTrack: { minRole: 'member', handler: actionGetTrack_ },
     checkIn: { minRole: 'member', handler: actionCheckIn_ },
     setShareLink: { minRole: 'member', handler: actionSetShareLink_ },
     resetTrack: { minRole: 'admin', handler: actionResetTrack_ },
@@ -90,6 +93,8 @@ function dispatch_(body) {
     throw new ApiError('BAD_REQUEST', '不支援的操作，請重新整理頁面');
   }
   var action = actions[body.action];
+  // 公開的操作在驗身分之前就分出去：帶不帶憑證、憑證對不對都不看，回應才會完全相同。
+  if (action.isPublic === true) return action.handler();
   // 帶網站憑證就驗憑證，否則驗 Google ID token；兩者都只確認身分，權限一律再查 Users 表。
   var identity = body.sessionToken !== undefined ? verifySession_(body.sessionToken) : verifyIdToken_(body.idToken);
   var user = resolveUser_(identity);
@@ -118,4 +123,4 @@ function jsonOutput_(payload) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_CODE = 'relay-v2-20270106';
+var FILE_VERSION_CODE = 'relay-v2-20270107';

@@ -263,17 +263,22 @@ test('8. 後端已寫入但回應遺失 → 保留佇列，重送得到 replayed
   await quiet(page);
   await heading(page, 3);
   const before = events().length;
-  let dropped = 0;
+  // 網路恢復前每一次都斷線：重用中的連線被切斷時，瀏覽器會自己在背後重送一次 POST，
+  // 只斷第一次的話那一次重送會成功，佇列在看到之前就清掉了
+  let written = false;
+  let restored = false;
   shim.hook = (info) => {
-    if (info.action !== 'checkIn' || dropped) return undefined;
-    dropped += 1;
-    backend.raw(JSON.stringify(info));
+    if (info.action !== 'checkIn' || restored) return undefined;
+    if (!written) backend.raw(JSON.stringify(info));
+    written = true;
     return 'drop';
   };
   const from = shim.requests.length;
   await mainButton(page).click();
   await until(() => events().length === before + 1, '第一次已寫入');
   await until(async () => (await queueSize(page)) === 1, '保留佇列');
+  assert.equal(sent('checkIn', from).length, 0, '網路恢復前沒有任何一次拿到回應');
+  restored = true;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await until(async () => (await queueSize(page)) === 0, '重送');
   shim.hook = null;

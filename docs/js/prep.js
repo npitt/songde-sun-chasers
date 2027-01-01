@@ -1,10 +1,21 @@
-// 行前準備清單。
+// 準備頁：個人裝備與全隊共用清單。
 // 個人裝備（p-）：各人自己勾，只存在這台裝置的瀏覽器。
-// 補給車 A/B、行前要辦的事、重要期限（a- b- t- d-）：全隊共用一份，一個人勾了大家都看得到。
-// 沒登入或還沒核准的人，共用清單也只存在自己的瀏覽器，不會影響隊上的紀錄。
+// A 車、B 車、待辦、重要期限（a- b- t- d-）：全隊共用一份，一個人勾了大家都看得到。
+// 只有隊員看得到清單；沒網路或登入過期的隊員，共用清單先只存在自己的瀏覽器，不會影響隊上的紀錄。
+// 過來人經驗談已搬到須知（info.html）；帶舊錨點進來的人轉到新位置。
 import { api, errorText } from './api.js';
-import { initPage, fetchMe, hasRole } from './auth.js';
+import { initPage, fetchMe, hasRole, statusPanel } from './auth.js';
 import { toast } from './ui.js';
+import { reveal, currentHash, watchAnchors } from './anchors.js';
+import { onAudience } from './audience.js';
+
+const MOVED = ['kb', 'stay', 'order', 'rhythm', 'supply', 'meals', 'wash', 'night', 'teamwork'];
+function go(id) {
+  if (MOVED.includes(id)) location.replace(`./info.html${location.search}#${id}`);
+  else reveal(id);
+}
+onAudience(() => { if (location.hash) go(currentHash()); });
+watchAnchors(go);
 
 initPage();
 
@@ -66,7 +77,7 @@ for (const box of boxes) {
     }
   });
 }
-document.getElementById('reset').addEventListener('click', () => {
+document.getElementById('reset')?.addEventListener('click', () => {
   if (!confirm(team ? '清除你自己的個人裝備勾選？全隊共用的清單不會被清掉。' : '清除本機所有勾選紀錄？')) return;
   boxes.forEach((b) => { if (!(team && isShared(b))) b.checked = false; });
   saveLocal();
@@ -74,11 +85,22 @@ document.getElementById('reset').addEventListener('click', () => {
 });
 updateCounts();
 
+const gateBox = document.getElementById('prep-status');
+/** 隊員暫時連不上隊上的清單（外人看不到這一行）。 */
+function showLocalNote() {
+  const note = document.getElementById('prep-local');
+  if (note) note.hidden = false;
+}
+
 fetchMe().then(async (me) => {
-  if (!hasRole(me, 'member')) return;
+  if (!hasRole(me, 'member')) {
+    if (me) gateBox?.replaceChildren(statusPanel(me, 'member')); // 待核准、已撤銷：看得到自己的狀態
+    else showLocalNote();
+    return;
+  }
   team = true;
   document.body.dataset.prep = 'team';
   await loadShared();
   setInterval(loadShared, 30000); // 別人勾的過一會兒就會出現
   document.addEventListener('visibilitychange', loadShared);
-}).catch(() => {});
+}).catch(showLocalNote);

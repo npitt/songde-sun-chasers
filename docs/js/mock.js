@@ -1,6 +1,7 @@
 // Mock 後端：記憶體假資料，依 API 契約模擬權限與上傳流程。重新整理即還原。
 import { ApiError } from './api.js';
 import { mockRole } from './session.js';
+import { racePhase } from './phase.js';
 import {
   SLOTS, slotOf, legsOfSlot, effectiveLegs, normalizeConfig, CONFIG_RANGE, isMapUrl, num, toMs,
 } from './relay-calc.js';
@@ -21,7 +22,7 @@ const NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const users = [
   user('captain@example.com', '隊長', 'admin', 'approved'),
   ...NUMS.map((n, i) => user(`runner${i + 1}@example.com`, `隊員${n}`, 'member', 'approved')),
-  user('friend1@example.com', '親友一', 'guest', 'approved'),
+  user('friend1@example.com', '舊資料一', 'guest', 'approved'), // 以前的非隊員身分，和沒登入看到的一樣
   user('newbie1@example.com', '', 'guest', 'pending', '示範帳號 新朋友一'),
   user('newbie2@example.com', '', 'guest', 'pending', '示範帳號 新朋友二'),
   user('former@example.com', '前隊員', 'guest', 'revoked'),
@@ -176,6 +177,31 @@ function checkUndo(me, event) {
   const used = handoffs.some((x) => x.eventId === target.id);
   if (used && handoffs.some((x) => x.count === event.count + 1)) fail('BAD_REQUEST', '下一棒已經交接，不能復原，請聯絡隊長更正');
 }
+/**
+ * ?phase=race 或 after 加上 &demo=live：一開始就有打卡紀錄（第 12 棒進行中，或已完賽），用來預覽隊員畫面。
+ * 時間都以現在往回推，畫面上的日期不是比賽日。平常與預演模式（practice=1）一開始都沒有打卡。
+ */
+const LIVE = (() => {
+  const params = new URLSearchParams(location.search);
+  const phase = params.get('phase');
+  return params.get('demo') === 'live' && params.get('practice') !== '1' && ['race', 'after'].includes(phase) ? phase : '';
+})();
+if (LIVE) {
+  const minute = 60000;
+  const count = LIVE === 'race' ? 11 : 30; // 最後一次交接的編號
+  const last = Math.floor(Date.now() / minute) * minute - (LIVE === 'race' ? 18 : 24 * 60) * minute;
+  const times = [last];
+  for (let n = count; n > 0; n -= 1) times.unshift(times[0] - Math.round(legs[n - 1].distanceKm * (6.05 + (n % 3) * 0.1)) * minute);
+  startTime = new Date(times[0]).toISOString();
+  config = normalizeConfig({ finishCutoffAt: new Date(times[0] + 28 * 3600e3).toISOString() });
+  times.forEach((at, n) => {
+    const iso = new Date(at).toISOString();
+    addEvent({
+      id: `demo-${n}`, run: trackRun, kind: 'handoff', count: n, deviceAt: iso, at: iso, by: n % 10 < 5 ? '隊員三' : '隊員六', car: n % 10 < 5 ? 'A' : 'B',
+      delayMin: null, reason: '', refId: '', field: '', value: false, manual: false,
+    });
+  });
+}
 const handoffLabel = (count) => (count === 0 ? '第 1 棒出發' : count === 30 ? '抵達終點' : `第 ${count} 次交接`);
 /** 隊長更正後順序不合時的說明；handoffs 是更正之前的有效交接，conflicts 是更正之後的衝突。 */
 function fixWarning(handoffs, conflicts, event) {
@@ -230,7 +256,7 @@ function trackState(me) {
   return {
     ...state, now: new Date().toISOString(), v: 2, run: trackRun, legsVersion: version,
     canHandoff: ['member', 'admin'].includes(me.role), plan: racePlan,
-    ...(RANK[me.role] >= RANK.member ? { conflicts } : {}),
+    conflicts,
   };
 }
 
@@ -240,7 +266,7 @@ const actions = {
     return { status, role: status === 'approved' ? me.role : null, email, name, nickname, picture };
   },
   listMedia(me, { cursor, limit = 30, type, leg, uploader }) {
-    requireRole(me, 'guest');
+    requireRole(me, 'member');
     const all = media
       .filter((m) => !m.deleted && (me.role === 'admin' || !m.hidden))
       .filter((m) => (!type || m.type === type) && (!leg || m.leg === leg))
@@ -312,7 +338,7 @@ const actions = {
     return toMedia(item, me);
   },
   getLegs(me) {
-    requireRole(me, 'guest');
+    requireRole(me, 'member');
     const names = (emails) => emails.map((e) => users.find((u) => u.email === e)).filter(isActive).map((u) => u.nickname);
     const car = captainCar(me);
     return {
@@ -457,14 +483,12 @@ const actions = {
     return { entries: relayLog.slice(0, Math.min(limit, 200)) };
   },
   getTrack(me) {
-    requireRole(me, 'guest');
+    requireRole(me, 'member');
     const out = trackState(me);
-    if (RANK[me.role] >= RANK.member) {
-      out.myLink = shareLinks[me.email] || '';
-      out.meetUrl = 'https://meet.google.com/abc-defg-hij';
-      out.links = users.filter((u) => u.status === 'approved' && u.role !== 'guest' && u.nickname && shareLinks[u.email])
-        .map((u) => ({ nickname: u.nickname, url: shareLinks[u.email] }));
-    }
+    out.myLink = shareLinks[me.email] || '';
+    out.meetUrl = 'https://meet.google.com/abc-defg-hij';
+    out.links = users.filter((u) => u.status === 'approved' && u.role !== 'guest' && u.nickname && shareLinks[u.email])
+      .map((u) => ({ nickname: u.nickname, url: shareLinks[u.email] }));
     return out;
   },
   checkIn(me, params) {
@@ -525,12 +549,12 @@ const actions = {
     return { myLink: link };
   },
   listPlaces(me) {
-    requireRole(me, 'guest');
-    const visible = places.filter((p) => !p.deleted && (me.role !== 'guest' || !['stay', 'trip'].includes(p.category)));
+    requireRole(me, 'member');
+    const visible = places.filter((p) => !p.deleted);
     return { places: visible.map((p) => placeDto(p, me)) };
   },
   getPrep(me) {
-    requireRole(me, 'guest');
+    requireRole(me, 'member');
     return { checks: { ...prepChecks } };
   },
   setPrepCheck(me, { key, checked }) {
@@ -642,6 +666,34 @@ const actions = {
     };
   },
 };
+
+/**
+ * 免登入的公開查詢。依 ?phase= 給資料，?progress= 示範特殊情況：
+ * noname 沒有暱稱、stale 很久沒更新、fail 連不上、before 已過起跑時間卻沒有出發紀錄、notime 完賽但沒有總時間。
+ */
+export async function mockPublic(action) {
+  await wait();
+  if (action !== 'publicProgress') fail('BAD_REQUEST');
+  const wanted = new URLSearchParams(location.search).get('progress');
+  if (wanted === 'fail') fail('NETWORK');
+  const now = Date.now();
+  const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
+  const base = { status: 'before', leg: null, runner: '', done: 0, total: 30, updatedAt: null, now: ago(0), startAt: startTime, totalMs: null };
+  const phase = racePhase();
+  if (LIVE && !wanted) {
+    const { current, handoffs } = trackNow();
+    const first = Date.parse(handoffs[0].at);
+    const { at } = handoffs[handoffs.length - 1];
+    const racing = current <= 30;
+    return {
+      ...base, status: racing ? 'race' : 'done', leg: racing ? current : null, runner: racing ? effectiveLegs(legs, slots)[current - 1].runner : '',
+      done: current - 1, updatedAt: at, totalMs: racing ? null : Date.parse(at) - first,
+    };
+  }
+  if (phase === 'before' || wanted === 'before') return base;
+  if (phase === 'after') return { ...base, status: 'done', done: 30, updatedAt: '2027-04-11T02:42:00.000Z', totalMs: wanted === 'notime' ? null : 96120000 };
+  return { ...base, status: 'race', leg: 12, done: 11, runner: wanted === 'noname' ? '' : '隊員二', updatedAt: ago(wanted === 'stale' ? 150 : 18) };
+}
 
 /** role 只供示範時模擬另一個人；平常用目前選的示範身分。 */
 export async function mockCall(action, params, role = mockRole()) {

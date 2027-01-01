@@ -40,6 +40,7 @@ var DEFAULT_SETTINGS = {
   allowedOrigins: 'https://npitt.github.io'
 };
 
+// guest（親友）只保留身分，不能讀任何隊內資料；外人看的進度走免登入的 publicProgress。
 var ROLE_RANK = { guest: 1, member: 2, admin: 3 };
 var STATUSES = ['approved', 'pending', 'revoked'];
 var CARS = ['A', 'B', ''];
@@ -126,4 +127,4 @@ var TOKEN_CACHE_SECONDS = 300;
 var LOCK_WAIT_MS = 20000;
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_CONFIG = 'relay-v2-20270106';
+var FILE_VERSION_CONFIG = 'relay-v2-20270107';

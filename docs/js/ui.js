@@ -1,5 +1,6 @@
 // 共用 DOM 工具、頁首頁尾、提示訊息。所有文字一律以文字節點插入。
 import { racePhase } from './phase.js';
+import { onAudience } from './audience.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -67,64 +68,70 @@ export function formatDateTime(value) {
 
 export const LEG_OPTIONS = Array.from({ length: 30 }, (_, i) => [String(i + 1), `第 ${i + 1} 棒`]);
 
-// [檔名, 完整名稱, 限定身分, 手機底部分頁列的短名稱, 圖示]
-const NAV = [
-  ['index.html', '首頁', null, '首頁', 'home'],
-  ['info.html', '賽事資訊', null, '資訊', 'info'],
-  ['route.html', '路線與地點', null, '地點', 'route'],
-  ['prep.html', '行前準備', null, '準備', 'prep'],
-  ['relay.html', '棒次表', null, '棒次', 'relay'],
-  ['gallery.html', '相簿', null, '相簿', 'gallery'],
-  ['admin.html', '管理', 'admin', '管理', 'admin'],
-];
-
-// 手機底部分頁列只放四個最常用的，其餘收進「更多」；哪四個依賽事階段自動切換。
-// 賽前以準備為主，比賽期間以進度、棒次、地點為主，賽後以相簿回顧為主。電腦版全部列出，只調整順序。
-const PRIMARY = {
-  before: ['index.html', 'prep.html', 'relay.html', 'route.html'],
-  race: ['index.html', 'relay.html', 'route.html', 'gallery.html'],
-  after: ['index.html', 'gallery.html', 'relay.html', 'route.html'],
+// [檔名, 名稱, 圖示]。賽前、比賽中、賽後都是同一個順序，不必每次重新找。
+const NAV = {
+  home: ['index.html', '首頁', 'home'],
+  relay: ['relay.html', '棒次', 'relay'],
+  places: ['route.html', '地點', 'route'],
+  prep: ['prep.html', '準備', 'prep'],
+  notes: ['info.html', '須知', 'info'],
+  gallery: ['gallery.html', '相簿', 'gallery'],
+  admin: ['admin.html', '管理', 'admin'],
+  route: ['route.html', '路線', 'route'],
+  event: ['info.html', '賽事', 'info'],
 };
+// 手機底部放 PRIMARY，EXTRA 收進「更多」；電腦版照同樣順序全部列出。外人只有三項，沒有「更多」
+const PRIMARY = {
+  visitor: [NAV.home, NAV.route, NAV.event],
+  member: [NAV.home, NAV.relay, NAV.places, NAV.prep],
+};
+const EXTRA = { visitor: [], member: [NAV.notes, NAV.gallery], admin: [NAV.notes, NAV.gallery, NAV.admin] };
 
-/** 建立頁首與頁尾，回傳帳號區與管理連結供登入狀態更新。 */
-export function renderChrome() {
-  const current = location.pathname.split('/').pop() || 'index.html';
-  const account = h('div', { class: 'account', 'aria-live': 'polite' });
-  const phase = racePhase();
-  document.body.dataset.phase = phase;
-  let adminLink = null;
-  const item = ([href, label, only, short, icon]) => {
-    // 桌面顯示完整名稱；手機顯示圖示加短名稱，朗讀仍用完整名稱
-    const link = h('a', { href: `./${href}`, 'aria-current': href === current ? 'page' : null, 'aria-label': label, 'data-icon': icon },
-      h('span', { class: 'nav-full', 'aria-hidden': 'true' }, label),
-      h('span', { class: 'nav-short', 'aria-hidden': 'true' }, short));
-    const li = h('li', { hidden: only === 'admin' && href !== current }, link);
-    if (only === 'admin') adminLink = li;
-    return li;
-  };
-  const primary = PRIMARY[phase].map((href) => NAV.find((entry) => entry[0] === href));
-  const extra = NAV.filter((entry) => !primary.includes(entry));
-  const moreButton = h('button', {
+/** 某種身分的選單；還不知道身分（level 是 null）時只放首頁與說明，位置與高度都不變。 */
+function buildNav(level, current) {
+  const item = ([href, label, icon]) => h('li', {},
+    h('a', { href: `./${href}`, 'aria-current': href === current ? 'page' : null, 'data-icon': icon }, label));
+  if (!level) return { links: [item(NAV.home), h('li', { class: 'nav-wait', role: 'status' }, '確認身分中…')], more: null };
+  const primary = PRIMARY[level] || PRIMARY.member;
+  const extra = EXTRA[level];
+  if (!extra.length) return { links: primary.map(item), more: null };
+  const button = h('button', {
     type: 'button', class: 'nav-more-btn', 'aria-expanded': 'false', 'aria-controls': 'nav-more',
     'data-current': extra.some(([href]) => href === current) ? '' : null,
   }, '更多');
-  const more = h('li', { class: 'nav-more' }, moreButton, h('ul', { id: 'nav-more', class: 'nav-more-list' }, extra.map(item)));
+  const el = h('li', { class: 'nav-more' }, button, h('ul', { id: 'nav-more', class: 'nav-more-list' }, extra.map(item)));
   const setOpen = (open) => {
-    more.classList.toggle('open', open);
-    moreButton.setAttribute('aria-expanded', String(open));
+    el.classList.toggle('open', open);
+    button.setAttribute('aria-expanded', String(open));
   };
-  moreButton.addEventListener('click', () => setOpen(!more.classList.contains('open')));
-  document.addEventListener('click', (event) => { if (!more.contains(event.target)) setOpen(false); });
+  button.addEventListener('click', () => setOpen(!el.classList.contains('open')));
+  return { links: [...primary.map(item), el], more: { el, button, setOpen } };
+}
+
+/** 建立頁首與頁尾，回傳帳號區供登入狀態更新。選單跟著 audience.js 的身分走。 */
+export function renderChrome() {
+  const current = location.pathname.split('/').pop() || 'index.html';
+  const account = h('div', { class: 'account', 'aria-live': 'polite' });
+  document.body.dataset.phase = racePhase();
+  const list = h('ul');
+  let more = null;
+  const drawNav = (level) => {
+    const nav = buildNav(level, current);
+    more = nav.more;
+    list.replaceChildren(...nav.links);
+  };
+  drawNav(null);
+  onAudience(drawNav);
+  document.addEventListener('click', (event) => { if (more && !more.el.contains(event.target)) more.setOpen(false); });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && more.classList.contains('open')) { setOpen(false); moreButton.focus(); }
+    if (event.key === 'Escape' && more?.el.classList.contains('open')) { more.setOpen(false); more.button.focus(); }
   });
-  const links = [...primary.map(item), more];
   const header = h('header', { class: 'site-header' },
     h('div', { class: 'header-top' },
       h('a', { class: 'brand', href: './index.html' },
         h('span', { class: 'brand-sun', 'aria-hidden': 'true' }), '松德追日小隊'),
       account),
-    h('nav', { 'aria-label': '主選單' }, h('ul', {}, links)));
+    h('nav', { 'aria-label': '主選單' }, list));
   const footer = h('footer', { class: 'site-footer' },
     h('p', {}, '松德追日小隊・隊內活動網站'),
     h('p', {}, '賽事資訊以大會公告與活動手冊為準。'));
@@ -132,5 +139,5 @@ export function renderChrome() {
   main.id = 'main';
   document.body.prepend(h('a', { class: 'skip-link', href: '#main' }, '跳到主要內容'), header);
   document.body.append(footer);
-  return { account, adminLink };
+  return { account };
 }

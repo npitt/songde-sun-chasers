@@ -15,15 +15,18 @@ function world() {
 const checks = (b, t) => b.call('getPrep', t).data.checks;
 
 describe('行前準備共用清單 getPrep / setPrepCheck', () => {
-  test('全隊共用一份：一個人勾了，其他人（含親友）都看得到是誰勾的，回應不含信箱', () => {
+  test('全隊共用一份：一個人勾了，其他隊員都看得到是誰勾的，回應不含信箱；guest 看不到', () => {
     const { b, g, m, m2 } = world();
     assert.deepEqual(checks(b, m), {});
     assert.deepEqual(b.call('setPrepCheck', m, { key: 'a-lamp', checked: true }).data.checks, { 'a-lamp': '隊員甲' });
     b.call('setPrepCheck', m2, { key: 't-hotel', checked: true });
-    for (const t of [g, m, m2]) {
+    for (const t of [m, m2]) {
       assert.deepEqual(checks(b, t), { 'a-lamp': '隊員甲', 't-hotel': '隊員乙' });
       assert.doesNotMatch(JSON.stringify(b.call('getPrep', t)), /@example\.com/);
     }
+    const r = b.call('getPrep', g);
+    assert.equal(code(r), 'FORBIDDEN');
+    assert.doesNotMatch(JSON.stringify(r), /隊員甲|隊員乙|a-lamp|t-hotel/);
   });
   test('別人可以取消；重複勾選保留第一個人；重複取消不報錯', () => {
     const { b, m, m2 } = world();
@@ -32,7 +35,7 @@ describe('行前準備共用清單 getPrep / setPrepCheck', () => {
     assert.deepEqual(b.call('setPrepCheck', m2, { key: 'b-vest', checked: false }).data.checks, {});
     assert.equal(code(b.call('setPrepCheck', m2, { key: 'b-vest', checked: false })), 'OK');
   });
-  test('親友只能看不能勾；個人裝備（p-）與奇怪的代號一律拒絕', () => {
+  test('guest 不能勾；個人裝備（p-）與奇怪的代號一律拒絕', () => {
     const { b, g, m } = world();
     assert.equal(code(b.call('setPrepCheck', g, { key: 'a-lamp', checked: true })), 'FORBIDDEN');
     for (const key of ['p-id', 'x-1', 'a-', 'a-LAMP', 'a-lamp;drop', '__proto__', 'a-' + 'x'.repeat(21), 5, undefined]) {

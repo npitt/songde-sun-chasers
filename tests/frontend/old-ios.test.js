@@ -322,14 +322,13 @@ describe('舊 iOS 15.0–15.3', { concurrency: true }, () => {
     });
   });
 
-  for (const role of ['admin', 'member', 'guest']) {
+  for (const role of ['admin', 'member']) {
     test(`示範模式首頁：${role} 的登入區`, async () => {
       await compare(async ({ make, record }) => {
         const p = await make({});
         const page = await p.open(`index.html?mock=1&role=${role}`);
         await page.locator('#login .track-status .track-now').filter({ hasNotText: '進度載入中' }).waitFor();
-        if (role === 'guest') await page.locator('#login .today').waitFor();
-        else await myLegs(page);
+        await myLegs(page);
         await record(role, page, '#login');
       });
     });
@@ -353,16 +352,20 @@ describe('舊 iOS 15.0–15.3', { concurrency: true }, () => {
     'index.html': '#login .track', 'relay.html': 'table.legs tbody tr', 'gallery.html': '.grid button', 'admin.html': '#h-users',
     'route.html': '#places > *', 'prep.html': '#list-personal input', 'info.html': '#basic', 'privacy.html': '#collect',
   };
-  test('每一頁（隊長與未登入）開得起來、主要內容出現、沒有錯誤', async () => {
+  test('每一頁（隊長、隊員、未登入、待核准、已撤銷、非隊員）開得起來、主要內容出現、沒有錯誤', async () => {
     const errors = [];
-    for (const role of ['admin', 'none']) {
+    for (const role of ['admin', 'member', 'none', 'pending', 'revoked', 'guest']) {
       const p = await phone({ old: true, errors });
       try {
         for (const name of PAGES) {
           const page = await p.open(`${name}?mock=1&role=${role}`);
           await page.locator('.site-header').waitFor();
           let selector = CONTENT[name] || 'main h1';
-          if (role === 'none' && ['index.html', 'relay.html', 'gallery.html', 'admin.html'].includes(name)) selector = 'main .card';
+          const outsider = !['admin', 'member'].includes(role);
+          if (outsider && ['index.html', 'relay.html', 'gallery.html', 'admin.html'].includes(name)) selector = 'main .card';
+          if (role === 'member' && name === 'admin.html') selector = 'main .card';
+          if (role === 'member' && name === 'index.html') selector = '#login .track';
+          if (outsider && name === 'route.html') selector = '#nearby a';
           await page.locator(selector).first().waitFor({ state: 'attached' }).catch(() => assert.fail(`${name}（${role}）沒有出現 ${selector}；錯誤：${errors.join('\n')}`));
           await page.waitForLoadState('networkidle');
           await page.close();

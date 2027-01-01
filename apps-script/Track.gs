@@ -1,6 +1,6 @@
 /**
- * 比賽當天的進度：交棒打卡（getTrack、checkIn、resetTrack）與
- * 各人的 Google 地圖位置分享連結（setShareLink）。
+ * 比賽當天的進度：交棒打卡（getTrack、checkIn、resetTrack）、
+ * 各人的 Google 地圖位置分享連結（setShareLink），以及免登入的公開進度（publicProgress）。
  *
  * 打卡是只增不改的事件流（TrackEvents）；目前狀態一律由 reduceTrack_ 歸納出來。
  * Settings 的 trackLog、racePlan 只是投影，寫入失敗時由下一次打卡或重送補正。
@@ -489,7 +489,7 @@ function actionGetTrack_(user) {
   var out = settings.relayReady
     ? trackDto_(user, users, settings, reduceTrack_(readTrackEvents_(settings, nicknamesByEmail_(users)).events, settings.trackRun))
     : { log: parseTrackLog_(settings.trackLog), now: new Date().toISOString() };
-  // 分享連結等同位置資訊，親友身分拿不到。
+  // 分享連結等同位置資訊，只給隊員。getTrack 本身已要求隊員以上，這裡是第二道檢查。
   if (ROLE_RANK[user.role] >= ROLE_RANK.member) {
     var links = parseShareLinks_(settings.shareLinks);
     out.myLink = links[user.email] || '';
@@ -627,32 +627,40 @@ function actionCheckIn_(caller, params) {
   var input = isLegacy ? checkLegacyInput_(params) : checkEventInput_(params);
   input.receivedAt = Date.now(); // 在等鎖之前取，等待的時間才不會被當成時鐘偏差
 
-  return withLock_(function () {
-    var users = loadUsers_();
-    var user = recheckUser_(users, caller, 'member');
-    var settings = readSettings_();
-    requireRelayReady_(settings);
-    if (!canHandoff_(user, users, settings)) throw forbidden_('只有隊員可以打卡');
-    if (input.kind === 'fix' && user.role !== 'admin') throw forbidden_('只有隊長可以更正交棒時間');
+  var isChanged = false; // 會不會影響公開進度
+  try {
+    return withLock_(function () {
+      var users = loadUsers_();
+      var user = recheckUser_(users, caller, 'member');
+      var settings = readSettings_();
+      requireRelayReady_(settings);
+      if (!canHandoff_(user, users, settings)) throw forbidden_('只有隊員可以打卡');
+      if (input.kind === 'fix' && user.role !== 'admin') throw forbidden_('只有隊長可以更正交棒時間');
 
-    var names = nicknamesByEmail_(users);
-    var track = readTrackEvents_(settings, names);
-    if (track.problem) throw notReady_('暫時不能打卡：' + track.problem);
-    var events = track.events;
-    var context = { user: user, car: captainCar_(settings, users, user), events: events, run: settings.trackRun };
-    var result = isLegacy ? legacyEvents_(context, input) : newEvents_(context, input);
+      var names = nicknamesByEmail_(users);
+      var track = readTrackEvents_(settings, names);
+      if (track.problem) throw notReady_('暫時不能打卡：' + track.problem);
+      var events = track.events;
+      var context = { user: user, car: captainCar_(settings, users, user), events: events, run: settings.trackRun };
+      var result = isLegacy ? legacyEvents_(context, input) : newEvents_(context, input);
 
-    result.events.forEach(function (event) { event.by = names(event.byEmail); });
-    saveTrackEvents_(track, result.events);
-    var state = reduceTrack_(events.concat(result.events), settings.trackRun);
-    syncTrack_(settings, state);
-    var out = Object.assign(trackDto_(user, users, settings, state), { outcome: result.outcome });
-    if (input.kind === 'fix' && result.outcome === 'conflict') {
-      out.warning = fixWarning_(reduceTrack_(events, settings.trackRun), state, result.events[0]);
-    }
-    if (input.kind === 'undo' && result.outcome === 'conflict') out.warning = undoWarning_(input.count);
-    return out;
-  });
+      result.events.forEach(function (event) { event.by = names(event.byEmail); });
+      isChanged = result.events.some(function (event) {
+        return event.run === settings.trackRun && ['handoff', 'undo', 'fix'].indexOf(event.kind) !== -1;
+      });
+      saveTrackEvents_(track, result.events);
+      var state = reduceTrack_(events.concat(result.events), settings.trackRun);
+      syncTrack_(settings, state);
+      var out = Object.assign(trackDto_(user, users, settings, state), { outcome: result.outcome });
+      if (input.kind === 'fix' && result.outcome === 'conflict') {
+        out.warning = fixWarning_(reduceTrack_(events, settings.trackRun), state, result.events[0]);
+      }
+      if (input.kind === 'undo' && result.outcome === 'conflict') out.warning = undoWarning_(input.count);
+      return out;
+    });
+  } finally { // 事件已存但後面寫入失敗時也要更新
+    if (isChanged) expirePublicProgress_();
+  }
 }
 
 /** 新格式 → { events: 要附加的事件, outcome }。 */
@@ -773,32 +781,38 @@ function legacyEvents_(context, input) {
 
 /** 換新場次（賽前演練後使用）。舊事件留在表內但不再計入。已有交棒或在比賽時段內必須帶確認字串。 */
 function actionResetTrack_(caller, params) {
-  return withLock_(function () {
-    var users = loadUsers_();
-    var user = recheckUser_(users, caller, 'admin');
-    var settings = readSettings_();
-    requireRelayReady_(settings);
-    var start = Date.parse(settings.startTime || '');
-    var now = Date.now();
-    var isRaceTime = now >= start - RESET_GUARD_BEFORE_MS && now <= start + RESET_GUARD_AFTER_MS;
-    var track = readTrackEvents_(settings);
-    // 對不起來時也可以清除，這是隊長不碰試算表就能解除的方法；原本的 trackLog 留在修改紀錄備查。
-    var hasHandoff = track.problem !== '' ||
-      foldTrack_(usableEvents_(track.events, settings.trackRun)).live.some(function (reports) { return reports.length > 0; });
-    if ((hasHandoff || isRaceTime) && params.confirm !== RESET_CONFIRM) {
-      throw badRequest_((hasHandoff ? '已經有交棒紀錄' : '現在是比賽時段') + '，清除全部打卡紀錄前請輸入「' + RESET_CONFIRM + '」確認');
-    }
-    var log = newRelayLog_(user, 'resetTrack');
-    var run = 'r-' + Utilities.getUuid();
-    log.add('交棒紀錄', 'run', settings.trackRun, run);
-    if (track.problem) log.add('交棒紀錄', 'trackLog', settings.trackLog, '[]');
-    log.write();
-    if (!track.newRun) saveTrackEvents_(track, []); // 舊版的打卡也留在舊場次備查
-    startRun_(run);
-    settings.trackRun = run;
-    settings.racePlan = null;
-    return trackDto_(user, users, settings, reduceTrack_([], run));
-  });
+  var isChanged = false; // 會不會影響公開進度
+  try {
+    return withLock_(function () {
+      var users = loadUsers_();
+      var user = recheckUser_(users, caller, 'admin');
+      var settings = readSettings_();
+      requireRelayReady_(settings);
+      var start = Date.parse(settings.startTime || '');
+      var now = Date.now();
+      var isRaceTime = now >= start - RESET_GUARD_BEFORE_MS && now <= start + RESET_GUARD_AFTER_MS;
+      var track = readTrackEvents_(settings);
+      // 對不起來時也可以清除，這是隊長不碰試算表就能解除的方法；原本的 trackLog 留在修改紀錄備查。
+      var hasHandoff = track.problem !== '' ||
+        foldTrack_(usableEvents_(track.events, settings.trackRun)).live.some(function (reports) { return reports.length > 0; });
+      if ((hasHandoff || isRaceTime) && params.confirm !== RESET_CONFIRM) {
+        throw badRequest_((hasHandoff ? '已經有交棒紀錄' : '現在是比賽時段') + '，清除全部打卡紀錄前請輸入「' + RESET_CONFIRM + '」確認');
+      }
+      var log = newRelayLog_(user, 'resetTrack');
+      var run = 'r-' + Utilities.getUuid();
+      log.add('交棒紀錄', 'run', settings.trackRun, run);
+      if (track.problem) log.add('交棒紀錄', 'trackLog', settings.trackLog, '[]');
+      log.write();
+      isChanged = true;
+      if (!track.newRun) saveTrackEvents_(track, []); // 舊版的打卡也留在舊場次備查
+      startRun_(run);
+      settings.trackRun = run;
+      settings.racePlan = null;
+      return trackDto_(user, users, settings, reduceTrack_([], run));
+    });
+  } finally { // 事件已存但後面寫入失敗時也要更新
+    if (isChanged) expirePublicProgress_();
+  }
 }
 
 /** 儲存或清除自己的分享連結；只能改自己的。 */
@@ -813,5 +827,214 @@ function actionSetShareLink_(user, params) {
   });
 }
 
+/* ---------- 免登入的公開進度 ---------- */
+
+var PUBLIC_CACHE_KEY = 'publicProgress:2'; // { id, savedAt, mark, progress }
+var PUBLIC_MARK_KEY = 'publicProgress:mark'; // 世代碼：進度每次有變動就換一個
+var PUBLIC_REFRESH_KEY = 'publicProgress:refresh'; // 「更新中」：{ id: 要換掉的那一份, startedAt }
+var PUBLIC_FRESH_MS = 25 * 1000; // 滿這個時間就該更新
+var PUBLIC_REFRESH_MS = 10 * 1000; // 有人在更新時，其他人最多先拿舊值這麼久
+var PUBLIC_KEEP_SECONDS = 40; // 舊值留著給更新期間用
+var PUBLIC_MARK_SECONDS = 21600;
+
+/**
+ * 給沒有登入的人看的進度：第幾棒、跑者暱稱、完成幾棒。不驗身分，任何人都能一直呼叫，所以：
+ *   - 只讀不寫，不拿鎖，也不呼叫 syncTrack_。
+ *   - 回應只由 publicDto_ 逐欄列出；新增欄位前先想清楚能不能公開。
+ *   - 結果放快取；now 不進快取，每次重算。
+ * 快取滿 25 秒或世代碼不同就該更新：第一個請求留下「更新中」再重算，其他人在 10 秒內先拿舊值。
+ * 每一份舊值只有一次 10 秒的寬限，而且滿 35 秒就不再給；更新失敗或太慢時，之後的請求都自己算，舊值不會一直延用下去。
+ * （快取沒有「不存在才寫入」的操作，幾乎同時到的請求可能都去重算，結果仍正確。）
+ */
+function actionPublicProgress_() {
+  var startedAt = Date.now(); // 時間與世代碼都在讀試算表之前取；讀取途中有人打卡，存回去的結果就會被視為該更新
+  var mark = readPublicCache_(PUBLIC_MARK_KEY) || '';
+  var saved = readPublicProgress_(startedAt);
+  var age = saved ? startedAt - saved.savedAt : Infinity;
+  if (saved && ((saved.mark === mark && age < PUBLIC_FRESH_MS) ||
+      (age < PUBLIC_FRESH_MS + PUBLIC_REFRESH_MS && isPublicRefreshing_(saved, startedAt)))) {
+    return publicDto_(saved.progress);
+  }
+  var progress = loadPublicProgress_();
+  // 算得比較慢時，別人可能已經存了更新的結果，不要蓋回舊的。
+  var latest = readPublicProgress_(Date.now());
+  if (!latest || latest.savedAt <= startedAt || latest.mark !== (readPublicCache_(PUBLIC_MARK_KEY) || '')) {
+    writePublicCache_(PUBLIC_CACHE_KEY, { id: Utilities.getUuid(), savedAt: startedAt, mark: mark, progress: progress }, PUBLIC_KEEP_SECONDS);
+  }
+  return publicDto_(progress);
+}
+
+/** 這份舊值是不是有別人正在更新；還沒有人更新過就留下記號，由這次請求負責。 */
+function isPublicRefreshing_(saved, now) {
+  var refresh = readPublicCache_(PUBLIC_REFRESH_KEY);
+  if (isPlainObject_(refresh) && refresh.id === saved.id) {
+    return now - refresh.startedAt >= 0 && now - refresh.startedAt < PUBLIC_REFRESH_MS;
+  }
+  writePublicCache_(PUBLIC_REFRESH_KEY, { id: saved.id, startedAt: now }, PUBLIC_KEEP_SECONDS);
+  return false;
+}
+
+/** 公開回應的白名單。 */
+function publicDto_(progress) {
+  return {
+    status: progress.status,
+    leg: progress.leg,
+    runner: progress.runner,
+    done: progress.done,
+    total: LEG_COUNT,
+    updatedAt: progress.updatedAt,
+    now: new Date().toISOString(),
+    startAt: progress.startAt,
+    totalMs: progress.totalMs
+  };
+}
+
+/**
+ * 目前第幾棒，和隊員畫面（track-core.js 的 reduceTrack、relay-calc.js 的 currentLeg）同一條規則：
+ * 看「有採用的交接」裡編號 count 最大的那一次，目前棒次 = count + 1；中間漏報的不影響。
+ *   例：只有第 3、5 次交接 → 第 6 棒正在跑，已完成 5 棒（漏報的第 1、2、4 棒也算跑完了）。
+ *   都沒有 → 還沒起跑；count 是 0（第 1 棒出發）→ 第 1 棒在跑，完成 0 棒；count 是 30 → 已抵達終點。
+ * 沒有採用的回報（待確認的衝突）、已復原與舊場次的都不算。
+ * 尚未升級，或找不到事件表時，改看舊版紀錄 trackLog：它從第 1 棒出發起連續記錄，筆數就是目前棒次。
+ */
+function loadPublicProgress_() {
+  // 還沒設定好（沒有試算表編號、沒有 Settings）就當作還沒起跑。試算表一時打不開則照常丟錯：
+  // 比賽中回「還沒起跑」會誤導人，不如讓前端保留上一次的畫面。
+  var settings = getProp_(PROP_SPREADSHEET_ID) && hasSheet_('Settings') ? readSettings_() : null;
+  var handoffs = settings ? publicHandoffs_(settings) : [];
+  var last = handoffs.length ? handoffs[handoffs.length - 1] : null;
+  var current = last ? last.count + 1 : 0;
+  var isRacing = current >= 1 && current <= LEG_COUNT;
+  var start = last && handoffs[0].count === 0 ? publicTime_(handoffs[0].at) : null;
+  var finish = last && last.count === LEG_COUNT ? publicTime_(last.at) : null;
+  var total = start && finish ? Date.parse(finish) - Date.parse(start) : -1;
+  return {
+    status: current === 0 ? 'before' : isRacing ? 'race' : 'done',
+    leg: isRacing ? current : null,
+    runner: isRacing ? publicRunner_(settings, current) : '',
+    done: Math.max(0, current - 1),
+    updatedAt: last ? publicTime_(last.at) : null,
+    // 沒有第 1 棒出發的紀錄時用預定時間；預定時間寫壞了就是 null。
+    startAt: start || (settings && isIsoTime_(settings.startTime) ? publicTime_(settings.startTime) : null),
+    totalMs: total >= 0 ? total : null
+  };
+}
+
+/** 有採用的交接 [{ count, at }]，依 count 由小到大；和 getTrack 用同樣的資料，但不需要知道是誰回報的。 */
+function publicHandoffs_(settings) {
+  if (settings.relayReady && hasSheet_('TrackEvents')) {
+    return reduceTrack_(readTrackEvents_(settings).events, settings.trackRun).handoffs;
+  }
+  return parseTrackLog_(settings.trackLog).map(function (at, count) { return { count: count, at: at }; });
+}
+
+/** 這一棒實際要跑的人：單棒有指定（換人）用單棒的，空白才用棒位的。 */
+function publicRunner_(settings, number) {
+  if (!hasSheet_('Legs')) return '';
+  var leg = loadLegs_()[number - 1];
+  if (settings.relayReady && hasSheet_('Slots')) leg = effectiveLeg_(leg, loadSlots_());
+  return publicNickname_(leg.runner);
+}
+
+// 跑者欄不可公開的內容：信箱、(at)、網址、Google Meet 代碼。「阿@傑」「J.Lin/Ann」這類暱稱不受影響，所以網域只認常見結尾。
+var PUBLIC_RUNNER_FORBIDDEN = [
+  /@\s*[a-z0-9]{3}|[^\s@]\s*@\s*[^\s@]+\.[a-z]{2,}/i,
+  /[(\[]\s*at\s*[)\]]/i,
+  /:\/\/|\bwww\./i,
+  /[a-z0-9-]\.(com|net|org|tw|io|me|app|gov|edu|gl|page|dev|link|info|cc|ly)(:\d+)?\//i,
+  /(^|[^a-z])[a-z]{3}-[a-z]{4}-[a-z]{3}(?![a-z])/i
+];
+
+/** 檢查用的寫法：去掉看不見的字元，全形轉半形，各種橫線統一成「-」。 */
+function plainRunner_(name) {
+  return name.replace(/[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe0e\ufe0f\ufeff]/g, '')
+    .normalize('NFKC').replace(/[\u2010-\u2015\u2043\u2212\u30fc]/g, '-');
+}
+
+/** 試算表可以手改，跑者欄可能被填成信箱、電話或連結；不像暱稱的一律當作沒有填。 */
+function publicNickname_(value) {
+  if (typeof value !== 'string') return '';
+  var name = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  var plain = plainRunner_(name);
+  var isForbidden = name.length > LIMITS.nickname ||
+    /\d{8}/.test(plain.replace(/[\s\-._\/()\[\]]/g, '')) ||
+    PUBLIC_RUNNER_FORBIDDEN.some(function (pattern) { return pattern.test(plain); });
+  return isForbidden ? '' : name;
+}
+
+/** 重新產生 ISO 字串，儲存格裡夾帶的其他文字不會跟著出去；讀不懂時為 null。 */
+function publicTime_(value) {
+  var time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return isNaN(time) ? null : new Date(time).toISOString();
+}
+
+function hasSheet_(name) {
+  return !!(openedSpreadsheet_ || openDatabase_()).getSheetByName(name);
+}
+
+/** 快取只用來加速：讀不到或壞掉都回傳 null。 */
+function readPublicCache_(key) {
+  try {
+    return JSON.parse(CacheService.getScriptCache().get(key));
+  } catch (err) {
+    return null;
+  }
+}
+
+function writePublicCache_(key, value, seconds) {
+  try {
+    CacheService.getScriptCache().put(key, JSON.stringify(value), seconds);
+  } catch (err) { /* 存不進去就下次再算 */ }
+}
+
+/** 快取中可用的進度（可能已該更新）：{ id, savedAt, mark, progress }；沒有、太舊或內容不對時為 null。 */
+function readPublicProgress_(now) {
+  var saved = readPublicCache_(PUBLIC_CACHE_KEY);
+  if (!isPlainObject_(saved) || typeof saved.id !== 'string' || typeof saved.savedAt !== 'number') return null;
+  var age = now - saved.savedAt; // 自己也檢查：CacheService 不保證準時清掉
+  var progress = age >= 0 && age < PUBLIC_KEEP_SECONDS * 1000 ? checkPublicProgress_(saved.progress) : null;
+  return progress && { id: saved.id, savedAt: saved.savedAt, mark: saved.mark, progress: progress };
+}
+
+/**
+ * 公開內容有變動時呼叫：換世代碼，讓下一個請求重算；舊值留給更新期間的其他人。
+ * 必須在釋放鎖之後，否則別人可能把還沒寫完的舊進度當成新的存起來。
+ * 絕不丟錯，不影響打卡結果；標記失敗時，公開進度最慢在 25 秒後的下一次查詢更新。
+ */
+function expirePublicProgress_() {
+  try {
+    writePublicCache_(PUBLIC_MARK_KEY, Utilities.getUuid(), PUBLIC_MARK_SECONDS);
+  } catch (err) { /* 等時間到再更新 */ }
+}
+
+/** 在鎖內執行 fn，再讓公開進度重算（寫到一半失敗也要）；給會改到跑者或起跑時間的操作用。 */
+function withLockThenExpire_(fn) {
+  try {
+    return withLock_(fn);
+  } finally {
+    expirePublicProgress_();
+  }
+}
+
+/** 從快取讀出的內容逐欄檢查，欄位之間也要說得通；有一項不對就回傳 null，多餘的欄位不帶出來。 */
+function checkPublicProgress_(value) {
+  if (!isPlainObject_(value)) return null;
+  var isTime = function (time) { return time === null || (typeof time === 'string' && publicTime_(time) === time); };
+  var isRacing = value.status === 'race';
+  var done = { before: 0, race: value.leg - 1, done: LEG_COUNT }[value.status];
+  var ok = ['before', 'race', 'done'].indexOf(value.status) !== -1 &&
+    (isRacing ? isInteger_(value.leg, 1, LEG_COUNT) : value.leg === null) &&
+    typeof value.runner === 'string' && publicNickname_(value.runner) === value.runner && (isRacing || value.runner === '') &&
+    value.done === done &&
+    isTime(value.updatedAt) && (value.updatedAt === null) === (value.status === 'before') &&
+    isTime(value.startAt) &&
+    (value.totalMs === null || (value.status === 'done' && isInteger_(value.totalMs, 0, Number.MAX_SAFE_INTEGER)));
+  if (!ok) return null;
+  return {
+    status: value.status, leg: value.leg, runner: value.runner, done: value.done,
+    updatedAt: value.updatedAt, startAt: value.startAt, totalMs: value.totalMs
+  };
+}
+
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_TRACK = 'relay-v2-20270106';
+var FILE_VERSION_TRACK = 'relay-v2-20270107';

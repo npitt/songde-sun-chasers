@@ -6,7 +6,9 @@ import { thumbnail, describe } from './media.js';
 
 initPage();
 
-const ROLE_OPTIONS = [['guest', '親友'], ['member', '隊員'], ['admin', '管理員']];
+const ROLE_OPTIONS = [['member', '隊員'], ['admin', '管理員']];
+// 以前核准過的非隊員。網站現在只有隊員登入，只有還留著這個身分的人才列出來，方便改成隊員或撤銷
+const OLD_ROLE = ['guest', '非隊員（舊資料）'];
 const STATUS_NAMES = { approved: '已核准', pending: '待核准', revoked: '已撤銷' };
 
 gate(document.getElementById('app'), 'admin', async (me, root) => {
@@ -115,10 +117,9 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
       nickname.field,
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn btn-small', onclick: approve('member', '已核准為隊員。') }, '核准為隊員'),
-        h('button', { type: 'button', class: 'btn btn-small', onclick: approve('guest', '已核准為親友。') }, '核准為親友'),
         h('button', {
           type: 'button', class: 'btn btn-small btn-danger', onclick: (event) => {
-            if (confirm('拒絕這個申請？')) setUser(event.currentTarget, { email: user.email, status: 'revoked', role: 'guest' }, '已拒絕。');
+            if (confirm('拒絕這個申請？')) setUser(event.currentTarget, { email: user.email, status: 'revoked' }, '已拒絕。');
           },
         }, '拒絕')));
   }
@@ -128,7 +129,10 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
     const fixed = user.fixedAdmin === true;
     const locked = self || fixed;
     const nickname = nicknameField(user.nickname || '', '暱稱');
-    const role = select({ disabled: locked }, ROLE_OPTIONS, fixed ? 'admin' : user.role || 'guest');
+    // 未核准的人還沒有真正的身分，預設核准成隊員
+    const old = user.role === 'guest' && user.status === 'approved';
+    const role = select({ disabled: locked }, old ? [OLD_ROLE, ...ROLE_OPTIONS] : ROLE_OPTIONS,
+      fixed ? 'admin' : old || user.role === 'admin' ? user.role : 'member');
     const save = (status, message = '已儲存。') => (event) => {
       const value = nickname.read(status === 'approved');
       if (value === null) return;
@@ -139,6 +143,7 @@ gate(document.getElementById('app'), 'admin', async (me, root) => {
       h('p', {},
         h('span', { class: `tag tag-${STATUS_NAMES[user.status] ? user.status : 'pending'}` }, STATUS_NAMES[user.status] || user.status),
         ' ', fixed && h('span', { class: 'tag' }, '固定管理員'), self ? '（你）' : ''),
+      old ? h('p', { class: 'muted' }, '他現在和沒登入的人看到的一樣。是隊員的話，把身分改成「隊員」再按儲存。') : null,
       h('div', { class: 'field-grid' },
         h('label', { class: 'field' }, '身分', role),
         nickname.field),

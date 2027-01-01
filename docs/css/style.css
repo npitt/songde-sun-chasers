@@ -489,6 +489,7 @@ dialog::backdrop { background: #000c; }
 [aria-invalid="true"] { border: 2px solid var(--danger); }
 
 /* 手機：頂端固定標題列，主選單改成底部分頁列（圖示加短名稱），拇指好按。 */
+/* nav-full、nav-short：發布後短時間內可能配到舊的 ui.js，先留著 */
 .nav-short { display: none; }
 /* 「更多」：電腦版攤平成一般的選單項目；手機版是分頁列最右邊的按鈕，點了往上展開 */
 /* 寬畫面：「更多」裡的項目直接排進同一列。選擇器要比 .site-header nav ul 強，否則內層清單會自己置中、留白。 */
@@ -761,3 +762,42 @@ body:has(.nav-more.open) .chat-open { display: none; }
 
 /* 查詢店名的提示先留好位置，出現時不會把「新增」按鈕往下推 */
 .place-lookup { min-height: 3.3em; margin: 0.25rem 0 0; }
+
+/* 分身分的區塊（data-for）：身分確認前先占位不顯示；最多等 4 秒，程式載不到時仍看得到 */
+html.js:not([data-audience]) main :is([data-for], .zone) { visibility: hidden; animation: audience-wait 0s 4s forwards; }
+/* 有憑證但還不知道是誰（audience.js 等後端回應，最多 20 秒） */
+html[data-audience="wait"] main :is([data-for], .zone) { visibility: hidden; }
+html[data-audience="wait"] main > h1::after { content: "確認身分中…"; display: block; color: var(--muted); font-size: 1rem; font-weight: 400; }
+.nav-wait { display: flex; align-items: center; min-height: 44px; padding: 0 0.7rem; color: #aeb4dc; font-size: 0.95rem; }
+@keyframes audience-wait { to { visibility: visible; } }
+
+/* 須知：三個可收合的區，裡面是一篇一篇的卡片；準備頁的預演也用同一種卡片 */
+.zone { margin-block: 1rem; }
+.zone > summary, .topic > summary { display: flex; align-items: center; gap: 0.5rem; min-height: 48px; cursor: pointer; list-style: none; }
+.zone > summary::-webkit-details-marker, .topic > summary::-webkit-details-marker { display: none; }
+.zone > summary { border-bottom: 2px solid var(--primary); }
+.zone > summary h2 { margin: 0; font-size: 1.4rem; }
+.zone > summary::after, .topic > summary::after { content: "＋"; flex: none; margin-left: auto; color: var(--muted); font-weight: 400; }
+.zone[open] > summary::after, .topic[open] > summary::after { content: "－"; }
+.zone > .card { margin-block: 0.6rem; }
+.zone h3, .topic > summary :is(h2, h3) { margin: 0; font-size: 1.1rem; }
+.zone h3 .tag, .topic > summary .tag { font-size: 0.78rem; font-weight: 400; line-height: 1.5; white-space: nowrap; vertical-align: 0.1em; }
+.zone section h3 { margin-bottom: 0.4rem; }
+.topic { padding-block: 0.35rem; }
+.topic > ul { margin-block: 0.25rem 0.6rem; }
+.topic > ul > li { margin-block: 0.35rem; }
+.jump .btn { flex: 1 1 5rem; padding-inline: 0.5rem; }
+html[data-audience="visitor"] .zone > summary { display: none; } /* 外人只有一區，不必收合 */
+/* 從別頁帶錨點進來時，不要被固定的頁首蓋住 */
+main [id] { scroll-margin-top: 5rem; }
+
+/* 首頁：外人看的進度、縮小的登入、隊員最上面的兩個入口 */
+.public-progress h2 { font-size: 1.5rem; }
+.public-runner { font-size: 1.3rem; font-weight: 700; overflow-wrap: anywhere; }
+.login-card h2 { font-size: 1.1rem; }
+.login-card p { margin-block: 0.25rem 0.5rem; }
+.quick-row { margin-block: 0.75rem 0; }
+.quick-row .btn { flex: 1 1 9rem; }
+/* 手機：右邊留給「問小幫手」，捷徑不會被蓋住 */
+.shortcuts > p { margin-block: 0.25rem; }
+@media (max-width: 699px) { .shortcuts .btn-row { padding-right: 8rem; } }

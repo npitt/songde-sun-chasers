@@ -1,5 +1,5 @@
 /**
- * 行前準備的共用清單：補給車 A、補給車 B、行前要辦的事、重要期限。getPrep、setPrepCheck。
+ * 「準備」頁的共用清單：補給車 A、補給車 B、行前要辦的事、重要期限。getPrep、setPrepCheck。
  * 全隊共用一份，一個人勾了大家都看得到；個人裝備的勾選只留在各自的瀏覽器，不經過後端。
  */
 
@@ -48,4 +48,4 @@ function actionSetPrepCheck_(user, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_PREP = 'relay-v2-20270106';
+var FILE_VERSION_PREP = 'relay-v2-20270107';

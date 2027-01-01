@@ -75,6 +75,15 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
       test(`棒次頁各分頁（起跑前與比賽中）／${role}`, async () => {
         const v = await visit(`relay.html?mock=1&role=${role}`, viewport);
         try {
+          // 舊資料的非隊員身分和沒登入一樣：沒有棒次表、分頁與打卡
+          if (role === 'guest') {
+            await v.page.getByRole('heading', { name: '僅限隊員' }).waitFor();
+            assert.equal(await v.page.locator('table.legs, .track, .track-main').count(), 0);
+            assert.equal(await v.page.getByRole('tab').count(), 0);
+            await layout(v.page, '非隊員棒次頁');
+            clean(v);
+            return;
+          }
           await openTabs(v.page, role, `${role} 起跑前`);
           const can = ['teammate', 'member', 'captainb', 'admin'].includes(role);
           assert.equal(await v.page.locator('.track-main').count(), can ? 1 : 0, `${role} 交棒按鈕`);
@@ -90,6 +99,14 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
       test(`首頁狀態卡／${role}`, async () => {
         const v = await visit(`index.html?mock=1&role=${role}`, viewport);
         try {
+          if (role === 'guest') {
+            await v.page.locator('#public .card:visible').first().waitFor();
+            await v.page.getByRole('heading', { name: '僅限隊員' }).waitFor();
+            assert.equal(await v.page.locator('.track, .track-main, .my-legs').count(), 0);
+            await layout(v.page, '首頁 非隊員');
+            clean(v);
+            return;
+          }
           await v.page.locator('#login .track .track-status').waitFor();
           assert.equal(await v.page.locator('#login .track-main').count(), ['teammate', 'member', 'captainb', 'admin'].includes(role) ? 1 : 0);
           await layout(v.page, `首頁 ${role}`);
@@ -128,14 +145,25 @@ for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
       } finally { await v.context.close(); }
     });
     test('行前準備的預演清單：兩車各一組，含五項，勾選保留', async () => {
-      const v = await visit('prep.html?mock=1', viewport);
+      // 清單只給隊員；預演清單預設收合
+      const outsider = await visit('prep.html?mock=1&role=none', viewport);
       try {
+        assert.equal(await outsider.page.locator('input[data-key^="r-"]:visible').count(), 0);
+      } finally { await outsider.context.close(); }
+      const v = await visit('prep.html?mock=1&role=member', viewport);
+      const open = () => v.page.locator('summary:has(#rehearse)').click();
+      try {
+        await v.page.locator('body[data-prep="team"]').waitFor();
+        assert.equal(await v.page.locator('input[data-key="r-a-cross"]').isVisible(), false);
+        await open();
         for (const car of ['a', 'b']) {
           for (const item of ['clock', 'cross', 'late', 'sub', 'offline', 'undo']) assert.equal(await v.page.locator(`input[data-key="r-${car}-${item}"]`).count(), 1, `${car} ${item}`);
         }
         await v.page.locator('input[data-key="r-a-cross"]').check();
         await v.page.reload();
         await settle(v.page);
+        await v.page.locator('body[data-prep="team"]').waitFor();
+        await open();
         assert.equal(await v.page.locator('input[data-key="r-a-cross"]').isChecked(), true);
         await layout(v.page, '行前準備');
         clean(v);

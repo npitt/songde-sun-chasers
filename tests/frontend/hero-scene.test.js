@@ -758,7 +758,10 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   const frozen = (page) => page.evaluate(async () => {
     const root = document.querySelector('main .hero .sb');
     const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const read = () => new Map(root.getAnimations({ subtree: true }).filter((a) => !a.transitionProperty).map((a) => [a, Math.round(a.currentTime ?? -1)]));
+    const anims = () => root.getAnimations({ subtree: true }).filter((a) => !a.transitionProperty);
+    const read = () => new Map(anims().map((a) => [a, Math.round(a.currentTime ?? -1)]));
+    // 樣式改成暫停後 playState 立刻是 paused，但要到下一格畫面才真的停住（pending）；忙的時候兩格 rAF 還不夠
+    await Promise.all(anims().map((a) => a.ready));
     await frame();
     const first = read();
     const x = root.querySelector('.sb-runner').getBoundingClientRect().left;
@@ -960,6 +963,8 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       const first = await seconds();
       await page.clock.runFor(2000);
       assert.notEqual(await seconds(), first, '倒數照走');
+      // 開著橫幅的兩種：場景還在載入時就看會誤判
+      if (!off) await page.locator(ON).waitFor();
       await page.waitForLoadState('networkidle');
       // 新橫幅要嘛整個正常，要嘛留在舊橫幅
       const state = await scene(page);
@@ -1321,6 +1326,11 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   // ── 轉向（844 ↔ 390）：?frame= 把第一圈停在該秒，轉向後看同一刻 ──
   const PORTRAIT = { width: 390, height: 844 };
   const LANDSCAPE = { width: 844, height: 390 };
+  // 這幾個測試要兩次開頁抽到同一串亂數（固定種子）。外人首頁查完公開進度會用亂數排下一次，
+  // 回應早到晚到就讓停靠點不同，所以讓示範的進度查詢一直不回來
+  const noProgress = (context) => context.route('**/docs/js/mock.js', (r) => r.fulfill({
+    contentType: 'text/javascript', body: `${fs.readFileSync(path.join(ROOT, 'docs/js/mock.js'), 'utf8')}\nmockPublic = () => new Promise(() => {});\n`,
+  }));
   const look = (page) => page.evaluate(() => {
     const { T } = window;
     const width = document.querySelector('main .hero').clientWidth;
@@ -1348,7 +1358,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   /** 先整圈掃一遍，找出要停在第幾秒。 */
   const pick = async (size, query, find) => {
     let frame;
-    await using({ query, width: size.width, height: size.height }, async ({ page }) => {
+    await using({ before: noProgress, query, width: size.width, height: size.height }, async ({ page }) => {
       const { frames } = await sample(page, 0.1);
       frame = find(frames);
     });
@@ -1357,7 +1367,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   };
   const middle = (list) => list[Math.floor(list.length / 2)]?.t;
   for (const [dir, from, to] of [['844→390', LANDSCAPE, PORTRAIT], ['390→844', PORTRAIT, LANDSCAPE]]) {
-    test(`轉向 ${dir} 一般圈：跑者相對位置連續、不提早結束`, () => using({ query: '&tone=night&ride=suv&event=none&extra=none&frame=6', width: from.width, height: from.height }, async ({ page }) => {
+    test(`轉向 ${dir} 一般圈：跑者相對位置連續、不提早結束`, () => using({ before: noProgress, query: '&tone=night&ride=suv&event=none&extra=none&frame=6', width: from.width, height: from.height }, async ({ page }) => {
       const a = await look(page);
       const b = await turn(page, to);
       assert.ok(Math.abs(a.share - b.share) < 0.01, `${a.share} → ${b.share}`);
@@ -1373,7 +1383,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       test(`轉向 ${dir} ${name}：轉完仍是${name}、位置連續`, async () => {
         const query = '&tone=day&ride=suv&event=none&stop=drink&extra=none';
         const frame = await pick(from, query, find);
-        await using({ query: `${query}&frame=${frame}`, width: from.width, height: from.height }, async ({ page }) => {
+        await using({ before: noProgress, query: `${query}&frame=${frame}`, width: from.width, height: from.height }, async ({ page }) => {
           const a = await look(page);
           const b = await turn(page, to);
           assert.equal(b.drinking, a.drinking, `停留中變成跑動或反過來：${JSON.stringify([a, b])}`);
@@ -1392,7 +1402,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       test(`轉向 ${dir} 有${name}（喊話中）：車狗與泡泡取消、整圈不再出現，跑者比例不變；下一圈照常`, async () => {
         const query = `&tone=night&ride=suv&event=${who}&extra=none`;
         const frame = await pick(from, query, (frames) => middle(frames.filter((f) => f.says.some((v) => v.who === who))));
-        await using({ query: `${query}&frame=${frame}`, width: from.width, height: from.height }, async ({ page }) => {
+        await using({ before: noProgress, query: `${query}&frame=${frame}`, width: from.width, height: from.height }, async ({ page }) => {
           const a = await look(page);
           const b = await turn(page, to);
           assert.ok(a.says.includes(who) && seen(a[who], a.width, who === 'car' ? 72 : 34), JSON.stringify(a));
@@ -1417,7 +1427,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     const query = '&tone=night&ride=suv&event=car&extra=none';
     const size = { width: 1280, height: 800 };
     const frame = await pick(size, query, (frames) => middle(frames.filter((f) => f.says.some((v) => v.who === 'car'))));
-    await using({ query: `${query}&frame=${frame}`, width: size.width, height: size.height }, async ({ page }) => {
+    await using({ before: noProgress, query: `${query}&frame=${frame}`, width: size.width, height: size.height }, async ({ page }) => {
       const a = await look(page);
       const b = await turn(page, LANDSCAPE);
       assert.deepEqual([b.t, b.duration, b.says], [a.t, a.duration, a.says]);

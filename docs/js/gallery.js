@@ -7,7 +7,7 @@ import { createUploader } from './upload.js';
 
 initPage();
 
-gate(document.getElementById('app'), 'guest', async (me, root) => {
+gate(document.getElementById('app'), 'member', async (me, root) => {
   const isAdmin = hasRole(me, 'admin');
   const filters = { type: '', leg: '', uploader: '' };
   let items = [];

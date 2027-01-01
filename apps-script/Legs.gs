@@ -122,7 +122,7 @@ function parseCaptains_(text) {
   return out;
 }
 
-/** 目前仍有效的車長（已核准且隊員以上）；被撤銷或降為親友者自動失效。 */
+/** 目前仍有效的車長（已核准且隊員以上）；被撤銷或降為 guest（親友）者自動失效。 */
 function activeCaptains_(settings, users) {
   var out = {};
   ['A', 'B'].forEach(function (car) {
@@ -575,7 +575,7 @@ function actionSaveLegs_(caller, params) {
     return params[key] === undefined;
   });
 
-  return withLock_(function () {
+  return withLockThenExpire_(function () {
     var relay = openRelay_(caller, 'saveLegs');
     if (params.version !== relay.settings.legsVersion) {
       throw new ApiError('CONFLICT', '棒次表已被其他人更新，請重新載入後再編輯');
@@ -656,4 +656,4 @@ function actionApplyCalibration_(caller, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_LEGS = 'relay-v2-20270106';
+var FILE_VERSION_LEGS = 'relay-v2-20270107';

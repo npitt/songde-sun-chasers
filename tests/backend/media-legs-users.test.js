@@ -28,44 +28,49 @@ describe('listMedia', () => {
   const newest = [...made].reverse().map((x) => x.id);
 
   test('預設 30、上限 60、新到舊、cursor 走完不重不漏', () => {
-    assert.equal(list(b, g).items.length, 30);
-    assert.equal(list(b, g, { limit: 1000 }).items.length, 60);
+    assert.equal(list(b, m).items.length, 30);
+    assert.equal(list(b, m, { limit: 1000 }).items.length, 60);
     const ids = [];
     let cursor;
     do {
-      const page = list(b, g, { limit: 20, cursor });
+      const page = list(b, m, { limit: 20, cursor });
       ids.push(...page.items.map((x) => x.id));
       cursor = page.nextCursor;
     } while (cursor);
     assert.deepEqual(ids, newest);
-    assert.equal(list(b, g, { limit: 60, cursor: list(b, g, { limit: 60 }).nextCursor }).nextCursor, null);
+    assert.equal(list(b, m, { limit: 60, cursor: list(b, m, { limit: 60 }).nextCursor }).nextCursor, null);
   });
   test('type / leg / uploader 篩選', () => {
-    assert.ok(list(b, g, { type: 'video', limit: 60 }).items.every((x) => x.type === 'video'));
-    assert.equal(list(b, g, { type: 'video', limit: 60 }).items.length, 13);
-    assert.ok(list(b, g, { leg: 2, limit: 60 }).items.every((x) => x.leg === 2));
-    const u = list(b, g, { uploader: '隊員乙', limit: 60 }).items;
+    assert.ok(list(b, m, { type: 'video', limit: 60 }).items.every((x) => x.type === 'video'));
+    assert.equal(list(b, m, { type: 'video', limit: 60 }).items.length, 13);
+    assert.ok(list(b, m, { leg: 2, limit: 60 }).items.every((x) => x.leg === 2));
+    const u = list(b, m, { uploader: '隊員乙', limit: 60 }).items;
     assert.equal(u.length, 32);
     assert.ok(u.every((x) => x.uploaderNickname === '隊員乙'));
   });
   test('非法參數 → BAD_REQUEST', () => {
     for (const p of [{ limit: 0 }, { limit: -1 }, { limit: 'a' }, { cursor: 'zzz' }, { type: 'doc' }, { leg: 99 }]) {
-      assert.equal(code(b.call('listMedia', g, p)), 'BAD_REQUEST', JSON.stringify(p));
+      assert.equal(code(b.call('listMedia', m, p)), 'BAD_REQUEST', JSON.stringify(p));
     }
   });
   test('非 admin 拿不到任何 email；mine 正確', () => {
-    for (const t of [g, m]) assert.doesNotMatch(JSON.stringify(list(b, t, { limit: 60 })), EMAIL);
+    for (const t of [m2, m]) assert.doesNotMatch(JSON.stringify(list(b, t, { limit: 60 })), EMAIL);
     assert.ok(list(b, m, { limit: 60 }).items.every((x) => x.mine === (x.uploaderNickname === '隊員甲')));
+  });
+  test('guest 拿不到媒體清單', () => {
+    const r = b.call('listMedia', g);
+    assert.equal(code(r), 'FORBIDDEN');
+    assert.equal(r.data, undefined);
   });
   test('hidden 僅 admin 可見且帶 true；取消隱藏可復原', () => {
     const id = made[64].id;
     const r = b.call('setMediaHidden', a, { id, hidden: true });
     assert.equal(r.data.hidden, true);
-    assert.ok(!list(b, g).items.some((x) => x.id === id));
+    assert.ok(!list(b, m2).items.some((x) => x.id === id));
     assert.ok(!list(b, m).items.some((x) => x.id === id));
     assert.equal(list(b, a).items[0].hidden, true);
     b.call('setMediaHidden', a, { id, hidden: false });
-    assert.equal(list(b, g).items[0].id, id);
+    assert.equal(list(b, m).items[0].id, id);
     assert.equal(code(b.call('setMediaHidden', a, { id, hidden: 'true' })), 'BAD_REQUEST');
   });
 });
@@ -121,8 +126,9 @@ describe('updateMedia / deleteMedia', () => {
 
 describe('getLegs / saveLegs', () => {
   const { b, a, g, m } = world();
-  const full = () => b.call('getLegs', g).data;
+  const full = () => b.call('getLegs', m).data;
   test('初始：30 棒、startTime null、數值 null、字串空；runners 僅隊員以上', () => {
+    assert.equal(code(b.call('getLegs', g)), 'FORBIDDEN');
     const d = full();
     assert.equal(d.legs.length, 30);
     assert.equal(d.startTime, null);
@@ -293,17 +299,18 @@ describe('隊員名單 setRoster / listUsers.roster', () => {
 
 describe('車輛分配 getLegs.cars / saveLegs.cars', () => {
   const version = (b, t) => b.call('getLegs', t).data.version;
-  test('預設兩台車都是空字串；親友也讀得到', () => {
-    const { b, g } = world();
-    assert.deepEqual(b.call('getLegs', g).data.cars, { A: '', B: '' });
+  test('預設兩台車都是空字串；guest 讀不到', () => {
+    const { b, g, m } = world();
+    assert.deepEqual(b.call('getLegs', m).data.cars, { A: '', B: '' });
+    assert.equal(code(b.call('getLegs', g)), 'FORBIDDEN');
   });
   test('隊員可儲存；只帶一台車時另一台維持原值；版本遞增', () => {
-    const { b, g, m } = world();
+    const { b, m, m2 } = world();
     const v = version(b, m);
     assert.equal(code(b.call('saveLegs', m, { version: v, legs: [], cars: { A: '  駕駛  甲；乘客 乙 ', B: '駕駛 丙' } })), 'OK');
-    assert.deepEqual(b.call('getLegs', g).data.cars, { A: '駕駛 甲；乘客 乙', B: '駕駛 丙' });
+    assert.deepEqual(b.call('getLegs', m2).data.cars, { A: '駕駛 甲；乘客 乙', B: '駕駛 丙' });
     assert.equal(code(b.call('saveLegs', m, { version: v + 1, legs: [], cars: { B: '' } })), 'OK');
-    assert.deepEqual(b.call('getLegs', g).data.cars, { A: '駕駛 甲；乘客 乙', B: '' });
+    assert.deepEqual(b.call('getLegs', m2).data.cars, { A: '駕駛 甲；乘客 乙', B: '' });
     assert.equal(version(b, m), v + 2);
   });
   test('不帶 cars 時不變更', () => {

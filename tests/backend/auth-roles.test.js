@@ -55,13 +55,13 @@ describe('ID token 驗證', () => {
   });
 });
 
-// 契約第 4 節的最低角色
+// 契約第 4 節的最低角色。guest 看不到任何隊內資料；免登入的 publicProgress 另見 public-progress.test.js。
 const MIN = {
-  me: null, signIn: null, listMedia: 'guest', initUpload: 'member', uploadChunk: 'member', uploadStatus: 'member',
+  me: null, signIn: null, listMedia: 'member', initUpload: 'member', uploadChunk: 'member', uploadStatus: 'member',
   completeUpload: 'member', cancelUpload: 'member', updateMedia: 'member', deleteMedia: 'member', setMediaHidden: 'admin',
-  getLegs: 'guest', saveLegs: 'member', listUsers: 'admin', setUser: 'admin', setRoster: 'admin', adminStats: 'admin',
-  listPlaces: 'guest', savePlace: 'member', deletePlace: 'member', chat: 'member', lookupPlace: 'member', getPrep: 'guest', setPrepCheck: 'member',
-  getTrack: 'guest', checkIn: 'member', setShareLink: 'member', resetTrack: 'admin',
+  getLegs: 'member', saveLegs: 'member', listUsers: 'admin', setUser: 'admin', setRoster: 'admin', adminStats: 'admin',
+  listPlaces: 'member', savePlace: 'member', deletePlace: 'member', chat: 'member', lookupPlace: 'member', getPrep: 'member', setPrepCheck: 'member',
+  getTrack: 'member', checkIn: 'member', setShareLink: 'member', resetTrack: 'admin',
   // 棒次表 v2 新增（設計 3.4、3.5、3.9）
   setPace: 'member', applyCalibration: 'member', listRelayLog: 'admin',
 };

@@ -9,7 +9,7 @@ const { startStatic, routeContext, chromium, ROOT } = require('../helpers/web');
 const PAGES = ['index', 'info', 'route', 'prep', 'relay', 'gallery', 'admin'];
 const ROLES = ['none', 'pending', 'revoked', 'guest', 'member', 'admin'];
 const VIEWPORTS = { mobile: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
-const MIN_ROLE = { relay: ['guest', 'member', 'admin'], gallery: ['guest', 'member', 'admin'], admin: ['admin'] };
+const MIN_ROLE = { relay: ['member', 'admin'], gallery: ['member', 'admin'], admin: ['admin'] };
 
 let site; let browser;
 before(async () => { site = await startStatic(); browser = await chromium.launch(); });
@@ -36,7 +36,7 @@ async function visit(name, role, viewport, { mockPatch, query = '' } = {}) {
 }
 async function settle(page) {
   await page.waitForLoadState('networkidle');
-  await page.waitForFunction(() => ![...document.querySelectorAll('.loading, [role=status]')].some((e) => /載入中|確認登入狀態中/.test(e.textContent)));
+  await page.waitForFunction(() => ![...document.querySelectorAll('.loading, [role=status]')].some((e) => /載入中|確認登入狀態中|確認身分中/.test(e.textContent)));
 }
 const noOverflow = async (page, label) => {
   const r = await page.evaluate(() => {
@@ -65,23 +65,25 @@ async function checkGate(page, name, role) {
     if (role === 'none') assert.match(text, /請先登入/);
     else if (role === 'pending') assert.match(text, /等待隊長核准/);
     else if (role === 'revoked') assert.match(text, /已被撤銷/);
+    else if (role === 'guest' && name !== 'admin') assert.match(text, /僅限隊員/);
     else if (!allowed.includes(role)) assert.match(text, /沒有權限/);
   }
   const canWrite = ['member', 'admin'].includes(role);
   if (name === 'relay') assert.equal(await page.getByRole('button', { name: '編輯棒次表' }).count(), canWrite ? 1 : 0);
   if (name === 'gallery') assert.equal(await page.locator('.uploader').count(), canWrite ? 1 : 0);
   if (name === 'index') {
-    // 登入並核准的人，首頁最上面就是即時進度；只有隊員以上有打卡按鈕與「我的棒次」
-    const approved = ['guest', 'member', 'admin'].includes(role);
+    // 只有隊員首頁有即時進度、打卡按鈕與「我的棒次」；舊資料的非隊員身分和沒登入一樣
+    const approved = canWrite;
     assert.equal(await page.locator('#login .track').count(), approved ? 1 : 0, `index/${role} 進度卡片`);
     assert.equal(await page.locator('#login .track-main').count(), canWrite ? 1 : 0, `index/${role} 打卡按鈕`);
     assert.equal(await page.locator('#login .my-legs, #login .today .muted').count() > 0, canWrite, `index/${role} 我的棒次`);
     if (role === 'pending') assert.match(text, /等待隊長核准/);
     if (role === 'revoked') assert.match(text, /已被撤銷/);
-    if (role === 'none') assert.match(text, /隊員與親友登入/);
+    if (role === 'none') assert.match(text, /隊員登入/);
+    if (role === 'guest') assert.match(text, /僅限隊員/);
   }
-  // 管理連結只給管理員；手機版收在「更多」裡，所以看的是選單項目有沒有被隱藏
-  assert.equal(await page.locator('nav li:has(> a[href="./admin.html"])').evaluate((li) => !li.hidden), role === 'admin' || name === 'admin', `${name}/${role} 管理連結`);
+  // 管理連結只給管理員；其他人連節點都沒有（管理頁本身也一樣）
+  assert.equal(await page.locator('nav a[href="./admin.html"]').count(), role === 'admin' ? 1 : 0, `${name}/${role} 管理連結`);
   // AI 小幫手只給核准的隊員；其他身分連按鈕都沒有
   if (canWrite) await page.locator('#chat-open').waitFor();
   else assert.equal(await page.locator('#chat-open').count(), 0, `${name}/${role} 小幫手按鈕`);
@@ -939,31 +941,27 @@ describe('互動狀態（390px）', () => {
     }
   });
 
-  test('分頁列依賽事階段切換：手機只放四個常用的，其餘收進「更多」；電腦版全部列出；首頁入口跟著排序', async () => {
-    const want = {
-      before: [['首頁', '準備', '棒次', '地點'], ['賽事資訊', '相簿'], '行前準備'],
-      race: [['首頁', '棒次', '地點', '相簿'], ['賽事資訊', '行前準備'], '棒次表'],
-      after: [['首頁', '相簿', '棒次', '地點'], ['賽事資訊', '行前準備'], '相簿'],
-    };
-    for (const [phase, [bar, extra, firstEntry]] of Object.entries(want)) {
+  test('分頁列各階段固定：手機放四個、其餘收進「更多」；電腦版同樣順序全部列出；首頁入口只給外人', async () => {
+    const bar = ['首頁', '棒次', '地點', '準備'];
+    const extra = ['須知', '相簿'];
+    const texts = (list) => list.filter((a) => a.checkVisibility()).map((a) => a.textContent);
+    for (const phase of ['before', 'race', 'after']) {
       const { page, context, errors } = await visit('index', 'member', VIEWPORTS.mobile);
       await page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=${phase}`);
       await page.locator('.nav-more-btn').waitFor();
       await page.locator('#chat-open').waitFor(); // 小幫手是另外載入的，先等它出現，下面「讓開」的檢查才有意義
-      const shown = await page.locator('nav > ul > li > a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-short').textContent));
-      assert.deepEqual(shown, bar, phase);
+      assert.deepEqual(await page.locator('nav > ul > li > a').evaluateAll(texts), bar, phase);
       assert.equal(await page.locator('.nav-more-list a').first().isVisible(), false);
       await page.locator('.nav-more-btn').click();
       assert.equal(await page.locator('.nav-more-btn').getAttribute('aria-expanded'), 'true');
       assert.equal(await page.locator('#chat-open').isVisible(), false, '選單打開時小幫手按鈕要讓開');
-      const menu = await page.locator('.nav-more-list li:not([hidden]) a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-full').textContent));
-      assert.deepEqual(menu, extra, phase);
+      assert.deepEqual(await page.locator('.nav-more-list a').evaluateAll(texts), extra, phase);
       assert.deepEqual(await smallTargets(page), []);
       await noOverflow(page, `分頁列 ${phase}`);
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('.nav-more-list a').first().isVisible(), false);
       assert.equal(await page.locator('#chat-open').isVisible(), true);
-      assert.equal(await page.locator('.entries strong').first().textContent(), firstEntry);
+      assert.equal(await page.locator('.entries').isVisible(), false, '隊員首頁不放外人的入口');
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -973,42 +971,42 @@ describe('互動狀態（390px）', () => {
     await admin.page.locator('.nav-more-btn').click();
     assert.equal(await admin.page.locator('.nav-more-list a[href="./admin.html"]').isVisible(), true);
     await admin.context.close();
-    // 電腦版：沒有「更多」按鈕，全部攤開，只是順序跟著階段
+    // 電腦版：沒有「更多」按鈕，全部攤開，順序相同
     const desk = await visit('index', 'member', VIEWPORTS.desktop);
     await desk.page.goto(`${site.origin}/docs/index.html?mock=1&role=member&phase=race`);
     await desk.page.locator('.site-header nav').waitFor();
     assert.equal(await desk.page.locator('.nav-more-btn').isVisible(), false);
-    const all = await desk.page.locator('nav a').evaluateAll((list) => list.filter((a) => a.checkVisibility()).map((a) => a.querySelector('.nav-full').textContent));
-    assert.deepEqual(all, ['首頁', '棒次表', '路線與地點', '相簿', '賽事資訊', '行前準備']);
+    assert.deepEqual(await desk.page.locator('nav a').evaluateAll(texts), [...bar, ...extra]);
     await desk.context.close();
+    // 外人只有三項，沒有「更多」
+    const outsider = await visit('index', 'none', VIEWPORTS.mobile);
+    assert.deepEqual(await outsider.page.locator('nav a').evaluateAll(texts), ['首頁', '路線', '賽事']);
+    assert.equal(await outsider.page.locator('.nav-more-btn').count(), 0);
+    assert.deepEqual(await outsider.page.locator('.entries strong').allTextContents(), ['路線', '賽事']);
+    await outsider.context.close();
   });
 
-  test('路線與地點：親友只能看美食，不能新增；未登入只看到找附近', async () => {
-    const guest = await visit('route', 'guest', VIEWPORTS.mobile);
-    assert.equal(await guest.page.locator('.place').count(), 2);
-    assert.equal(await guest.page.locator('.place-form').count(), 0);
-    assert.equal(await guest.page.locator('.place button').count(), 0);
-    assert.doesNotMatch(await guest.page.locator('#places').innerText(), /住宿|去回程/);
-    await guest.context.close();
-    const anon = await visit('route', 'none', VIEWPORTS.mobile);
-    assert.equal(await anon.page.locator('#nearby a').count(), 5);
-    assert.equal(await anon.page.locator('.place').count(), 0);
-    assert.match(await anon.page.locator('#places').innerText(), /登入並經核准後/);
-    await anon.context.close();
+  test('路線與地點：非隊員與未登入只看到找附近與賽事路線，看不到隊上地點，也不能新增', async () => {
+    for (const role of ['guest', 'none']) {
+      const { page, context } = await visit('route', role, VIEWPORTS.mobile);
+      assert.equal(await page.locator('#nearby a').count(), 5, role);
+      assert.equal(await page.locator('.place, .place-form').count(), 0, role);
+      assert.equal(await page.locator('#places').isVisible(), false, role);
+      assert.doesNotMatch(await page.locator('main').innerText(), /示範早餐店|示範麵店/, role);
+      await context.close();
+    }
   });
 
-  test('即時進度：親友只能看進度，沒有打卡按鈕與分享連結', async () => {
+  test('即時進度：非隊員看不到棒次頁，沒有進度卡、打卡按鈕與分享連結', async () => {
     const { page, context } = await visit('relay', 'guest', VIEWPORTS.mobile);
     try {
-      const card = page.locator('.track');
-      await card.getByText('尚未起跑').waitFor();
-      assert.equal(await card.locator('button').count(), 0);
-      assert.equal(await card.locator('.track-share').innerText(), '');
+      await page.getByRole('heading', { name: '僅限隊員' }).waitFor();
+      assert.equal(await page.locator('.track, .track-main, table.legs').count(), 0);
       assert.equal(await page.locator('a[href*="maps.app.goo.gl"]').count(), 0);
     } finally { await context.close(); }
   });
 
-  test('路線與地點：有「景點」分類，排在美食後面；新增的景點出現在該區，親友也看得到', async () => {
+  test('路線與地點：有「景點」分類，排在美食後面；新增的景點出現在該區，其他隊員看得到、非隊員讀不到', async () => {
     const { page, context } = await visit('route', 'member', VIEWPORTS.mobile);
     try {
       const titles = await page.locator('#places section.card h2').allTextContents();
@@ -1019,15 +1017,18 @@ describe('互動狀態（390px）', () => {
       await page.getByRole('button', { name: '新增', exact: true }).click();
       await page.getByText('已新增。').waitFor();
       await page.locator('#places section[aria-label="景點"] .place', { hasText: '活水湖' }).waitFor();
-      const seen = await page.evaluate(async () => (await (await import('./js/api.js')).mockAs('guest', 'listPlaces', {})).places.map((p) => p.name));
-      assert.ok(seen.includes('活水湖'), `親友看到的地點 ${seen}`);
+      const seen = await page.evaluate(async () => (await (await import('./js/api.js')).mockAs('teammate', 'listPlaces', {})).places.map((p) => p.name));
+      assert.ok(seen.includes('活水湖'), `其他隊員看到的地點 ${seen}`);
+      const denied = await page.evaluate(async () => (await import('./js/api.js')).mockAs('guest', 'listPlaces', {}).then(() => 'OK', (e) => e.code));
+      assert.equal(denied, 'FORBIDDEN');
     } finally { await context.close(); }
   });
-  test('隊伍通話：隊員在首頁與棒次表都有按鈕，親友沒有', async () => {
+  test('隊伍通話：隊員在首頁與棒次表都有按鈕，非隊員沒有', async () => {
     for (const [name, role, count] of [['relay', 'teammate', 1], ['index', 'teammate', 1], ['relay', 'guest', 0], ['index', 'guest', 0]]) {
       const { page, context } = await visit(name, role, VIEWPORTS.mobile);
       try {
-        await page.locator('.track').getByText('尚未起跑').first().waitFor();
+        if (count) await page.locator('.track').getByText('尚未起跑').first().waitFor();
+        else await page.getByRole('heading', { name: '僅限隊員' }).waitFor();
         const meet = page.getByRole('link', { name: '加入隊伍通話（Google Meet）' });
         if (count) {
           await meet.waitFor();
@@ -1125,7 +1126,7 @@ describe('互動狀態（390px）', () => {
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
-  test('行前清單：後端存不成功時勾選退回原狀；親友與未登入的人勾共用清單只存本機', async () => {
+  test('行前清單：後端存不成功時勾選退回原狀；非隊員與未登入的人看不到清單', async () => {
     const mockPatch = "actions.setPrepCheck = () => fail('INTERNAL', '系統發生錯誤，請稍後再試');";
     const broken = await visit('prep', 'member', VIEWPORTS.mobile, { mockPatch });
     await broken.page.locator('body[data-prep="team"]').waitFor();
@@ -1133,15 +1134,18 @@ describe('互動狀態（390px）', () => {
     await broken.page.getByText('系統發生錯誤').waitFor();
     assert.equal(await broken.page.locator('input[data-key="b-vest"]').isChecked(), false);
     await broken.context.close();
-    const guest = await visit('prep', 'guest', VIEWPORTS.mobile);
-    await guest.page.locator('input[data-key="b-vest"]').check();
-    assert.deepEqual(await guest.page.evaluate(() => JSON.parse(localStorage.getItem('songde-prep-checks'))), ['b-vest']);
-    assert.equal(await guest.page.locator('.checked-by').count(), 0);
-    assert.deepEqual(guest.errors, []);
-    await guest.context.close();
+    for (const role of ['guest', 'none']) {
+      const other = await visit('prep', role, VIEWPORTS.mobile);
+      assert.equal(await other.page.locator('input[data-key]:visible').count(), 0, role);
+      assert.match(await other.page.locator('main').innerText(), /僅限隊員/, role);
+      assert.equal(await other.page.locator('.checked-by').count(), 0, role);
+      assert.deepEqual(other.errors, []);
+      await other.context.close();
+    }
   });
   test('行前清單勾選存 localStorage，重新整理後保留', async () => {
-    const { page, context } = await visit('prep', 'none', VIEWPORTS.mobile);
+    const { page, context } = await visit('prep', 'member', VIEWPORTS.mobile);
+    await page.locator('body[data-prep="team"]').waitFor();
     await page.locator('input[data-key="p-id"]').check();
     await page.reload();
     await settle(page);

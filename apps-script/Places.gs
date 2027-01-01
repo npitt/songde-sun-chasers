@@ -4,7 +4,7 @@
  */
 
 var PLACE_CATEGORIES = ['food', 'sight', 'stay', 'trip', 'other'];
-// 住宿與去回程是隊伍的行蹤，親友身分看不到
+// 住宿與去回程是隊伍的行蹤，只給隊員。listPlaces 本身已要求隊員以上，這裡是第二道檢查，權限表改錯時也不會外流
 var PLACE_MEMBER_ONLY = ['stay', 'trip'];
 
 function loadPlaces_() {
@@ -189,4 +189,4 @@ function actionLookupPlace_(user, params) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_PLACES = 'relay-v2-20270106';
+var FILE_VERSION_PLACES = 'relay-v2-20270107';

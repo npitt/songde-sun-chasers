@@ -3,9 +3,12 @@
 import { api, errorText } from './api.js';
 import { initPage, fetchMe, hasRole } from './auth.js';
 import { h, select, toast, withBusy } from './ui.js';
-import { isMapUrl } from './relay-calc.js';
+import { isMapUrl, parseCoord, LEGS } from './relay-calc.js';
+import { readLegsCache } from './legs.js';
+import { onAudience } from './audience.js';
 
 initPage();
+onAudience((level) => { document.title = `${level === 'visitor' ? '路線' : '地點'}｜松德追日小隊`; });
 
 const NEARBY = ['加油站', '便利商店', '公共廁所', '停車場', '藥局'];
 const CATEGORIES = [
@@ -25,15 +28,32 @@ document.getElementById('nearby').replaceChildren(
 
 const root = document.getElementById('places');
 
+/** 沒有座標的交接點標「待大會公布」。先用這台裝置存的棒次表，沒有才查。 */
+async function noteMissing(me) {
+  const note = document.getElementById('handoff-missing');
+  if (!note) return;
+  try {
+    const { legs = [] } = readLegsCache(me.email) || await api('getLegs', {}, { silent: true });
+    const byLeg = new Map(legs.map((leg) => [Number(leg.leg), leg]));
+    const names = [];
+    for (let n = 0; n <= LEGS; n += 1) {
+      if (!parseCoord(n ? byLeg.get(n)?.end : byLeg.get(1)?.start)) names.push(n === 0 ? '起點' : n === LEGS ? '終點' : `第 ${n} 接力區`);
+    }
+    note.textContent = names.length ? `座標待大會公布：${names.length > LEGS / 2 ? `共 ${names.length} 處` : names.join('、')}。導航會先帶到路線圖上的位置。` : '';
+    note.hidden = !names.length;
+  } catch { /* 查不到就不標，棒次頁照樣能用 */ }
+}
+
 async function start() {
   let me = null;
-  try { me = await fetchMe(); } catch { /* 首頁會顯示錯誤，這裡當作未登入 */ }
-  if (!me || !hasRole(me, 'guest')) {
-    root.replaceChildren(h('p', { class: 'muted' }, '登入並經核准後，可以看到隊上整理的美食、景點、住宿與去回程地點。 ',
-      h('a', { href: './index.html#login' }, '前往登入')));
+  let problem = '登入已過期，重新登入後才看得到隊上的地點。';
+  try { me = await fetchMe(); } catch (error) { problem = errorText(error); }
+  if (!hasRole(me, 'member')) {
+    // 外人看不到這一區（data-for）；看得到的是沒網路或登入過期的隊員
+    root.replaceChildren(h('p', { class: 'notice notice-warn' }, `${problem} `, h('a', { href: './index.html#login' }, '前往登入')));
     return;
   }
-  const canWrite = hasRole(me, 'member');
+  noteMissing(me);
   let places = [];
   let editing = null; // 正在修改的那一筆
 
@@ -133,8 +153,8 @@ async function start() {
         h('span', { class: 'muted' }, `${place.addedBy} 新增`)),
       h('div', { class: 'btn-row' },
         outLink(href, '導航', 'btn'),
-        mine && canWrite ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { editing = place; render(); document.querySelector('.place-form')?.scrollIntoView({ block: 'center' }); } }, '修改') : null,
-        mine && canWrite ? h('button', {
+        mine ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { editing = place; render(); document.querySelector('.place-form')?.scrollIntoView({ block: 'center' }); } }, '修改') : null,
+        mine ? h('button', {
           type: 'button', class: 'btn btn-ghost', onclick: (event) => {
             if (!confirm(`刪除「${place.name}」？`)) return;
             withBusy(event.currentTarget, async () => {
@@ -154,13 +174,12 @@ async function start() {
   function render() {
     const sections = CATEGORIES.map(([value, label, empty]) => {
       const items = places.filter((p) => p.category === value);
-      // 親友看不到住宿與去回程；沒有內容的「其他」不顯示
-      if (!items.length && (!empty || (!canWrite && value !== 'food'))) return null;
+      if (!items.length && !empty) return null; // 沒有內容的「其他」不顯示
       return h('section', { class: 'card', 'aria-label': label },
         h('h2', {}, label),
         items.length ? h('ul', { class: 'place-list' }, items.map(row)) : h('p', { class: 'muted' }, empty));
     });
-    root.replaceChildren(...[canWrite ? form() : null, ...sections].filter(Boolean));
+    root.replaceChildren(...[form(), ...sections].filter(Boolean));
   }
 
   // AI 小幫手加了地點之後，清單跟著更新

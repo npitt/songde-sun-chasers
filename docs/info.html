@@ -5,45 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="2027 CRUFU RUN 7th 夸父追日接力賽東臺灣站賽事資訊">
-  <title>賽事資訊｜松德追日小隊</title>
+  <title>須知｜松德追日小隊</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2316204a'/%3E%3Ccircle cx='16' cy='20' r='8' fill='%23ff8a3d'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./css/style.css">
-  <script type="module" src="./js/page.js"></script>
+  <!-- 身分確認前先不顯示分身分的區塊，避免閃一下；沒有 JavaScript 時照常顯示（見 audience.js、style.css） -->
+  <script>document.documentElement.className = 'js';</script>
+  <script type="module" src="./js/audience.js"></script>
+  <script type="module" src="./js/info.js"></script>
 </head>
 <body>
   <noscript><p class="noscript">請開啟 JavaScript 以使用選單與互動功能。</p></noscript>
   <main>
-    <h1>賽事資訊</h1>
-    <p>整理自官方簡章，最新內容以大會公告為準。</p>
-    <div class="notice notice-warn"><p><strong>公告：</strong>東臺灣站報名曾暫停並將重新開放，已取得訂單編號的隊伍保留編號，以大會公告為準。</p></div>
+    <h1><span data-for="member">須知</span><span data-for="visitor" hidden>賽事</span></h1>
+    <div class="notice notice-warn" id="members-only" hidden><p>這一段只給隊員看。是隊員的話，請先<a href="./index.html#login">登入</a>。</p></div>
+    <nav class="btn-row jump" aria-label="須知的三個區" data-for="member">
+      <a class="btn btn-ghost" href="#race">比賽中</a>
+      <a class="btn btn-ghost" href="#before">出發前</a>
+      <a class="btn btn-ghost" href="#event">大會資料</a>
+    </nav>
+    <p class="src-legend" data-for="member"><span class="tag src-official">大會規定</span> 整理自官方簡章，最新內容以大會公告為準。<br><span class="tag src-friend">過來人經驗</span> 跑過多場的朋友分享。各場規則與時間不盡相同，仍以本屆大會公告為準。</p>
 
-    <section class="card" aria-labelledby="basic">
-      <h2 id="basic">基本資料</h2>
-      <dl class="facts">
-        <dt>賽事</dt><dd>2027 CRUFU RUN 7th 夸父追日跨夜接力賽－東臺灣站</dd>
-        <dt>主辦</dt><dd>司格特國際運動行銷有限公司</dd>
-        <dt>日期</dt><dd>2027/04/10（六）清晨出發，04/11（日）13:00 關門；限時 28 小時</dd>
-        <dt>起點</dt><dd>台東 達魯瑪克部落大草原</dd>
-        <dt>終點</dt><dd>花蓮 七星潭賞星廣場</dd>
-        <dt>距離</dt><dd>全程約 220 km，30 個接力區（汽車接力點為第 5、10、15、20、25 接力區）</dd>
-      </dl>
-    </section>
-
-    <section class="card" aria-labelledby="gather">
-      <h2 id="gather">集合與出發</h2>
-      <p>集合時間：04/10 05:00–06:00。</p>
-      <p>出發梯次簡章有 04:00、04–08 時、06:00–07:30 多種寫法，<strong>以大會活動手冊公告為準</strong>。</p>
-    </section>
-
-    <section class="card" aria-labelledby="group">
-      <h2 id="group">我們的組別</h2>
-      <p>10 人接力挑戰組，每人約 7 km × 3 棒。</p>
-      <p>需自備 2 輛 5 人座以上轎車為補給車（不得使用露營車、拖車、貨車、巴士等）。</p>
-    </section>
-
-    <section class="card" aria-labelledby="rules">
-      <h2 id="rules">規則重點</h2>
-      <ul>
+    <!-- 三區的錨點 race、before、event 與各篇的 id 有其他頁連過來，不要改。沒有 JavaScript 時全部展開 -->
+    <details class="zone" id="race" data-for="member" open>
+      <summary><h2>比賽中</h2></summary>
+      <details class="card topic" id="rules" open>
+        <summary><h3>規則重點</h3> <span class="tag src-official">大會規定</span></summary>
+        <ul>
         <li>接力用「拍拍尺」，全程戴在手上，交棒時扣給下一位。</li>
         <li>同一人不得連續跑兩棒。</li>
         <li>跑離路線須回到原處。</li>
@@ -53,32 +40,146 @@
         <li>賽道為開放道路，不封路。</li>
         <li>號碼布別在最外層衣物正面。</li>
       </ul>
-    </section>
+      </details>
+      <details class="card topic" id="supply" data-fold open>
+        <summary><h3>跑者補給</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li><strong>下去跑之前先跟同車隊友講好：</strong>要不要補、幾公里補一次、需要什麼協助。不要讓跑的人在路上覺得無助。</li>
+          <li>參考頻率：8 公里的棒約在 4 公里和 6 公里各補一次；中午很熱時有人每 2 公里就要補水、噴水降溫。</li>
+          <li>也可以選擇自己帶水不補給，讓車上的人先去買吃的。</li>
+          <li>有些路段車子進不去（橋、人車分道），這種路段沒有人能補給，水和手機一定要帶在身上。</li>
+          <li>水、運動飲料、香蕉大會都會提供，其他想吃的可以沿路在便利商店買。</li>
+        </ul>
+      </details>
+      <details class="card topic" id="meals" data-fold open>
+        <summary><h3>吃飯</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li>沿路最主要的補給站是便利商店，休息時也能順便找插座充電。</li>
+          <li>想吃的在地名產（例如東河包子）幾乎都買得到：沒在跑的那一車去買，或交棒後再繞回去買。</li>
+          <li>花東有幾段很偏僻（例如玉長公路一帶），要到市區才有東西吃，所以吃飯地點要事先排進路線。</li>
+          <li>自己這一車跑完、換另一車上場的空檔，最適合全車找間餐廳好好坐下來吃一頓。</li>
+          <li>大會在部分休息點會準備熱食。</li>
+        </ul>
+      </details>
+      <details class="card topic" id="wash" data-fold open>
+        <summary><h3>洗澡與清潔</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li>朋友跑過的場次，大會公告的休息點通常有淋浴或更衣室。本屆有沒有，以活動手冊為準。</li>
+          <li>賽後想洗澡可以找運動中心、游泳池或汽車旅館。</li>
+          <li>最簡單的做法是跑完用濕紙巾擦一擦、換衣服。</li>
+        </ul>
+      </details>
+      <details class="card topic" id="night" data-fold open>
+        <summary><h3>夜間路段</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li>半夜可以陪跑，陪跑時頭燈和反光背心一樣要備好。</li>
+          <li>反光背心要夠亮，最好會閃。加油站那種薄背心不建議。</li>
+          <li>半夜路上人少，有些人反而最喜歡這個時段。不習慣的人可以提早提出調整。</li>
+          <li>偏僻路段可能有狗，很暗的地方可以多帶一支螢光棒。</li>
+        </ul>
+      </details>
+      <details class="card topic" id="rhythm" data-fold open>
+        <summary><h3>比賽兩天的節奏</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li>起跑前全隊在起點集合拍照，之後各隊分梯出發。</li>
+          <li>一車的人在跑時，一車跟著路線補給；二車先去吃早餐、休息，再到第 5 棒交第 6 棒的地點等。</li>
+          <li>二車接到的多半是中午時段的棒次。</li>
+          <li>朋友跑過的幾場，晚上 20:00–23:00 之間大會會暫停比賽，並指定各隊隔天重新起跑的時間。本屆簡章寫的是超過 24 小時不間斷，沒有提到暫停，以活動手冊為準。</li>
+          <li>隊友不舒服需要換人時，接手的人要拿該棒的號碼布，大會會查驗和登記。每個號碼布對應 3 棒。</li>
+          <li>接力棒是拍拍尺。</li>
+          <li>兩車用 LINE 隨時回報位置和狀況。</li>
+          <li>賽道上會看到有些隊伍偷吃步。我們照正常方式跑完每一棒就好。</li>
+          <li>別期待能睡好，車上每個人都是臭的。</li>
+        </ul>
+      </details>
+    </details>
 
-    <section class="card" aria-labelledby="goods">
-      <h2 id="goods">物資</h2>
-      <p>每人：紀念衫、號碼布、紀念大浴巾、完賽證明、完賽獎牌、完賽餐點。</p>
-      <p>物資賽前郵寄、不於當日領取；確認地址截止 2027/04/05 18:00。</p>
-    </section>
+    <details class="zone" id="before" data-for="member" open>
+      <summary><h2>出發前</h2></summary>
+      <details class="card topic" id="stay" data-fold open>
+        <summary><h3>住宿與集合</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li>住宿和租車最搶手，要最先處理。</li>
+          <li>住宿通常只需要起跑前一晚（第 0 天），比賽中和賽後不太會再住。</li>
+          <li>住哪裡看集合時間：朋友遇過凌晨 4 點集合，住香客大樓，兩三點就出發到會場。香客大樓、民宿、露營場都有人住過。</li>
+          <li>隊友來自各地時，先約一個抵達的時間區間和集合點，再排誰開車去接搭火車或飛機的人。</li>
+          <li>還車有兩種做法：甲地租乙地還，或有人直接從家裡開車來。</li>
+          <li>朋友跑過的場次是前一天到現場報到領物資。本屆改為賽前郵寄，當天不受理現場領取。</li>
+        </ul>
+      </details>
+      <details class="card topic" id="order" data-fold open>
+        <summary><h3>棒次怎麼排</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li>全隊 10 人共 30 棒，每人 3 棒。一車跑 1–5 棒，二車跑 6–10 棒，輪三輪。</li>
+          <li>現階段只需要交名單。棒次等路線圖和標高公布後一定會再調。</li>
+          <li>本屆規定同一人不得連續跑兩棒，排棒次時要避開。</li>
+          <li>兩車盡量男女混合，總配速也盡量接近，這樣兩車互等的時間才不會差太多。</li>
+          <li>依個人特性排時段：耐熱的人排下午棒，喜歡涼爽的人排半夜或凌晨棒。</li>
+          <li>難王棒（也有人叫山神）是最陡、最難的一段，主動認領最好，跑完會多一面難王獎牌。</li>
+          <li>對偏僻路段、半夜、路上有狗有疑慮，提早說出來，大家一起調整。</li>
+          <li>表上的配速只是參考，實際要看當天的天氣和賽道。</li>
+        </ul>
+      </details>
+      <details class="card topic" id="teamwork" data-fold open>
+        <summary><h3>團隊默契</h3> <span class="tag src-friend">過來人經驗</span></summary>
+        <ul>
+          <li>10 個人相處兩天，意見一定很多。隨時討論、隨時調整。</li>
+          <li>先講好這趟想怎麼玩：每一棒都拍好拍滿，還是快點跑完多休息。同車的人目標一致會輕鬆很多。</li>
+          <li>賽前多開幾次線上會議，把問題先提出來。</li>
+          <li>共用的裝備（例如反光背心）可以全隊集資一次買齊。</li>
+        </ul>
+      </details>
+      <p class="muted">要帶的東西和期限在<a href="./prep.html">準備</a>。</p>
+    </details>
 
-    <section class="card" aria-labelledby="awards">
-      <h2 id="awards">大會獎項</h2>
-      <ul>
-        <li>團隊造型獎</li>
-        <li>創意影片獎（票選至 04/11 10:00）</li>
-        <li>難中之王獎牌</li>
-      </ul>
-    </section>
-
-    <section class="card" aria-labelledby="links">
-      <h2 id="links">官方連結</h2>
-      <ul class="link-list">
-        <li><a href="https://www.focusline.com.tw/270410IU" target="_blank" rel="noopener noreferrer">賽事簡章</a></li>
-        <li><a href="https://www.facebook.com/CrufuRun" target="_blank" rel="noopener noreferrer">Facebook 粉絲團</a></li>
-        <li><a href="https://www.instagram.com/crufurun/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
-        <li><a href="mailto:crufurun@sports-sti.com">主辦信箱 crufurun@sports-sti.com</a></li>
-      </ul>
-    </section>
+    <details class="zone" id="event" open>
+      <summary><h2>大會資料</h2></summary>
+      <p class="muted">整理自官方簡章，最新內容以大會公告為準。</p>
+      <div class="notice notice-warn"><p><strong>公告：</strong>東臺灣站報名曾暫停並將重新開放，已取得訂單編號的隊伍保留編號，以大會公告為準。</p></div>
+      <section class="card" aria-labelledby="basic">
+        <h3 id="basic">基本資料 <span class="tag src-official">大會規定</span></h3>
+        <dl class="facts">
+          <dt>賽事</dt><dd>2027 CRUFU RUN 7th 夸父追日跨夜接力賽－東臺灣站</dd>
+          <dt>主辦</dt><dd>司格特國際運動行銷有限公司</dd>
+          <dt>日期</dt><dd>2027/04/10（六）清晨出發，04/11（日）13:00 關門；限時 28 小時</dd>
+          <dt>起點</dt><dd>台東 達魯瑪克部落大草原</dd>
+          <dt>終點</dt><dd>花蓮 七星潭賞星廣場</dd>
+          <dt>距離</dt><dd>全程約 220 km，30 個接力區（汽車接力點為第 5、10、15、20、25 接力區）</dd>
+        </dl>
+      </section>
+      <section class="card" aria-labelledby="gather">
+        <h3 id="gather">集合與出發 <span class="tag src-official">大會規定</span></h3>
+        <p>集合時間：04/10 05:00–06:00。</p>
+        <p>出發梯次簡章有 04:00、04–08 時、06:00–07:30 多種寫法，<strong>以大會活動手冊公告為準</strong>。</p>
+      </section>
+      <section class="card" aria-labelledby="group">
+        <h3 id="group">我們的組別 <span class="tag src-official">大會規定</span></h3>
+        <p>10 人接力挑戰組，每人約 7 km × 3 棒。</p>
+        <p>需自備 2 輛 5 人座以上轎車為補給車（不得使用露營車、拖車、貨車、巴士等）。</p>
+      </section>
+      <section class="card" aria-labelledby="goods">
+        <h3 id="goods">大會郵寄物資 <span class="tag src-official">大會規定</span></h3>
+        <p>每人：紀念衫、號碼布、紀念大浴巾、完賽證明、完賽獎牌、完賽餐點。</p>
+        <p>物資賽前郵寄、不於當日領取；確認地址截止 2027/04/05 18:00。</p>
+      </section>
+      <section class="card" aria-labelledby="awards">
+        <h3 id="awards">大會獎項 <span class="tag src-official">大會規定</span></h3>
+        <ul>
+          <li>團隊造型獎</li>
+          <li>創意影片獎（票選至 04/11 10:00）</li>
+          <li>難中之王獎牌</li>
+        </ul>
+      </section>
+      <section class="card" aria-labelledby="links">
+        <h3 id="links">官方連結 <span class="tag src-official">大會規定</span></h3>
+        <ul class="link-list">
+          <li><a href="https://www.focusline.com.tw/270410IU" target="_blank" rel="noopener noreferrer">賽事簡章</a></li>
+          <li><a href="https://www.facebook.com/CrufuRun" target="_blank" rel="noopener noreferrer">Facebook 粉絲團</a></li>
+          <li><a href="https://www.instagram.com/crufurun/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+          <li><a href="mailto:crufurun@sports-sti.com">主辦信箱 crufurun@sports-sti.com</a></li>
+        </ul>
+      </section>
+    </details>
   </main>
 </body>
 </html>

@@ -64,7 +64,8 @@ describe('getLegs v2', () => {
     assert.deepEqual(w.legs('capB').perms, { admin: false, captain: true, car: 'B', slots: ['F'] });
     assert.equal(w.legs('a').perms.admin, true);
     assert.ok('roster' in w.legs('a'));
-    for (const who of ['g', 'm1', 'capA']) assert.ok(!('roster' in w.legs(who)), who);
+    for (const who of ['m1', 'capA']) assert.ok(!('roster' in w.legs(who)), who);
+    assert.equal(code(w.call('g', 'getLegs')), 'FORBIDDEN');
     assert.deepEqual([d.legs[0].runner, d.legs[10].runner, d.legs[20].runner], ['隊員甲', '隊員甲', '隊員甲']);
     assert.equal(d.routeUnlockUntil, null);
     assert.equal(d.config.finishCutoffAt, '2027-04-11T13:00:00+08:00');
@@ -266,7 +267,7 @@ describe('checkIn 權限與隊員失效', () => {
     assert.equal(ok(w.ev('capB', 'handoff', 1).res).handoffs[1].car, 'B');
     for (const who of ['m1', 'capA']) denied(w, () => w.ev(who, 'fix', 0, { at: null }).res, 'FORBIDDEN');
     for (const who of ['a', 'capA', 'm1', 'm2']) assert.equal(w.track(who).canHandoff, true, who);
-    assert.equal(w.track('g').canHandoff, false);
+    assert.equal(code(w.call('g', 'getTrack')), 'FORBIDDEN');
   });
   for (const [label, status, role] of [['撤銷', 'revoked', 'member'], ['降為親友', 'approved', 'guest']]) {
     test(`車長被${label}後立即失效`, () => {
@@ -306,7 +307,9 @@ describe('checkIn 事件', () => {
     assert.equal(t.handoffs[1].car, 'A');
     assert.equal(t.conflicts.length, 1);
     assert.deepEqual(t.conflicts[0].reports.map((r) => [r.by, r.car]), [['隊員乙', 'A'], ['隊員丙', 'B']]);
-    assert.ok(!('conflicts' in w.track('g')));
+    const hidden = w.call('g', 'getTrack');
+    assert.equal(code(hidden), 'FORBIDDEN');
+    assert.doesNotMatch(JSON.stringify(hidden), /conflicts|reports|隊員/);
     assert.equal(w.track().log.length, 2);
   });
   test('相同 eventId 但內容不同 → BAD_REQUEST', () => {

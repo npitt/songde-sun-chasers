@@ -6,6 +6,7 @@ import { h, select, toast, renderChrome } from './ui.js';
 import { clearLegsCache, readLegsCache, readMeCache, writeMeCache } from './legs.js';
 import { queued, queuedByOthers, discard } from './relay-queue.js';
 import { registerSw } from './sw-register.js';
+import { audience, setAudience, guessAudience, rememberAudience, levelOf } from './audience.js';
 
 const RANK = { guest: 1, member: 2, admin: 3 };
 export const hasRole = (me, role) => me?.status === 'approved' && RANK[me.role] >= RANK[role];
@@ -27,6 +28,7 @@ export function logout() {
   if (warnings.length && !confirm(`${warnings.join('\n')}\n確定要登出？`)) return;
   unsent.forEach((item) => discard(item.event.eventId));
   clearLegsCache();
+  rememberAudience(null);
   store.remove('chatLog');
   if (isMock) store.set('mockRole', 'none');
   else {
@@ -55,6 +57,8 @@ function setMe(me) {
       store.set('chatOwner', me.email);
     }
   }
+  // 沒有確認到身分（沒登入、沒網路）時，照這台裝置記得的身分顯示
+  setAudience(me ? levelOf(me) : guessAudience());
   syncChat(me);
   if (!chrome) return;
   chrome.account.replaceChildren();
@@ -64,15 +68,15 @@ function setMe(me) {
       h('span', { class: 'account-name' }, me.nickname || me.name || me.email || '已登入'),
       me.cached && !getToken() ? '' : h('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: logout }, '登出'));
   } else if (!getToken()) {
-    chrome.account.append(h('a', { class: 'btn btn-ghost btn-small', href: './index.html#login' }, '登入'));
+    chrome.account.append(h('a', { class: 'btn btn-ghost btn-small', href: './index.html#login' }, '隊員登入'));
   }
-  if (chrome.adminLink && hasRole(me, 'admin')) chrome.adminLink.hidden = false;
 }
 
 function mockBanner() {
   const picker = select({ 'aria-label': '示範身分' }, [
-    ['none', '未登入'], ['pending', '待核准'], ['guest', '親友'], ['teammate', '隊員（非車長）'], ['member', '隊員（A 車車長）'],
+    ['none', '未登入'], ['pending', '待核准'], ['teammate', '隊員（非車長）'], ['member', '隊員（A 車車長）'],
     ['captainb', '隊員（B 車車長）'], ['admin', '管理員'], ['revoked', '已撤銷'],
+    ...(mockRole() === 'guest' ? [['guest', '非隊員（舊資料）']] : []),
   ], mockRole() || 'none');
   picker.addEventListener('change', () => {
     store.set('mockRole', picker.value);
@@ -109,13 +113,20 @@ export async function fetchMe({ timeout = 0 } = {}) {
   try {
     const me = await api('me', {}, { silent: true, timeout });
     setMe(me);
+    rememberAudience(levelOf(me));
     if (!isMock) {
-      if (me.status === 'approved') writeMeCache(me);
-      else clearLegsCache();
+      if (levelOf(me) !== 'visitor') writeMeCache(me);
+      else {
+        // 確認不是隊員（待核准、已撤銷、舊的非隊員身分）：清掉以前留在這台裝置的隊內資料。
+        // 走到這裡一定有後端的回應，離線時不會清；還沒送出的打卡佇列不在內，照原本的規則處理
+        clearLegsCache();
+        store.remove('chatLog');
+      }
     }
     return me;
   } catch (error) {
     setMe(null);
+    if (!audience()) setAudience('visitor'); // 連不上又沒有紀錄可猜，先照外人顯示
     if (error.code === 'UNAUTHENTICATED') return null;
     throw error;
   }
@@ -222,7 +233,7 @@ function inAppNotice() {
 
 export function loginControls() {
   if (isMock) {
-    const roles = [['admin', '管理員'], ['member', '車長'], ['teammate', '隊員'], ['guest', '親友'], ['pending', '新申請者']];
+    const roles = [['admin', '管理員'], ['member', '車長'], ['teammate', '隊員'], ['pending', '新申請者']];
     return h('div', { class: 'login' },
       h('p', { class: 'muted' }, '示範模式不需 Google 登入，請選一個身分：'),
       h('div', { class: 'btn-row' }, roles.map(([role, label]) => h('button', {
@@ -285,6 +296,12 @@ export function showRelogin({ switching = false } = {}) {
   dialog.showModal();
 }
 
+/** 外人開到隊員頁時，告訴他不用登入也能看什麼。 */
+function outsiderLinks() {
+  return h('p', { class: 'muted' }, '不是隊員不用登入，可以看',
+    h('a', { href: './index.html' }, '比賽進度'), '、', h('a', { href: './route.html' }, '路線'), '和', h('a', { href: './info.html' }, '賽事'), '。');
+}
+
 export function statusPanel(me, minRole) {
   const panel = statusCard(me, minRole);
   const notice = isMock ? null : unsentNotice();
@@ -296,7 +313,7 @@ function statusCard(me, minRole) {
     return h('section', { class: 'card gate' },
       h('h2', {}, '已送出申請，等待隊長核准'),
       h('p', {}, `登入帳號：${me.email || ''}`),
-      h('p', { class: 'muted' }, '核准後即可查看相簿與棒次表。'),
+      h('p', { class: 'muted' }, '核准後就能看棒次、地點、準備和相簿。在那之前，可以先看比賽進度、路線和賽事。'),
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn', onclick: () => location.reload() }, '重新檢查'),
         h('button', { type: 'button', class: 'btn btn-ghost', onclick: logout }, '登出')));
@@ -308,8 +325,8 @@ function statusCard(me, minRole) {
       h('button', { type: 'button', class: 'btn btn-ghost', onclick: logout }, '登出'));
   }
   return h('section', { class: 'card gate' },
-    h('h2', {}, '沒有權限'),
-    h('p', {}, minRole === 'admin' ? '這一頁只有管理員可以使用。' : '你的身分無法使用這一頁。'));
+    h('h2', {}, minRole === 'admin' ? '沒有權限' : '僅限隊員'),
+    h('p', {}, minRole === 'admin' ? '這一頁只有管理員可以使用。' : '這個帳號不是隊員，看到的和沒登入一樣。你是隊員的話，請聯絡隊長。'));
 }
 
 /** 需權限的頁面：通過後呼叫 onReady(me, root)。allowOffline：沒網路或登入過期時可用快取顯示。 */
@@ -322,12 +339,15 @@ export async function gate(root, minRole, onReady, { allowOffline = false } = {}
         onSignedIn = () => location.reload();
         root.replaceChildren(h('section', { class: 'card gate' },
           h('h2', {}, '請先登入'),
-          h('p', {}, '這一頁需要登入並經隊長核准後才能查看。'),
-          loginControls()));
+          h('p', {}, '這一頁只給隊員看，需要登入並經隊長核准。'),
+          loginControls(),
+          outsiderLinks()));
         return;
       }
       if (!hasRole(me, minRole)) {
-        root.replaceChildren(statusPanel(me, minRole));
+        const panel = statusPanel(me, minRole);
+        if (!hasRole(me, 'member')) panel.append(outsiderLinks());
+        root.replaceChildren(panel);
         return;
       }
       const expired = expiredNotice(me, () => location.reload());

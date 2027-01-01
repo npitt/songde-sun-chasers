@@ -235,25 +235,30 @@ test('9. 本人改說明與棒次（含 XSS 字串、棒次清空為 null）', a
   await page.close();
 });
 
-test('10. 親友：只能看，沒有上傳、編輯、刪除；棒次表無編輯鈕', async () => {
+test('10. 試算表舊的非隊員列：看到的和沒登入一樣；管理頁改成隊員後可看，但不能改別人的照片', async () => {
+  backend.user('friend@example.com', 'guest', { nickname: '舊資料甲' });
   people.friend = await persona('friend@example.com', 'Friend One');
-  await (await open(people.friend, 'index.html')).close();
+  for (const [file, content] of [['gallery.html', '.grid'], ['relay.html', 'table.legs']]) {
+    const closed = await open(people.friend, file);
+    await closed.getByRole('heading', { name: '僅限隊員' }).waitFor();
+    assert.equal(await closed.locator(content).count(), 0);
+    assert.equal(await closed.locator('.uploader').count(), 0);
+    await closed.close();
+  }
+  assert.ok(calls('listMedia').every((r) => r.request.action && r.response.ok), '被擋下的頁面沒有送出會失敗的相簿請求');
   await people.adminPage.reload();
   const card = people.adminPage.locator('li[data-email="friend@example.com"]');
-  await card.locator('input').fill('親友甲');
-  await card.getByRole('button', { name: '核准為親友' }).click();
-  await people.adminPage.getByText('目前沒有待核准的申請。').waitFor();
+  assert.equal(await card.locator('select').inputValue(), 'guest');
+  await card.locator('select').selectOption('member');
+  await card.getByRole('button', { name: '儲存' }).click();
+  await people.adminPage.getByText('已儲存。').first().waitFor();
+  assert.equal(row('Users', (x) => x.email === 'friend@example.com').role, 'member');
   const page = await open(people.friend, 'gallery.html');
   await tiles(page).nth(2).waitFor();
-  assert.equal(await page.locator('.uploader').count(), 0);
   await tiles(page).first().locator('button').click();
   await page.locator('[data-download]').waitFor();
   assert.equal(await page.getByRole('button', { name: /^(編輯|刪除|隱藏)$/ }).count(), 0);
   await page.close();
-  const relay = await open(people.friend, 'relay.html');
-  await relay.locator('table.legs tbody tr').nth(29).waitFor();
-  assert.equal(await relay.getByRole('button', { name: '編輯棒次表' }).count(), 0);
-  await relay.close();
 });
 
 test('11. admin 編輯棒次表並儲存（距離、跑者依需求 9 僅隊長可改）；另一分頁舊版本 → CONFLICT → 重新載入', async () => {
@@ -312,7 +317,7 @@ test('12. 超出範圍的距離／配速：前端標示欄位、不送出、不�
   await page.close();
 });
 
-test('13. admin 隱藏 → 親友看不到；取消隱藏；刪除 → 垃圾桶', async () => {
+test('13. admin 隱藏 → 其他隊員看不到；取消隱藏；刪除 → 垃圾桶', async () => {
   const photo = row('Media', (x) => x.name === 'photo.jpg');
   await people.adminPage.reload();
   const media = people.adminPage.locator(`li.media-row[data-id="${photo.id}"]`);

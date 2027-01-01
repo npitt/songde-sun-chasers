@@ -5,21 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="夸父追日接力賽東臺灣站路線地圖">
-  <title>路線與地點｜松德追日小隊</title>
+  <title>路線｜松德追日小隊</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2316204a'/%3E%3Ccircle cx='16' cy='20' r='8' fill='%23ff8a3d'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./css/style.css">
+  <!-- 身分確認前先不顯示分身分的區塊，避免閃一下；沒有 JavaScript 時照常顯示（見 audience.js、style.css） -->
+  <script>document.documentElement.className = 'js';</script>
+  <script type="module" src="./js/audience.js"></script>
   <script type="module" src="./js/places.js"></script>
 </head>
 <body>
   <noscript><p class="noscript">請開啟 JavaScript 以使用選單與互動功能。</p></noscript>
   <main>
-    <h1>路線與地點</h1>
+    <h1><span data-for="visitor">路線</span><span data-for="member" hidden>地點</span></h1>
     <section class="card" aria-labelledby="h-nearby">
       <h2 id="h-nearby">找附近</h2>
       <p class="muted">點一下會開 Google 地圖，用你當下的位置找最近的。</p>
       <div class="btn-row nearby" id="nearby"></div>
     </section>
-    <div id="places" aria-live="polite"></div>
+    <section class="card shortcuts" aria-labelledby="h-handoff" data-for="member" hidden>
+      <h2 id="h-handoff">交接點</h2>
+      <p class="muted">到棒次頁看每個交接點的時間與導航。</p>
+      <div class="btn-row">
+        <a class="btn" href="./relay.html#carA">A 車</a>
+        <a class="btn" href="./relay.html#carB">B 車</a>
+      </div>
+      <p class="muted" id="handoff-missing" hidden></p>
+      <p>須知速查：<a href="./info.html#meals">吃飯</a>、<a href="./info.html#wash">洗澡</a></p>
+    </section>
+    <div id="places" aria-live="polite" data-for="member" hidden></div>
     <h2>賽事路線</h2>
     <div class="map">
       <iframe src="https://www.google.com/maps/d/embed?mid=1j_hXZhMTy_tJndJWHhjIz57Xd0CrDmFa" title="賽事路線地圖" loading="lazy" allowfullscreen></iframe>

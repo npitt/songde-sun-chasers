@@ -89,6 +89,19 @@ export async function signIn(idToken) {
   setSession(data);
 }
 
+/**
+ * 不用登入的公開查詢：不讀也不送登入憑證，失敗只丟錯誤，不會清掉登入狀態，也不觸發「登入過期」。
+ * 舊後端不認得這個動作時會回錯誤，由呼叫端決定怎麼顯示。
+ */
+export async function publicApi(action, params = {}, { timeout = 15000 } = {}) {
+  if (isMock) {
+    const { mockPublic } = await loadMock();
+    if (!mockPublic) throw new ApiError('NETWORK'); // 剛發布時可能配到舊的 mock.js
+    return mockPublic(action, params);
+  }
+  return post({ ...params, action }, timeout);
+}
+
 /** silent: 不廣播登入過期事件（頁面初次載入時自行顯示登入區塊）。timeout: 毫秒，逾時回 NETWORK。 */
 export async function api(action, params = {}, { silent = false, timeout = 0 } = {}) {
   const token = getToken();

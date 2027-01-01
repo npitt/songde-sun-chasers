@@ -17,7 +17,7 @@ initPage();
 const PRACTICE = new URLSearchParams(location.search).get('practice') === '1';
 const TABS = [['legs', '30 棒'], ['carA', 'A 車'], ['carB', 'B 車'], ['plan', '總覽'], ['settings', '設定']];
 
-gate(document.getElementById('app'), 'guest', async (me, root) => {
+gate(document.getElementById('app'), 'member', async (me, root) => {
   const practice = PRACTICE && hasRole(me, 'member');
   const store = createRaceStore(me, { practice });
   const cached = store.restore();

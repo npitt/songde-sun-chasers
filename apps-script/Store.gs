@@ -133,7 +133,7 @@ function readSettings_() {
     chatTotalDaily: limit('chatTotalDaily'),
     chatUsage: cellText_(raw.chatUsage),
     prepChecks: cellText_(raw.prepChecks),
-    // 車輛分配：A、B 兩台車的駕駛與乘客說明，登入並核准的人都看得到。
+    // 車輛分配：A、B 兩台車的駕駛與乘客說明，只有隊員看得到。
     cars: { A: cellText_(raw.carA), B: cellText_(raw.carB) },
     // 進度打卡與位置分享連結的原始 JSON 文字，由 Track.gs 解析。
     trackLog: cellText_(raw.trackLog),
@@ -170,4 +170,4 @@ function writeSettings_(changes) {
 }
 
 /** 檔案版本；升級前會比對每個檔案是否都是同一版（見 Upgrade.gs）。放在檔尾，沒有貼完整也查得出來。 */
-var FILE_VERSION_STORE = 'relay-v2-20270106';
+var FILE_VERSION_STORE = 'relay-v2-20270107';

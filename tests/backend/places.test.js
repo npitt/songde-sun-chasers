@@ -18,9 +18,9 @@ const MAP = 'https://maps.app.goo.gl/AbCdEf12345';
 const food = (extra = {}) => ({ category: 'food', name: '東河包子', mapUrl: MAP, note: '第 9 棒附近', ...extra });
 
 describe('地點清單 listPlaces / savePlace / deletePlace', () => {
-  test('一開始是空的；隊員新增後大家看得到，回應不含信箱', () => {
+  test('一開始是空的；隊員新增後其他隊員看得到，回應不含信箱', () => {
     const { b, g, m, m2 } = world();
-    assert.deepEqual(list(b, g), []);
+    assert.deepEqual(list(b, m2), []);
     const made = b.call('savePlace', m, food({ name: '  東河   包子 ' })).data;
     assert.equal(made.name, '東河 包子');
     assert.equal(made.addedBy, '隊員甲');
@@ -29,14 +29,16 @@ describe('地點清單 listPlaces / savePlace / deletePlace', () => {
     assert.equal(seen.length, 1);
     assert.equal(seen[0].mine, false);
     assert.equal(seen[0].mapUrl, MAP);
-    for (const t of [g, m2]) assert.doesNotMatch(JSON.stringify(b.call('listPlaces', t)), /@example\.com/);
+    assert.equal(code(b.call('listPlaces', g)), 'FORBIDDEN');
+    for (const t of [m, m2]) assert.doesNotMatch(JSON.stringify(b.call('listPlaces', t)), /@example\.com/);
   });
-  test('住宿與去回程只有隊員以上看得到；親友只看得到美食、景點與其他', () => {
+  test('隊員看得到全部分類；guest 一個地點也看不到', () => {
     const { b, g, m } = world();
     for (const category of ['food', 'sight', 'stay', 'trip', 'other']) b.call('savePlace', m, food({ category, name: `地點-${category}` }));
     assert.deepEqual(list(b, m).map((p) => p.category).sort(), ['food', 'other', 'sight', 'stay', 'trip']);
-    assert.deepEqual(list(b, g).map((p) => p.category).sort(), ['food', 'other', 'sight']);
-    assert.doesNotMatch(JSON.stringify(b.call('listPlaces', g)), /地點-(stay|trip)/);
+    const r = b.call('listPlaces', g);
+    assert.equal(code(r), 'FORBIDDEN');
+    assert.doesNotMatch(JSON.stringify(r), /地點-|maps\.app\.goo\.gl/);
   });
   test('親友不可新增或刪除', () => {
     const { b, g, m } = world();

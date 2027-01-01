@@ -155,6 +155,27 @@ test('離線重新開頁：仍看得到棒次表、標示離線、可下載離�
   await until(() => backend.table('TrackEvents').length === 1, '重送');
 });
 
+test('離線可開：外人與身分判斷、須知、公開進度的新檔案都在快取裡', async () => {
+  await context.setOffline(true);
+  const offline = await newPage();
+  const before = errors.length;
+  try {
+    for (const file of ['index', 'info', 'route', 'prep']) {
+      await offline.goto(`${origin}${BASE}${file}.html`);
+      await offline.locator('.site-header nav a', { hasText: '須知' }).waitFor({ state: 'attached' });
+    }
+    const loaded = await offline.evaluate(async () => Promise.all(['audience', 'public-progress', 'info', 'anchors']
+      .map(async (name) => [name, (await fetch(`./js/${name}.js`)).ok])));
+    assert.deepEqual(loaded.filter(([, ok]) => !ok), []);
+    await offline.goto(`${origin}${BASE}info.html#night`);
+    await offline.locator('#night').waitFor();
+  } finally {
+    await offline.close();
+    await context.setOffline(false);
+  }
+  assert.deepEqual(errors.slice(before), []);
+});
+
 test('離線且是全新分頁：仍是登入狀態；登入憑證過期後以快取顯示並提示重新登入', async () => {
   const other = await context.newPage();
   other.setDefaultTimeout(10000);

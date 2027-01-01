@@ -230,13 +230,14 @@ describe('暱稱規則', () => {
     assert.equal(code(b.call('saveLegs', m2, { version: before.version, startTime: null, legs: [] })), 'CONFLICT');
   });
   test('runners 只含 approved 的 member/admin 且有暱稱者；無暱稱的上傳者顯示「未設定暱稱」', () => {
-    const { b, g, m2, set } = setup();
+    const { b, g, m, m2, set } = setup();
     const admin = b.token(ADMIN, { name: 'GNAME Admin' });
     b.call('me', admin);
     set('m2@example.com', 'revoked', 'member');
-    assert.deepEqual(b.call('getLegs', g).data.runners, ['隊員甲']);
+    assert.deepEqual(b.call('getLegs', m).data.runners, ['隊員甲']);
+    assert.equal(code(b.call('getLegs', g)), 'FORBIDDEN');
     b.upload(admin);
-    assert.equal(b.call('listMedia', g).data.items[0].uploaderNickname, '未設定暱稱');
+    assert.equal(b.call('listMedia', m).data.items[0].uploaderNickname, '未設定暱稱');
   });
   test('非 admin 的任何回應（含錯誤）都不含他人的 Google 帳號名稱與 email', () => {
     const b = createBackend();
@@ -296,12 +297,12 @@ describe('固定管理員', () => {
     assert.equal(code(b.call('listUsers', m)), 'FORBIDDEN');
   });
   test('admin 可設定固定管理員暱稱；回傳 fixedAdmin', () => {
-    const { b, g } = world();
+    const { b, m } = world();
     b.call('me', b.admin());
     const r = b.call('setUser', b.admin(), { email: ADMIN, status: 'approved', role: 'admin', nickname: '隊長' });
     assert.equal(r.data.fixedAdmin, true);
     assert.equal(r.data.nickname, '隊長');
-    assert.ok(b.call('getLegs', g).data.runners.includes('隊長'));
+    assert.ok(b.call('getLegs', m).data.runners.includes('隊長'));
     const other = b.call('setUser', b.admin(), { email: 'm@example.com', status: 'approved', role: 'member', nickname: 'z' });
     assert.equal(other.data.fixedAdmin, false);
   });
@@ -311,8 +312,8 @@ describe('錯誤訊息', () => {
   test('各種錯誤的 message 皆為繁體中文且不含內部細節', () => {
     const { b, m, g } = world();
     const samples = [
-      b.post({ action: 'nope' }), b.call('me', 'bad'), b.call('listUsers', g), b.call('listMedia', g, { cursor: '!' }),
-      b.call('listMedia', g, { type: 'x' }), b.call('uploadStatus', m, { uploadId: '!' }), b.call('deleteMedia', m, { id: 'abc' }),
+      b.post({ action: 'nope' }), b.call('me', 'bad'), b.call('listUsers', g), b.call('listMedia', m, { cursor: '!' }),
+      b.call('listMedia', m, { type: 'x' }), b.call('uploadStatus', m, { uploadId: '!' }), b.call('deleteMedia', m, { id: 'abc' }),
       init(b, m, { mimeType: 'text/plain' }), init(b, m, { size: 0 }), init(b, m, { origin: 'https://x.example.com' }),
       b.call('saveLegs', m, { version: 'x', legs: [] }), b.call('setUser', b.admin(), { email: 'x', status: 'approved' }),
       JSON.parse(b.raw('{')),
@@ -390,19 +391,19 @@ describe('交錯請求（在取得鎖之前插入另一個請求）', () => {
     assert.deepEqual([code(r1), code(r2)].sort(), ['CONFLICT', 'OK']);
   });
   test('saveLegs 寫入途中的 getLegs 不會拿到新版本號配舊內容', () => {
-    const { b, m, g } = world();
-    const v = b.call('getLegs', g).data.version;
+    const { b, m, m2 } = world();
+    const v = b.call('getLegs', m2).data.version;
     let during;
     b.state.onSetValues = (name) => {
       if (name !== 'Legs') return;
       b.state.onSetValues = null;
-      during = b.call('getLegs', g);
+      during = b.call('getLegs', m2);
     };
     b.call('saveLegs', m, { version: v, startTime: null, legs: [{ leg: 1, section: '新' }] });
     assert.ok(during);
     // 假服務層的鎖不會等待：持鎖中取不到鎖即失敗（真實環境會等到寫完）
     if (during.ok) assert.ok(during.data.version === v || during.data.legs[0].section === '新', JSON.stringify(during.data.legs[0]));
     else assert.equal(during.error.code, 'INTERNAL');
-    assert.equal(b.call('getLegs', g).data.legs[0].section, '新');
+    assert.equal(b.call('getLegs', m2).data.legs[0].section, '新');
   });
 });
