@@ -1,5 +1,5 @@
 'use strict';
-// 首頁新版橫幅（設計第 2–6 節、第 8 節的前端測試 1–10）。一律用示範模式 ?hero=new 開啟；index.html 預設是 off。
+// 首頁新版橫幅（設計第 2–6 節、第 8 節的前端測試 1–10）。多半用示範模式 ?hero=new 開啟；index.html 預設是 sea，關回 off 的行為由測試換掉開關來測。
 // 時間用 page.clock 控制；一圈的動畫不等它跑，直接把動畫的 currentTime 撥到要看的那一刻。
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert');
@@ -70,11 +70,11 @@ function seeded(seed) {
  * 開首頁。query 接在 ?mock=1&hero=new&role=none 後面；raw 指定整段查詢字串。
  * before(context, page) 在開頁前掛路由或初始化腳本。wait：'scene' 等新橫幅蓋上，'sky' 只等天色畫好。
  */
-async function open({ query = '', raw, time = at('12:00'), width = 390, height = 844, reduced = false, before: prepare, wait = 'scene', sea = false } = {}) {
+async function open({ query = '', raw, time = at('12:00'), width = 390, height = 844, reduced = false, before: prepare, wait = 'scene', off = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const external = [];
   await routeContext(context, { external });
-  if (sea) await context.route('**/docs/index.html*', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: INDEX.replace('data-scene="off"', 'data-scene="sea"') }));
+  if (off) await context.route('**/docs/index.html*', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: INDEX.replace('data-scene="sea"', 'data-scene="off"') }));
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -897,15 +897,24 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     });
   });
 
-  // ── 測試 8、9：正式模式與預設關閉 ──
+  // ── 測試 8、9：正式模式、預設開啟與關回 ──
+  for (const [name, raw] of [['正式模式', ''], ['示範模式不帶 hero', '?mock=1&role=none']]) {
+    test(`預設開啟（${name}）：載好就換上新橫幅，舊畫面收起來`, () => using({ raw }, async ({ page, requests }) => {
+      assert.match(INDEX, /<section class="hero" data-scene="sea"/, 'index.html 要維持 sea');
+      const state = await scene(page);
+      assert.deepEqual([state.on, state.roots, state.shown, state.oldRunner], [true, 1, true, false]);
+      assert.equal(await page.evaluate(() => window.T.tone()), 'day');
+      assert.ok(heroImages(requests).length > 0);
+    }));
+  }
+
   const SCENE_FILES = /\/img\/hero\/|hero-banner\.css|hero-scene\.js|hero-art\.js|hero-images\.js|hero-plan\.js/;
   const structure = (page) => page.evaluate(() => [...document.querySelector('main .hero').children].map((el) => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').split(' ')[0]}`));
   const STRUCTURE = ['div.hero-sun', 'div.hero-clouds', 'svg.hero-art', 'button.hero-runner', 'div.hero-text', 'span.hero-train', 'span.hero-birds', 'div.hero-road',
     'div.hero-posts', 'div.hero-lamps', 'span.hero-car', 'span.hero-dog', 'div.hero-aid'];
 
   for (const [name, raw] of [['示範模式不帶 hero', '?mock=1&role=none'], ['正式模式帶一堆示範參數', '?hero=new&tone=night&hour=21&sun=0.5&rain=1&cloud=90&moon=0.5&ride=white&event=train&frame=5']]) {
-    test(`預設 off（${name}）：不請求任何場景檔案與圖，畫面結構與原本相同`, () => using({ raw, wait: 'sky' }, async ({ page, requests }) => {
-      assert.match(INDEX, /<section class="hero" data-scene="off"/, 'index.html 要維持 off');
+    test(`關回 off（${name}）：不請求任何場景檔案與圖，畫面結構與原本相同`, () => using({ off: true, raw, wait: 'sky' }, async ({ page, requests }) => {
       await page.waitForLoadState('load');
       await page.clock.fastForward(300000);
       await page.waitForLoadState('networkidle');
@@ -920,7 +929,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   }
 
   test('開關打開後的正式模式：?hero=old、tone、ride、frame、event 全部無效', () => using({
-    sea: true, raw: '?hero=old&tone=night&hour=21&sun=0.5&rain=1&cloud=90&moon=0.5&ride=white&event=aid&frame=5', wait: 'scene',
+    raw: '?hero=old&tone=night&hour=21&sun=0.5&rain=1&cloud=90&moon=0.5&ride=white&event=aid&frame=5', wait: 'scene',
   }, async ({ page }) => {
     assert.equal(await page.evaluate(() => window.T.tone()), 'day');
     assert.equal(await page.locator('main .hero[data-rain]').count(), 0);
@@ -937,13 +946,13 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     assert.equal(await page.locator('.sb-car').getAttribute('data-car'), car);
   }));
 
-  test('正式模式 ?hero=new 不能打開開關', () => using({ raw: '?hero=new', wait: 'sky' }, async ({ page, requests }) => {
+  test('關回 off 後，正式模式 ?hero=new 不能打開開關', () => using({ off: true, raw: '?hero=new', wait: 'sky' }, async ({ page, requests }) => {
     await page.waitForLoadState('load');
     await page.waitForLoadState('networkidle');
     assert.deepEqual(requests.filter((u) => SCENE_FILES.test(u)), []);
   }));
 
-  test('?hero=old：開關打開也不請求任何場景檔案', () => using({ sea: true, raw: '?mock=1&role=none&hero=old', wait: 'sky' }, async ({ page, requests }) => {
+  test('?hero=old：開關打開也不請求任何場景檔案', () => using({ raw: '?mock=1&role=none&hero=old', wait: 'sky' }, async ({ page, requests }) => {
     await page.waitForLoadState('load');
     await page.clock.fastForward(300000);
     await page.waitForLoadState('networkidle');
@@ -959,11 +968,11 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     delete Array.prototype.findLast;
     delete window.structuredClone;
   });
-  for (const [name, raw, sea, wants] of [
-    ['示範模式 off', '?mock=1&role=none', false, false], ['正式模式 off', '', false, false],
-    ['示範模式 hero=new', '?mock=1&role=none&hero=new', false, true], ['正式模式開關打開', '', true, true],
+  for (const [name, raw, off, wants] of [
+    ['示範模式 off', '?mock=1&role=none', true, false], ['正式模式 off', '', true, false],
+    ['示範模式 hero=new', '?mock=1&role=none&hero=new', false, true], ['正式模式', '', false, true],
   ]) {
-    test(`舊 iOS（沒有 Object.hasOwn、at、findLast、structuredClone）${name}：登入區、天色、小橫幅、倒數都正常`, () => using({ raw, sea, wait: 'sky', before: oldSafari }, async ({ page }) => {
+    test(`舊 iOS（沒有 Object.hasOwn、at、findLast、structuredClone）${name}：登入區、天色、小橫幅、倒數都正常`, () => using({ raw, off, wait: 'sky', before: oldSafari }, async ({ page }) => {
       await page.locator('#login .card').waitFor();
       await page.locator('.mini-hero[data-sky="day"]').waitFor({ state: 'attached' });
       assert.equal(await page.locator('main .hero').getAttribute('data-sky'), 'day');
