@@ -18,7 +18,11 @@ const SOURCE_VERSION = swSource.match(/const VERSION = '([^']+)'/)[1];
 const FILES = [...swSource.match(/const FILES = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
 
 const CONFIG = `export const APPS_SCRIPT_URL = 'http://127.0.0.1:9/exec';\nexport const GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';\n`;
-const overrides = new Map([['js/config.js', CONFIG]]); // 之後用來模擬發布新版
+// 首頁固定關掉新版橫幅：開著的話首頁會自己抓圖進快取，快取裡有什麼就說不準了（這裡只測 Service Worker）
+const INDEX = fs.readFileSync(path.join(ROOT, 'docs/index.html'), 'utf8');
+assert.match(INDEX, /data-scene="(sea|off)"/, '找不到橫幅開關');
+const OFF = INDEX.replace(/data-scene="(sea|off)"/, 'data-scene="off"');
+const overrides = new Map([['js/config.js', CONFIG], ['index.html', OFF]]); // 之後用來模擬發布新版
 const extra = new Map(); // 只在伺服器上的舊圖
 const types = new Map(); // 個別檔案改用的 Content-Type
 const missing = new Set();

@@ -4,15 +4,16 @@
 // 重算方式：在 repo 根目錄執行下列指令，把印出的值填到 VERSION。
 //   node -e "const f=require('fs'),h=require('crypto').createHash('sha256');for(const p of f.readFileSync('docs/sw.js','utf8').match(/FILES = \[([^\]]*)\]/)[1].match(/[\w./-]+(?=')/g))h.update(p+'\n').update(f.readFileSync('docs/'+p)).update('\n');console.log(h.digest('hex').slice(0,12))"
 //
-// 橫幅圖檔（img/hero/）不在 FILES 裡：用到才快取。換圖請執行 node experiments/blender-sea/tools/publish.cjs。
+// 橫幅圖檔（img/hero/）不在 FILES 裡：用到才快取。換圖、或改了任何橫幅檔（js/hero-*.js、css/hero-banner.css）都要執行
+// node experiments/blender-sea/tools/publish.cjs：它會一併更新橫幅各檔互相核對的版本標記，只手算 VERSION 不夠。
 //
 // 緊急停用：把整個檔案換成下面這段再發布，使用者下次開頁就會清掉快取並改回從網路載入。
 //   self.addEventListener('install', () => self.skipWaiting());
 //   self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.map((n) => caches.delete(n)))).then(() => self.registration.unregister())));
-const VERSION = '4a3a381c8e64';
+const VERSION = '457253c42428';
 const FILES = [
   'index.html', 'info.html', 'route.html', 'prep.html', 'relay.html', 'gallery.html', 'admin.html', 'privacy.html',
-  'css/hero-scene.css', 'css/style.css',
+  'css/hero-banner.css', 'css/style.css',
   'js/admin.js', 'js/api.js', 'js/auth.js', 'js/car-view.js', 'js/chat.js', 'js/config.js', 'js/gallery.js', 'js/hero-art.js', 'js/hero-images.js', 'js/hero-plan.js', 'js/hero-scene.js', 'js/home.js', 'js/legs.js',
   'js/media.js', 'js/mock.js', 'js/moon.js', 'js/page.js', 'js/phase.js', 'js/places.js', 'js/prep.js', 'js/race-store.js', 'js/relay-answer.js', 'js/relay-calc.js', 'js/relay-edit.js',
   'js/relay-plan.js', 'js/relay-queue.js', 'js/relay-seed.js', 'js/relay-sheet.js', 'js/relay.js', 'js/route-data.js',

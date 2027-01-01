@@ -3,7 +3,7 @@
     python3 blender/surf.py            產生 ../layers-surf/*.webp 與 manifest.json
 
 水花（surf-burst、surf-slap）是多格排成的大圖，網頁用 transform 逐格位移播放；時間與格的對照寫在 manifest.json，
-要和 docs/css/hero-scene.css 的 @keyframes sb-burst、sb-slap 一致（本程式會印出可直接貼上的內容）。
+要和 docs/css/hero-banner.css 的 @keyframes sb-burst、sb-slap 一致（本程式會印出可直接貼上的內容）。
 碎浪（surf-wave-*）與泡沫（surf-wash-*）是單張圖，推進、攤開、變薄由網頁的動畫做。
 """
 import json

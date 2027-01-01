@@ -1,5 +1,5 @@
 'use strict';
-// 把首頁橫幅的圖檔發布到 docs/：檔名加內容雜湊、刪舊檔、產生 docs/js/hero-images.js、重算 docs/sw.js 的 VERSION，
+// 把首頁橫幅的圖檔發布到 docs/：檔名加內容雜湊、刪舊檔、產生 docs/js/hero-images.js、填橫幅各檔的版本標記、重算 docs/sw.js 的 VERSION，
 // 最後檢查各時段的下載量。可重複執行，來源沒變結果就不變。
 //   node experiments/blender-sea/tools/publish.cjs          發布
 //   node experiments/blender-sea/tools/publish.cjs --check  只核對，不寫入任何檔案
@@ -57,6 +57,7 @@ function moduleSource(images) {
   return [
     '// 由 experiments/blender-sea/tools/publish.cjs 產生，不要手改；圖檔或對照表有變動就重跑該指令。',
     '// file 是相對於網站根目錄的路徑；sw.js 清除舊圖時也以本檔出現的檔名為準。',
+    'export const BUILD_00000000 = true; // 版本標記，見 publish.cjs',
     'export const IMAGES = {',
     ...[...images].map(([name, { file, body }]) => `  '${name}': { file: '${file}', bytes: ${body.length} },`),
     '};',
@@ -68,6 +69,26 @@ function moduleSource(images) {
     `export ${setFor}`,
     '',
   ].join('\n');
+}
+
+// 橫幅互相搭配的檔案。內容雜湊寫成 BUILD_xxxxxxxx：模組用它當匯出／匯入名稱（版本不同就匯入失敗），
+// 樣式用它當 --sb-build（hero-scene.js 載入後核對）。快取混到新舊檔時因此一律留在舊橫幅，不必人工改版號
+const BUILD_FILES = ['css/hero-banner.css', 'js/hero-art.js', 'js/hero-images.js', 'js/hero-plan.js', 'js/hero-scene.js'];
+const TOKEN = /BUILD_[0-9a-f]{8}/g;
+
+/** 回傳各檔填好版本後的內容；imagesSource 是剛產生的 hero-images.js。 */
+function stamp(imagesSource, problems) {
+  const blank = new Map(BUILD_FILES.map((file) => {
+    const text = file === 'js/hero-images.js' ? imagesSource : fs.readFileSync(path.join(DOCS, file), 'utf8');
+    if (!text.match(TOKEN)) problems.push(`${file} 沒有版本標記 BUILD_`);
+    // 橫幅模組之間的每一句匯入都要帶版本名稱
+    for (const [line] of text.matchAll(/^import [^;]*?from '\.\/hero-[\w-]+\.js';/gm)) if (!line.match(TOKEN)) problems.push(`${file} 的匯入沒帶版本名稱：${line}`);
+    return [file, text.replace(TOKEN, 'BUILD_00000000')];
+  }));
+  const hash = crypto.createHash('sha256');
+  for (const [file, text] of blank) hash.update(`${file}\n${text}\n`);
+  const build = `BUILD_${hash.digest('hex').slice(0, 8)}`;
+  return new Map([...blank].map(([file, text]) => [file, text.replace(TOKEN, build)]));
 }
 
 /** 與 sw.js 檔頭同一個算法。files 裡有檔案不存在時回傳缺檔清單。 */
@@ -115,25 +136,24 @@ function main() {
   const stale = existing.filter((file) => !wanted.has(file));
   const changed = [...wanted].filter(([file, body]) => !existing.includes(file) || !body.equals(fs.readFileSync(path.join(out, file))));
 
-  const modulePath = path.join(DOCS, 'js/hero-images.js');
-  const source = moduleSource(images);
-  const moduleChanged = !fs.existsSync(modulePath) || fs.readFileSync(modulePath, 'utf8') !== source;
+  const stamped = stamp(moduleSource(images), problems);
+  const outdated = [...stamped].filter(([file, text]) => !fs.existsSync(path.join(DOCS, file)) || fs.readFileSync(path.join(DOCS, file), 'utf8') !== text);
 
   if (check) {
     if (stale.length) problems.push(`${OUT}/ 有多餘的檔案：${stale.join('、')}`);
     if (changed.length) problems.push(`${OUT}/ 缺少或內容不符：${changed.map(([file]) => file).join('、')}`);
-    if (moduleChanged) problems.push('js/hero-images.js 與來源圖檔不一致');
+    if (outdated.length) problems.push(`版本標記或圖檔清單過期，請重跑 publish.cjs：${outdated.map(([file]) => file).join('、')}`);
   } else {
     fs.mkdirSync(out, { recursive: true });
     for (const file of stale) fs.rmSync(path.join(out, file), { recursive: true });
     for (const [file, body] of changed) fs.writeFileSync(path.join(out, file), body);
-    if (moduleChanged) fs.writeFileSync(modulePath, source);
+    for (const [file, text] of outdated) fs.writeFileSync(path.join(DOCS, file), text);
     console.log(`圖檔 ${wanted.size} 個：寫入 ${changed.length}、刪除 ${stale.length}`);
   }
 
   const swPath = path.join(DOCS, 'sw.js');
   const sw = fs.readFileSync(swPath, 'utf8');
-  const { missing, version } = swVersion(sw, new Map([['js/hero-images.js', Buffer.from(source)]]));
+  const { missing, version } = swVersion(sw, new Map([...stamped].map(([file, text]) => [file, Buffer.from(text)])));
   const current = sw.match(/const VERSION = '([^']+)'/)[1];
   if (missing.length) problems.push(`sw.js 的 FILES 有檔案不存在，VERSION 未更新：${missing.join('、')}`);
   else if (version !== current && check) problems.push(`sw.js 的 VERSION 應為 ${version}，目前是 ${current}`);

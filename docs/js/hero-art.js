@@ -1,8 +1,10 @@
-// 首頁橫幅新場景的骨架與圖案：跑者、車、路燈、風景圖層都在這裡產生，樣式在 css/hero-scene.css。
+// 首頁橫幅新場景的骨架與圖案：跑者、車、路燈、風景圖層都在這裡產生，樣式在 css/hero-banner.css。
 // 只負責產生元素與填圖；時段、天氣、換場、播放與暫停由 hero-scene.js 控制。
 // 類別與 id 一律加 sb- 前綴，不和舊橫幅、小橫幅的樣式相撞。
-import { IMAGES, setFor } from './hero-images.js';
-import { MOBILE_SPEED } from './hero-plan.js';
+import { IMAGES, setFor, BUILD_9ce78df5 } from './hero-images.js';
+import { MOBILE_SPEED, BUILD_9ce78df5 as PLAN_BUILD } from './hero-plan.js';
+
+export { BUILD_9ce78df5 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const isWest = (tone) => tone === 'sunset' || tone === 'dusk';
@@ -46,7 +48,7 @@ const build = (markup) => document.importNode(new DOMParser().parseFromString(ma
 // 四肢：深色粗線加一道偏左上的亮線
 const limb = (kind, dark, light, d) => `<path class="sb-${kind}-d" stroke-width="${dark}" d="${d}"/><path class="sb-${kind}" stroke-width="${light}" transform="translate(.55 -.45)" d="${d}"/>`;
 const line = (cls, d) => `<path class="${cls}" d="${d}"/>`;
-const hand = (d, r = 1.6) => { const [x, y] = d.split('L').at(-1).split(' '); return `<circle class="sb-skin-f" cx="${x}" cy="${y}" r="${r}"/>`; };
+const hand = (d, r = 1.6) => { const [x, y] = d.split('L').pop().split(' '); return `<circle class="sb-skin-f" cx="${x}" cy="${y}" r="${r}"/>`; };
 const arm = (d) => limb('skin', 2.9, 1.8, d);
 const leg = ([d, reflect, short, shoe, sole]) => limb('skin', 3.5, 2.2, d) + line('sb-reflect', reflect) + limb('short', 5.2, 3.2, short) + line('sb-shoe', shoe) + line('sb-sole', sole);
 const torso = ([shorts, vest, shade, stripe], sash) => line('sb-shorts', shorts) + line('sb-vest', vest) + line('sb-vest-d', shade) + line('sb-stripe', stripe) + line('sb-reflect sb-sash', sash);
@@ -139,7 +141,7 @@ const JOG_POSES = Array.from({ length: 12 }, (_, i) => {
   return `<g class="sb-step" transform="translate(${40 * i} 0)">${up(far(arm(jogArm(swing)) + hand(jogArm(swing))))}${far(leg(jogLeg((i + 6) % 12, hipY)))}${leg(jogLeg(i, hipY))}`
     + up(`${torso(p.body, p.sash[i < 6 ? 0 : 1])}${head(...p.head)}${near(jogArm(-swing))}`) + '</g>';
 }).join('');
-// 兩套跑姿擇一顯示（見 hero-scene.css）
+// 兩套跑姿擇一顯示（見 hero-banner.css）
 const RUNNING = `<g class="sb-running"><g class="sb-stride">${WIDE_POSES}</g></g>`;
 // 小步慢跑是另一張長圖，用 transform 一格一格平移（合成器執行，不必每格重算樣式）
 const STRIP = `<span class="sb-running sb-jog" style="--c: ${JOG.cycle}s"><span class="sb-strip"><svg viewBox="0 0 480 48" focusable="false">${JOG_POSES}</svg></span></span>`;
@@ -192,7 +194,7 @@ const FILTERS = `<svg class="sb-tones" aria-hidden="true" focusable="false" widt
  * 人車一開始都在畫面外，位置由呼叫的人用 transform 給（跑者的 x 是 38px 人物框的左緣）。
  * options：{ tone, width, car }，car 是 'white' 或 'suv'，width 是視窗寬度。回傳 { root, slots: { sky, far, road } }。
  */
-export function makeStage({ tone, width, car }) {
+export function buildStage({ tone, width, car }) {
   const root = build(`<div class="sb">${FILTERS}
     ${['sky', 'far', 'road'].map((part) => `<div class="sb-slot-${part}" aria-hidden="true"></div>`).join('')}
     <div class="sb-overcast" aria-hidden="true"></div>
@@ -274,33 +276,68 @@ function glade() {
 }
 const clampTo = (value, low, high) => Math.min(high, Math.max(low, value));
 
+// 海鷗：每隻是一排 10 個姿勢的長條，翅膀動作靠平移換格（見 hero-scene.js）；頭朝右，往左飛時整隻鏡射。
+// 姿勢是 [內翼角, 外翼角, 外翼伸展]（度，往上為正）：0 滑翔，1 最高、2–4 下拍伸直、5–9 收腕上舉
+const POSES = [[17, -9, 1], [50, 40, 1], [24, 30, 1], [-3, 8, 1], [-27, -30, 1], [-20, -46, 0.82], [-1, -40, 0.74], [17, -24, 0.74], [33, -2, 0.82], [45, 22, 0.93]];
+const n1 = (v) => Math.round(v * 10) / 10;
+/** 一片翅膀：肩、腕、翼尖三點，前緣微拱、後緣收尖；回傳 [翅面, 深色翼尖]。side 是 ±1，k 是遠側的縮短比例。 */
+function wing(cx, [a1, a2, reach], side, k) {
+  const rad = Math.PI / 180;
+  const s = [cx + side * 1.5, 18];
+  const w = [s[0] + side * 9.2 * k * Math.cos(a1 * rad), s[1] - 9.2 * k * Math.sin(a1 * rad)];
+  const t = [w[0] + side * 13.1 * k * reach * Math.cos(a2 * rad), w[1] - 13.1 * k * reach * Math.sin(a2 * rad)];
+  const p = (x, y) => `${n1(x)} ${n1(y)}`;
+  const mix = (a, b, u, down = 0) => p(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u + down);
+  return [
+    `M${p(s[0], s[1] - 1.4)}Q${mix(s, w, 0.55, -2.6)} ${p(w[0], w[1] - 1.5)}Q${mix(w, t, 0.5, -1.6)} ${p(...t)}Q${mix(w, t, 0.45, 1.9)} ${p(w[0], w[1] + 2.4)}Q${mix(s, w, 0.5, 3.4)} ${p(s[0], s[1] + 2.6)}Z`,
+    `M${mix(w, t, 0.55, -1.1)}Q${mix(w, t, 0.8, -0.9)} ${p(...t)}Q${mix(w, t, 0.75, 1)} ${mix(w, t, 0.55, 1.2)}Z`,
+  ];
+}
+const pose = (angles, i) => {
+  const cx = 24 + i * 48;
+  const far = wing(cx, angles, 1, 0.9);
+  const near = wing(cx, angles, -1, 1);
+  // 身體：細長紡錘形、圓頭短喙、扇形尾。和近翼併成一條路徑（繞向相同），描邊才不會在身上畫出接縫
+  const body = `M${cx - 10} 17.2L${cx - 10.5} 19.6L${cx - 6} 19.2Q${cx - 4} 20.4 ${cx - 1} 20.8Q${cx + 4} 21.2 ${cx + 7.4} 18.4Q${cx + 8.6} 16.9 ${cx + 7.3} 16Q${cx + 5} 14.9 ${cx + 3} 16.4Q${cx - 1} 15.6 ${cx - 5} 17.4Z`;
+  const beak = `M${cx + 8} 16.4Q${cx + 9.8} 16.6 ${cx + 11} 17.9L${cx + 8} 18Z`;
+  return `<path class="sb-wfar" d="${far[0]}"/><path class="sb-wtip" d="${far[1]}"/><path class="sb-wnear" d="${near[0]}${body}"/><path class="sb-wtip" d="${near[1]}"/><path class="sb-wbeak" d="${beak}"/><circle class="sb-wtip" cx="${cx + 6.2}" cy="16.9" r="0.6"/>`;
+};
+const BIRD = `<div class="sb-bird" data-off><div class="sb-flip"><svg class="sb-wings" viewBox="0 0 ${48 * POSES.length} 36" focusable="false">${POSES.map(pose).join('')}</svg></div></div>`;
+const BIRDS = `<div class="sb-birds">${BIRD.repeat(5)}</div>`;
+
 const layer = (name, content) => `<div class="sb-layer sb-${name}">${content}</div>`;
 // 循環圖層各三份並排，寬橫幅也不露空隙
 const track = (name) => `<div class="sb-track">${img(name).repeat(3)}</div>`;
 // 山景的橫長圖層：中間一份、左右各一份鏡射，漂移時也不露邊
 const tiles = (name, cls = name) => `<div class="sb-layer sb-tiles sb-${cls}">${img(name, 'sb-before')}${img(name, 'sb-main')}${img(name, 'sb-after')}</div>`;
-// 浪花：一處一組「碎浪推近 → 打上岸濺起 → 泡沫攤開退去」，三者共用同一個週期，先後才對得上。
-// x 是相對消波塊左緣的位置、y 是水面高度（母圖像素）、size 是整組大小；t 週期與 d 起點（秒）各組不同，不會同時拍岸。
-// hit：burst 大水花、slap 小拍打；wide 是只有桌機圖那麼寬才看得到的
-const surf = ({ x, y = 648, t, d, size = 1, wave = '', wash = '', hit = '', cls = '' }) => `<div class="sb-surf ${cls}" style="--x: ${x}; --y: ${y}; --t: ${t}s; --d: -${d}s; --size: ${size}"><div class="sb-vary">${wave && img(`surf-wave-${wave}`, 'sb-wave')}${wash && img(`surf-wash-${wash}`, 'sb-wash')}${hit && `<div class="sb-spray sb-${hit}">${img(`surf-${hit}`)}</div>`}</div></div>`;
-// 消波塊後面（朝海側）的浪與沿岸的小浪
-const SURF_BACK = [
-  { x: -1290, t: 6.1, d: 2.2, wave: 'a', wash: 'b', cls: 'sb-wide' },
-  { x: -1100, t: 5.3, d: 4.6, size: 0.8, wave: 'b', wash: 'c', hit: 'slap', cls: 'sb-wide' },
-  { x: -930, t: 6.7, d: 0.9, size: 1.1, wave: 'a', wash: 'a', cls: 'sb-wide' },
-  { x: -745, t: 5.9, d: 3.4, size: 0.9, wave: 'b', wash: 'b', hit: 'slap', cls: 'sb-wide' },
-  { x: -590, t: 6.9, d: 5.8, wave: 'a', wash: 'c', cls: 'sb-wide' },
-  { x: -455, t: 6.3, d: 1.6, size: 0.95, wave: 'b', wash: 'a', hit: 'slap' },
-  { x: -290, t: 5.1, d: 3.9, size: 0.75, wave: 'a', wash: 'c' },
-  { x: -165, t: 6.6, d: 0.2, size: 0.85, wave: 'b', wash: 'b', hit: 'slap' },
-  { x: 262, t: 5.6, d: 2.7, size: 0.8, wave: 'a', wash: 'c', hit: 'slap' },
-  { x: 400, t: 6.4, d: 5.1, size: 0.9, wave: 'b', wash: 'b', cls: 'sb-wide' },
-  { x: 100, y: 634, t: 7.3, d: 1.2, size: 0.7, wave: 'b', hit: 'burst', cls: 'sb-gap' },
-  { x: 2, y: 643, t: 5.7, d: 4.4, wave: 'a', wash: 'b', hit: 'burst', cls: 'sb-main' },
-];
-// 消波塊前面：後面撞上之後，才從縫隙擠過來的小水花與泡沫
-const SURF_FRONT = [{ x: 58, y: 651, t: 5.7, d: 3.95, size: 0.62, wash: 'a', hit: 'slap' }, { x: 150, y: 652, t: 7.3, d: 0.6, size: 0.5, wash: 'b', hit: 'slap' }];
-const foam = (list, cls) => layer(`foam ${cls}`, list.map(surf).join(''));
+// 浪花：一道一組「碎浪推近 → 打上岸濺起 → 泡沫攤開退去」，位置、大小、時刻由 hero-scene.js 依 hero-plan.js 的抽籤填入（placeSurf），填好前不顯示。
+// 後排在消波塊後面（前兩道專打消波塊，其餘在岸邊），前排是撞上之後才從縫隙擠過來的小水花，和後排前兩道成對
+const surf = (rock, front) => `<div class="sb-surf${rock ? ' sb-rock' : ''}" data-off>${front ? '' : img('surf-wave-a', 'sb-wave')}${img('surf-wash-a', 'sb-wash')}<div class="sb-spray sb-${rock && !front ? 'burst' : 'slap'}">${img(`surf-${rock && !front ? 'burst' : 'slap'}`)}</div></div>`;
+const foamBack = layer('foam sb-foam-back', surf(true).repeat(2) + surf(false).repeat(6));
+const foamFront = layer('foam sb-foam-front', surf(true, true).repeat(2));
+
+/**
+ * 把一道浪放進元素。只在這一組完全看不見時呼叫。
+ * wave 見 hero-plan.js；時刻都是場景時鐘的秒數：now 是現在，寫進 data-born 供暫停後對時。
+ */
+export function placeSurf(el, wave, now, options) {
+  if (!el.hasAttribute('data-off')) { // 樣式的動畫要先拿掉再加回來才會重播
+    el.setAttribute('data-off', '');
+    void getComputedStyle(el).display;
+  }
+  const set = { x: wave.x.toFixed(1), y: wave.y.toFixed(1), t: `${wave.t.toFixed(3)}s`, d: `${(wave.at - now).toFixed(3)}s`, sx: (wave.size * wave.flip).toFixed(3), sy: (wave.size * wave.tall).toFixed(3), dx: wave.drift.toFixed(1), hx: wave.power[0].toFixed(3), hy: wave.power[1].toFixed(3) };
+  for (const [name, value] of Object.entries(set)) el.style.setProperty(`--${name}`, value);
+  el.dataset.born = now;
+  for (const part of ['wave', 'wash']) {
+    const image = el.querySelector(`.sb-${part}`);
+    if (!image || !wave[part]) continue;
+    image.dataset.img = `surf-${part}-${wave[part]}`;
+    const url = imageUrl(image.dataset.img, options);
+    if (url && image.src !== url) image.src = url;
+  }
+  el.querySelector('.sb-spray').toggleAttribute('data-off', !wave.hit);
+  el.removeAttribute('data-off');
+}
 const cloud = (name, cls) => `<div class="sb-cloud sb-${cls}">${img(name)}</div>`;
 
 // 農舍窗燈的位置（母圖像素）：桌機圖、手機圖
@@ -316,8 +353,8 @@ const SEA = {
     ${layer('headland', img('headland'))}<div class="sb-mist"></div>
     ${layer('sea', track('sea'))}<div class="sb-tint"></div>${layer('ripple', `<div class="sb-pulse">${track('ripple')}</div>`)}
     <svg class="sb-path" viewBox="0 0 200 147" preserveAspectRatio="none" focusable="false">${glade()}</svg><svg class="sb-gold" viewBox="0 0 200 147" preserveAspectRatio="none" focusable="false">${gold()}</svg><div class="sb-sunglint">${tone === 'sunrise' || tone === 'day' ? img('sunglint') : ''}</div>
-    ${foam(SURF_BACK, 'sb-foam-back')}<div class="sb-blocks">${img('blocks')}</div>${foam(SURF_FRONT, 'sb-foam-front')}
-    <div class="sb-birds"><svg viewBox="0 0 48 20" focusable="false"><path d="M2 8 Q7 3 10 9 Q13 3 18 8"/><path d="M22 15 Q26 11 28.5 16 Q31 11 35 15"/><path d="M33 5 Q36 2 38 6 Q40 2 43 5"/></svg></div>`,
+    ${foamBack}<div class="sb-blocks">${img('blocks')}</div>${foamFront}
+    ${BIRDS}`,
   // 左邊鏡射的那份只在橫幅比圖寬時用來補滿
   road: layer('shore', img('shore', 'sb-mirror') + img('shore', 'sb-main')),
 };
@@ -333,7 +370,7 @@ const WEST = {
 };
 
 /**
- * 一個時段的風景，拆成天空、中遠景、路面三層，換場時各走各的（見 hero-scene.css 的 .sb-enter、.sb-leave）。
+ * 一個時段的風景，拆成天空、中遠景、路面三層，換場時各走各的（見 hero-banner.css 的 .sb-enter、.sb-leave）。
  * options：{ width, car?, born? }。born 是這一景開始出現的時刻（秒），寫在 data-born，供呼叫的人把淡入與漂移的動畫對到同一個時鐘。
  * 要顯示的狀態由呼叫的人設在各層的 style：--s（日出高度或日落下沉 0–1）、--dawn（破曉 0–1）、--mp 與 --lit（月亮進度與亮度）、data-no-moon。
  */

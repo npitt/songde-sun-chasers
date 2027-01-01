@@ -372,7 +372,22 @@ describe('舊 iOS 15.0–15.3', { concurrency: true }, () => {
     assert.deepEqual(errors, []);
   });
 
-  test('開了新版橫幅（hero=new）：舊手機留在原本的橫幅，首頁照常', async () => {
+  test('開了新版橫幅（hero=new）：缺這些 API 但認得容器單位的手機照常換上新橫幅', async () => {
+    const p = await phone({ old: true });
+    try {
+      const page = await p.open('index.html?mock=1&role=member&hero=new');
+      await page.locator('main .hero[data-scene-on]').waitFor({ timeout: 15000 });
+      await myLegs(page);
+      await page.waitForLoadState('networkidle');
+      assert.equal(await page.locator('main .hero .sb-runner').isVisible(), true);
+      assert.equal(await page.locator('#runner').isVisible(), false);
+      await page.locator('main .hero .sb-runner').dispatchEvent('click');
+      assert.match(await page.locator('main .hero .sb-cheer').textContent(), /！$/);
+      assert.deepEqual(p.errors, []);
+    } finally { await p.close(); }
+  });
+
+  test('開了新版橫幅（hero=new）：舊手機不認得容器單位時留在原本的橫幅，首頁照常', async () => {
     const p = await phone({ old: true });
     try {
       // iOS 15 不認得容器單位
@@ -385,8 +400,8 @@ describe('舊 iOS 15.0–15.3', { concurrency: true }, () => {
       await page.waitForLoadState('networkidle');
       assert.equal(await page.locator('#runner').isVisible(), true);
       assert.equal(await page.locator('main .hero .sb').count(), 0);
-      // 新橫幅匯入失敗只會記在 console，不可變成未捕捉的錯誤或其他訊息
-      assert.deepEqual(p.errors.filter((e) => !/TypeError: .*\.at is not a function/.test(e)), []);
+      // 不認得容器單位就根本不裝場景：不可有任何錯誤
+      assert.deepEqual(p.errors, []);
     } finally { await p.close(); }
   });
 });
