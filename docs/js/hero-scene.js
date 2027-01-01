@@ -8,9 +8,9 @@ import { isMock } from './session.js';
 import { onSky, refreshSky, suspend, CAR_CHEERS, AID_CHEERS, REPLIES, ANY_REPLY, DOG_LINES, DOG_REPLIES } from './sky.js';
 import { sunRise, sunSet, dawnAt, moonHidden, msToNext } from './sky-clock.js';
 import { moonPath } from './moon.js';
-import { buildStage, makeScene, setCar, fillImages, setUrls, drawStars, placeSurf, BUILD_9ce78df5 } from './hero-art.js';
-import { TONES, CARS, BREAKS, BUILD_9ce78df5 as IMAGES_BUILD } from './hero-images.js';
-import { drawLap, layoutLap, carryOver, sameTiming, dropPassing, initialState, roadsideCarX, xAt, SIZE, SAY, surfArea, surfState, stepSurf, stillSurf, seededRandom, SURF_WARM, drawFlock, layoutFlock, BIRD_TONES, BUILD_9ce78df5 as PLAN_BUILD } from './hero-plan.js';
+import { buildStage, spriteFrames, makeScene, setCar, fillImages, setUrls, drawStars, placeSurf, BUILD_83049187 } from './hero-art.js';
+import { TONES, CARS, BREAKS, BUILD_83049187 as IMAGES_BUILD } from './hero-images.js';
+import { drawLap, layoutLap, carryOver, sameTiming, dropPassing, initialState, roadsideCarX, xAt, SIZE, SAY, surfArea, surfState, stepSurf, stillSurf, seededRandom, SURF_WARM, drawFlock, layoutFlock, BIRD_TONES, runnerPose, spriteAngles, crewPose, heldSteps, turnSteps, RIG_LEAD, RIG_TAIL, FIG_SCALE, BUILD_83049187 as PLAN_BUILD } from './hero-plan.js';
 
 // 示範模式的網址參數；正式模式一律不讀
 const params = isMock ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -19,6 +19,7 @@ const MORPH = 3000; // 日落→黃昏在同一片風景上漸暗的長度，同
 const SUN_OUT = 250; // 第一次淡入前，原本的太陽／月亮先退掉的時間，才不會同時有兩顆
 const PRELOAD = 5 * 60000; // 離下一段天色多久以內先載下一組圖
 const LEAP = 150000; // sky.js 每分鐘通知一次；隔這麼久才來，表示裝置睡過
+const SPRITE_CYCLE = 0.72; // 桌機六格跑姿的週期（秒），同 hero-banner.css 的 .sb-pose
 const WHEEL = 0.19333; // 車輪直徑 ÷ 車寬，同 hero-banner.css 的 --wheel-d
 const oneOf = (list) => list[Math.floor(Math.random() * list.length)];
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -74,7 +75,7 @@ export async function mountScene(hero) {
     return;
   }
   // 樣式和程式不是同一版（快取混到新舊檔）：留在原本的橫幅
-  if (getComputedStyle(document.documentElement).getPropertyValue('--sb-build').trim() !== 'BUILD_9ce78df5') {
+  if (getComputedStyle(document.documentElement).getPropertyValue('--sb-build').trim() !== 'BUILD_83049187') {
     style.remove();
     throw new Error('hero-banner.css 版本不符');
   }
@@ -374,10 +375,119 @@ export async function mountScene(hero) {
     $('.sb-dog').toggleAttribute('data-off', !tracks.dog);
     // 頭燈的光束伸在人前面，進場時淡入才不會突然冒出來
     for (const beam of root.querySelectorAll('.sb-fig .sb-beam-fade')) appear(beam, [[0, 0], [0.1, 1]], 1);
+    /**
+     * 骨架只在停靠那一段存在：build 裡的動畫到開始前 0.4 秒才建立、畫出 SVG，結束後整批取消、收起。
+     * 就算還沒開始動，掛著的動畫每格也要主執行緒跟著算。時間用場景時鐘上的空動畫敲（確切的出現時刻仍由外層的透明度決定）。
+     */
+    const mine = lap;
+    lap.gates = [];
+    function gate(el, from, to, build) {
+      const art = el.querySelector('svg');
+      let made = null;
+      art.style.display = 'none';
+      const open = (on) => {
+        if (lap !== mine || on === !!made) return;
+        art.style.display = on ? '' : 'none';
+        if (!on) {
+          for (const move of made) move.cancel();
+          lap.moves = lap.moves.filter((move) => !made.includes(move));
+          made = null;
+          return;
+        }
+        const first = lap.moves.length;
+        build();
+        made = lap.moves.slice(first);
+        for (const move of made) sync(move);
+      };
+      for (const [at, on] of [[from - 0.4, true], [to + 0.2, false]]) {
+        const mark = root.animate([], { duration: 1, delay: Math.max(0, at) * 1000 });
+        mark.id = on ? 'sb-open' : 'sb-close';
+        mark.onfinish = safe(() => open(on));
+        lap.moves.push(mark);
+      }
+      // 停住的畫面（含 ?frame=）和重排時不會有結束事件，直接依現在時間決定
+      lap.gates.push(() => { const t = now() - lap.start; open(t >= from - 0.4 && t < to + 0.2); });
+    }
+    // 沒用到的骨架不畫
+    const pose = stop && (tracks.aidCar ? 'aid' : stop.kind);
+    const rigs = { drink: $('.sb-drinking'), photo: $('.sb-photo') };
+    rigs.drink.toggleAttribute('data-off', !pose || pose === 'photo');
+    rigs.photo.toggleAttribute('data-off', pose !== 'photo');
+    $('.sb-crew').toggleAttribute('data-off', !tracks.aidCar);
+    lap.sprite = null;
     if (stop) {
-      for (const el of root.querySelectorAll('.sb-runner :is(.sb-running, .sb-umbrella)')) appear(el, [[0, 1], [stop.from, 0], [stop.to, 1]]);
-      appear($(stop.kind === 'photo' ? '.sb-photo' : '.sb-drinking'), [[0, 0], [stop.from, 1], [stop.to, 0]]);
+      const [start, end] = [stop.from - RIG_LEAD, stop.to + RIG_TAIL];
+      // 跑步圖原本自己走自己的，換手時停在哪一格不一定。有停靠的圈把它接到時鐘上，換手那一刻固定在第 2 格
+      const jog = getComputedStyle($('.sb-runner .sb-jog')).display !== 'none';
+      const cycle = jog ? parseFloat($('.sb-runner .sb-jog').style.getPropertyValue('--c')) : SPRITE_CYCLE;
+      const frames = spriteFrames(jog).map(spriteAngles);
+      const first = 1;
+      // 換手與換回兩個時刻都要落在某一格的中段，晚一兩個螢幕更新才不會已經跳到下一格
+      const span = ((end - start) / cycle) * frames.length;
+      const into = (1 - (span % 1)) / 2;
+      // 圖的第一格在圈內第幾秒（取負值：不能晚於這一圈開始，否則圖還沒起跑、整個看不到）
+      const zero = start - ((first + into) / frames.length) * cycle;
+      lap.sprite = { at: zero - Math.ceil(zero / cycle) * cycle, cycle };
+      const last = Math.floor(first + into + span) % frames.length;
+      const sprite = { frames, cycle, first, last };
+      const rig = rigs[pose === 'photo' ? 'photo' : 'drink'];
+      appear(rig, [[0, 0], [start, 1], [end, 0]]);
+      gate(rig, start, end, () => {
+        // 藏跑步圖也在這裡：開啟事件萬一漏掉，最差只是原地繼續跑，不會整個人不見
+        for (const el of root.querySelectorAll('.sb-runner :is(.sb-running, .sb-umbrella)')) appear(el, [[0, 1], [start, 0], [end, 1]]);
+        act(rig, (u) => runnerPose(pose, u, stop.to - stop.from, sprite), stop.from, start, end);
+        show(rig, heldSteps(pose, 'me', stop.to - stop.from), stop.from);
+      });
       if (stop.flashes.length) play($('.sb-flash'), stop.flashes.flatMap((t) => [{ t: t - 0.05, opacity: 0 }, { t, opacity: 1 }, { t: t + 0.3, opacity: 0 }]));
+    }
+
+    /**
+     * 把一段姿勢排成動畫：origin 是跑者停妥的時刻，from–to 每 1/30 秒取一格；不變的節不重複放格。
+     * el 底下的 data-b 節點各轉各的。
+     */
+    function act(el, poseAt, origin, from, to) {
+      const count = Math.ceil((to - from) * 30);
+      const list = Array.from({ length: count + 1 }, (_, i) => {
+        const t = from + ((to - from) * i) / count;
+        return { t, p: poseAt(t - origin) };
+      });
+      // rest 有給的元件（不屬於骨架的燈）在這段前後回到原位
+      const put = (node, value, easing = 'linear', rest = null) => {
+        if (!node) return;
+        const frames = list.map(({ t, p }) => ({ t, v: value(p) }))
+          .filter((f, i, all) => !i || i === all.length - 1 || f.v !== all[i - 1].v || f.v !== all[i + 1].v);
+        const moving = frames.map(({ t, v }) => ({ t, easing, transform: v }));
+        if (rest) {
+          moving.unshift({ t: 0, easing: 'step-end', transform: rest }, { t: moving[0].t, easing: 'step-end', transform: rest });
+          moving.push({ t: to, easing: 'step-end', transform: rest });
+        }
+        // 動畫只排在這一段（前後停在頭尾）：整圈都掛著，跑步時主執行緒也要跟著算
+        const [head, tail] = [moving[0].t, moving[moving.length - 1].t];
+        const move = node.animate(moving.map(({ t, ...rest }) => ({ offset: clamp((t - head) / (tail - head), 0, 1), ...rest })), { duration: (tail - head) * 1000, delay: head * 1000, fill: 'both' });
+        lap.moves.push(move);
+      };
+      const deg = (v) => `rotate(${v.toFixed(2)}deg)`;
+      const node = (name) => el.querySelector(`[data-b="${name}"]`);
+      put(node('hip'), (p) => `translate(${p.hip[0].toFixed(2)}px, ${p.hip[1].toFixed(2)}px)`, 'step-end');
+      // 每秒 30 格跳格：不在每個螢幕更新都插值，停靠時主執行緒少算三分之一
+      put(node('torso'), (p) => `translate(${p.lift[0].toFixed(2)}px, ${p.lift[1].toFixed(2)}px) ${deg(p.torso)}`, 'step-end');
+      put(node('uF'), (p) => `${deg(p.uF)} scale(${p.shrink.toFixed(3)})`, 'step-end');
+      for (const name of ['head', 'fF', 'uN', 'fN', 'tF', 'kF', 'sF', 'tN', 'kN', 'sN', 'item']) put(node(name), (p) => deg(p[name]), 'step-end');
+      const fig = el.closest('.sb-runner');
+      if (fig) {
+        const at = (x, y) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        put(fig.querySelector('.sb-headlamp'), (p) => at(p.lamp[0] - 4, p.lamp[1] - 4), 'linear', at(-4, -4));
+        put(fig.querySelector('.sb-beam'), (p) => at(p.lamp[0], p.lamp[1]), 'linear', at(0, 0));
+        put(fig.querySelector('.sb-backlight'), (p) => at(p.tail[0] - 5.5, p.tail[1] - 5.5), 'linear', at(-5.5, -5.5));
+      }
+      put(el.querySelector(':scope > .sb-shadow'), (p) => `translateX(${p.x.toFixed(2)}px)`); // 影子在濾鏡外，單獨跟著走
+      // 隊友的走路與轉身：整副骨架在自己的 SVG 裡平移、翻面（x 是 px，換成框的單位）
+      put(el.querySelector('.sb-walk'), (p) => `translate(${(p.x / FIG_SCALE).toFixed(2)}px, 0px)`, 'step-end');
+      put(el.querySelector('.sb-flip-crew'), (p) => `translate(20px, 0px) scaleX(${p.face.toFixed(3)}) translate(-20px, 0px)`, 'step-end');
+    }
+    /** 手上的水瓶、手機：在指定時刻整個出現或消失。 */
+    function show(el, { first, ...items }, origin) {
+      for (const [key, steps] of Object.entries(items)) appear(el.querySelector(`.sb-${key}`), [[0, first[key] ?? 0], ...steps.map(([u, on]) => [origin + u, on])]);
     }
 
     const car = $('.sb-car');
@@ -397,6 +507,11 @@ export async function mountScene(hero) {
       const crew = $('.sb-crew');
       travel(crew, tracks.crew);
       appear(crew, plan.opacity.crew.map((key) => [key.t, key.opacity]).slice(0, 3), 0.25);
+      gate(crew, tracks.crew[0].t, tracks.crew[1].t + 0.3, () => {
+        act(crew, crewPose, stop.from, tracks.crew[0].t, tracks.crew[1].t + 0.3);
+        show(crew, heldSteps('aid', 'crew'), stop.from);
+        show(crew, turnSteps(), stop.from);
+      });
     }
     if (tracks.dog) travel($('.sb-dog'), tracks.dog);
     if (tracks.train) for (const train of slots.far.querySelectorAll('.sb-train')) travel(train, tracks.train);
@@ -423,7 +538,19 @@ export async function mountScene(hero) {
     }
 
     for (const move of lap.moves) sync(move);
+    for (const set of lap.gates) set();
+    alignSprite();
     for (const move of old) move.cancel();
+  }
+  /** 跑者的跑步圖（樣式動畫）接到這一圈的時鐘；只有有停靠的圈需要。 */
+  function alignSprite() {
+    if (!lap?.sprite) return;
+    const { at, cycle } = lap.sprite;
+    for (const a of $('.sb-runner').getAnimations({ subtree: true })) {
+      if (!/^sb-(strip|pose\d)$/.test(a.animationName)) continue;
+      if (since === null) a.currentTime = ((((now() - lap.start - at) % cycle) + cycle) % cycle) * 1000;
+      else if (a.playState === 'running') a.startTime = startOf(lap.start + at);
+    }
   }
   /** 把一支動畫接到時鐘上；start 是它在時鐘上的起點，預設是這一圈。 */
   function sync(move, start = lap.start) {
@@ -588,6 +715,8 @@ export async function mountScene(hero) {
       root.dataset.paused = '';
       endChange();
       for (const move of lap?.moves ?? []) sync(move);
+      for (const set of lap?.gates ?? []) set(); // 停住的畫面（含 ?frame=）不會有結束事件
+      alignSprite();
       for (const move of flock?.moves ?? []) sync(move, flock.start);
       apply();
     } else if (since === null) {
@@ -598,6 +727,7 @@ export async function mountScene(hero) {
         for (const move of lap.moves) sync(move);
         for (const move of flock?.moves ?? []) sync(move, flock.start);
         align();
+        alignSprite();
       }));
     }
   }
@@ -677,6 +807,7 @@ export async function mountScene(hero) {
     startLap(0);
     startBirds();
     if (frozen) for (const a of root.getAnimations({ subtree: true })) if (a.animationName) { a.pause(); a.currentTime = (frame - Number(a.effect.target.closest('[data-born]')?.dataset.born ?? 0)) * 1000; }
+    if (frozen) alignSprite();
   }
 
   cacheLater();

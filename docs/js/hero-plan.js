@@ -4,7 +4,7 @@
 // 時間單位是秒；x 是元素左緣相對橫幅左緣的像素。
 
 // 新舊檔混用的防線：橫幅各檔互相匯入同一個版本名稱，對不上就整個匯入失敗、留在舊橫幅。由 publish.cjs 依內容填寫
-export const BUILD_9ce78df5 = true;
+export const BUILD_83049187 = true;
 export const TONES = ['dawn', 'sunrise', 'day', 'sunset', 'dusk', 'night'];
 const TRAIN_TONES = ['sunset', 'dusk'];
 const BUDDY_TONES = ['dusk', 'night', 'dawn'];
@@ -629,4 +629,248 @@ export function layoutFlock(draw, { width, height, boxes = [], sun = null }) {
     };
   });
   return { seconds: draw.seconds, direction: draw.direction, birds };
+}
+
+// ── 停靠時的關節動作（喝水、拍照、補給遞水）──
+// 人物拆成骨架（hero-art.js 的 rig），這裡算每一刻各關節的角度。座標是人物框的單位（40×48、面向右、腳底 y=46）。
+// u 是離跑者停妥那一刻的秒數。手臂給「手要到哪裡」，肩肘用反解算出；手肘比肩晚一點跟上、手腕上的東西再晚一點。
+export const AID_SPOT = -12; // 隊友走到遞水點：相對排程給的隊友位置往跑者移幾 px（兩人框左緣相距 22px）
+const DOOR = 24; // 下車處：相對排程位置往車移幾 px
+export const FIG_SCALE = 0.95; // 一單位幾 px
+export const RIG_LEAD = 0.35; // 停妥前多久換成骨架（這時還在減速）
+export const RIG_TAIL = 0.1; // 起步後多久換回跑步圖
+/** 水瓶換手的時刻（u）：跑者接過、交還。 */
+export const HAND_OVER = { take: 0.65, give: 3.15 };
+/**
+ * 手上東西看得到的時刻：[u, 1|0] 清單，step 切換。換手兩邊用同一個時刻，任何一刻都剛好一個水瓶。
+ * held 是手裡的水瓶，stowed 是後腰那瓶（自己停下喝水），phone 是手機。
+ */
+export function heldSteps(kind, who, stay) {
+  const { take, give } = HAND_OVER;
+  if (who === 'crew') return { held: [[take, 0], [give, 1]], first: { held: 1 } };
+  if (kind === 'aid') return { held: [[take, 1], [give, 0]], first: {} };
+  if (kind === 'drink') return { held: [[0.45, 1], [stay - 0.6, 0]], stowed: [[0.45, 0], [stay - 0.6, 1]], first: { stowed: 1 } };
+  return { phone: [[0.32, 1], [stay - 0.58, 0]], first: {} };
+}
+const ARM = [6.4, 6.6];
+const LEG = 9.9;
+const HIP_AT = [18, 26.4];
+const MEET = [31.5, 20.5]; // 兩手交會點（跑者的座標）
+// 隊友面向左（整個框鏡射），同一點在他自己的座標裡
+const MEET_CREW = [(RUNNER_GAP - CREW_GAP + AID_SPOT) / FIG_SCALE + 40 - MEET[0], MEET[1]];
+const RAD = Math.PI / 180;
+const ramp = (u, a, b) => { const k = clamp((u - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+const mix = (a, b, k) => a + (b - a) * k;
+
+/** 關鍵點 [時刻, 值, 'over'?]；值是數字或 [x, y]。每段起停都緩衝，over 的段落稍微衝過頭再回來。 */
+function track(keys, u, solve = (v) => v) {
+  let i = 1;
+  while (i < keys.length - 1 && u > keys[i][0]) i += 1;
+  const [t0, v0] = keys[i - 1];
+  const [t1, v1, over] = keys[i];
+  const k = clamp((u - t0) / (t1 - t0), 0, 1);
+  let s = k * k * k * (k * (6 * k - 15) + 10);
+  if (over && k > 0.6) s += 0.07 * Math.sin((Math.PI * (k - 0.6)) / 0.4);
+  const [a, b] = [solve(v0), solve(v1)];
+  return Array.isArray(a) ? [mix(a[0], b[0], s), mix(a[1], b[1], s)] : mix(a, b, s);
+}
+const turned = ([x, y], deg) => [x * Math.cos(deg * RAD) - y * Math.sin(deg * RAD), x * Math.sin(deg * RAD) + y * Math.cos(deg * RAD)];
+/** 肩膀與嘴的位置（框座標），隨軀幹與頭的角度走。 */
+const joint = (hip, torso, [x, y]) => { const [dx, dy] = turned([x, y], torso); return [hip[0] + dx, hip[1] + dy]; };
+const mouthAt = (hip, torso, head) => { const neck = joint(hip, torso, [0.4, -11]); const [dx, dy] = turned([3.6, -1.7], torso + head); return [neck[0] + dx, neck[1] + dy]; };
+
+/** 手臂反解：回傳 [上臂, 前臂相對上臂] 的角度（往下為 0、往前為正），手肘朝下後方。 */
+function reach(shoulder, [x, y]) {
+  const [l1, l2] = ARM;
+  const dx = x - shoulder[0];
+  const dy = y - shoulder[1];
+  const d = clamp(Math.hypot(dx, dy), Math.abs(l2 - l1) + 0.4, l1 + l2 - 0.01);
+  const base = Math.atan2(dx, dy) / RAD;
+  const upper = base - Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1)) / RAD;
+  const elbow = [shoulder[0] + l1 * Math.sin(upper * RAD), shoulder[1] + l1 * Math.cos(upper * RAD)];
+  const end = [shoulder[0] + d * Math.sin(base * RAD), shoulder[1] + d * Math.cos(base * RAD)];
+  const fore = Math.atan2(end[0] - elbow[0], end[1] - elbow[1]) / RAD;
+  return [upper, ((fore - upper + 540) % 360) - 180];
+}
+/** 膝蓋彎了腳踝會抬高：把髖往下放到較低的那隻腳剛好著地。 */
+const grounded = (legs) => 46 - HIP_AT[1] - Math.max(...legs.map(([thigh, knee]) => LEG * (Math.cos(thigh * RAD) + Math.cos((thigh - knee) * RAD))));
+
+/**
+ * 把姿勢參數換成各節要轉的角度（CSS 順時針為正）。p：{ torso, head, sink, legs: [[大腿,膝]遠, 近], hands: [遠, 近]（函式：肩→目標）,
+ * swing: [[上臂, 前臂, 權重]遠, 近]（跑步、走路的擺臂，依權重蓋掉反解）, tilt: 手上東西的角度 }
+ */
+function assemble(p) {
+  const down = HIP_AT[1] + grounded(p.legs) + p.sink;
+  const hip = [HIP_AT[0], p.run ? mix(down, p.run.hip[1], p.run.k) : down];
+  const out = { hip: [hip[0] - HIP_AT[0], hip[1] - HIP_AT[1]], torso: p.torso, head: p.head, lift: [0, 0] };
+  if (p.run) {
+    // 換成跑步姿勢時，整個上半身挪到讓頭正好在跑步圖的位置
+    const neck = joint(hip, p.torso, [0.4, -11]);
+    const head = joint(neck, p.torso + p.head, [0.4, -4.8]);
+    out.lift = [p.run.k * (p.run.head[0] - head[0]), p.run.k * (p.run.head[1] - head[1])];
+  }
+  ['F', 'N'].forEach((side, i) => {
+    const at = joint(hip, p.torso, [i ? 0.8 : 0.2, -9.4]);
+    const shoulder = [at[0] + out.lift[0], at[1] + out.lift[1]];
+    let upper = reach(shoulder, p.hands[i](0))[0];
+    let fore = reach(shoulder, p.hands[i](0.08))[1];
+    const [su, sf, w] = p.swing[i];
+    if (!i) {
+      // 遠手垂放：角度相對軀幹給，整隻略小（遠側），肘藏在軀幹裡、手藏在短褲後面
+      const r = p.rest ?? 0;
+      upper = mix(upper, REST_ARM[0] - p.torso, r);
+      fore = mix(fore, REST_ARM[1], r);
+      out.shrink = 1 - (1 - REST_SCALE) * r * (1 - w);
+    }
+    upper = mix(upper, su, w);
+    fore = mix(fore, sf, w);
+    out[`u${side}`] = -upper - p.torso;
+    out[`f${side}`] = -fore;
+    const [thigh, knee] = p.legs[i];
+    out[`t${side}`] = -thigh;
+    out[`k${side}`] = knee;
+    out[`s${side}`] = thigh - knee + (p.run ? p.run.k * p.run.pitch[i] : 0);
+  });
+  out.item = p.tilt - (p.torso + out.uN + out.fN);
+  return out;
+}
+
+/** 跑步與走路的腿：phase 是弧度、k 是幅度 0–1。 */
+const stride = (phase, k, thigh, knee, rest) => [0, 1].map((i) => {
+  const a = phase + (i ? 0 : Math.PI);
+  return [mix(rest[i], thigh * Math.sin(a), k), k * (knee * 0.3 + knee * 0.7 * Math.max(0, Math.cos(a)))];
+});
+
+const IDLE = [[19.8, 26.4], [21.8, 29]]; // 遠手垂在軀幹後面（反解的目標，實際角度用 REST_ARM）、近手自然垂著
+const REST_ARM = [-16, 51]; // 上臂往後、前臂相對上臂往前彎（度）
+const REST_SCALE = 0.82;
+
+// ── 和跑步圖接上 ──
+const angle = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]) / RAD; // 往下為 0、往前為正
+const wrap = (deg) => ((deg + 540) % 360) - 180;
+/** 跑步圖一格的關節位置（hero-art.js 的 spriteFrames）換成角度。 */
+export const spriteAngles = ({ hip, head, arms, legs }) => ({
+  hip, head,
+  arms: arms.map(([s, e, h]) => { const upper = angle(s, e); return [upper, wrap(angle(e, h) - upper)]; }),
+  legs: legs.map(([top, knee, ankle]) => { const thigh = angle(top, knee); return [thigh, wrap(thigh - angle(knee, ankle))]; }),
+  pitch: legs.map((leg) => leg[3]),
+});
+const STAND = spriteAngles({ hip: [18, 25.5], head: [24, 10], arms: [0, 1].map(() => [[21.5, 16], [21, 22], [25, 24]]), legs: [0, 1].map(() => [[18, 25.5], [20, 35], [18, 44.5], 0]) });
+/** 兩格之間內插；pos 是格數，整數加 0.5 剛好是某一格。 */
+function between2(frames, pos) {
+  const n = frames.length;
+  const at = pos - 0.5;
+  const i = Math.floor(at);
+  const k = at - i;
+  const [a, b] = [frames[((i % n) + n) % n], frames[(((i + 1) % n) + n) % n]];
+  const blend = (x, y) => (Array.isArray(x) ? x.map((v, j) => blend(v, y[j])) : mix(x, y, k));
+  return { hip: blend(a.hip, b.hip), head: blend(a.head, b.head), arms: blend(a.arms, b.arms), legs: blend(a.legs, b.legs), pitch: blend(a.pitch, b.pitch) };
+}
+/** 跑者在停靠前後的姿勢。kind 是 'aid'、'drink'（喝自己的）、'photo'；stay 是停留秒數。 */
+export function runnerPose(kind, u, stay, sprite) {
+  const L = stay; // 起步的時刻
+  const back = L + RIG_TAIL - 0.07; // 最後這一小段停在換回時跑步圖的那一格，跳格取樣才不會差半格
+  const run = Math.max(1 - ramp(u, -RIG_LEAD, 0.15), ramp(u, L - 0.15, back));
+  // sprite：{ frames（spriteAngles 的清單）, cycle, first, last }；first、last 是換手與換回那一刻跑步圖停在哪一格
+  const { frames, cycle, first, last } = sprite ?? { frames: [STAND], cycle: 1, first: 0, last: 0 };
+  const rate = frames.length / cycle;
+  const since = Math.min(u + RIG_LEAD, 0.5);
+  const step = u < L / 2 ? first + 0.5 + rate * (since - since * since) : last + 0.5 + rate * Math.min(0, u - back); // 停下前步子慢下來
+  const frame = between2(frames, step);
+  let torso;
+  let head;
+  const sink = track([[-RIG_LEAD, 0], [0.02, 0], [0.16, 1.5], [0.42, 0], [L - 0.35, 0], [L - 0.08, 1.6], [L + RIG_TAIL, 0.3]], u);
+  let near;
+  let far;
+  let tilt = 0;
+  const targets = (keys, t) => track(keys, t, (v) => (v === 'mouth' ? null : v));
+  if (kind === 'aid') {
+    torso = track([[-RIG_LEAD, 13], [0.08, 0], [0.18, -2], [0.6, 9], [0.8, 8], [1.35, -7], [2.2, -7], [2.55, 1], [2.75, 6], [3.1, 10], [3.25, 9], [3.55, 2], [L - 0.35, 3], [L, 15], [L + RIG_TAIL, 16]], u);
+    head = track([[-RIG_LEAD, 5], [0.2, 0], [0.62, 8], [0.8, 5], [1.35, -20], [1.55, -25], [1.75, -19], [1.98, -26], [2.2, -20], [2.55, 2], [2.8, 10], [3.1, 5], [L, 3]], u);
+  } else if (kind === 'drink') {
+    torso = track([[-RIG_LEAD, 13], [0.1, 0], [0.45, 4], [1.15, -7], [2.4, -7], [2.75, 5], [3.2, 2], [L - 0.35, 3], [L, 15], [L + RIG_TAIL, 16]], u);
+    head = track([[-RIG_LEAD, 5], [0.2, 0], [0.45, 7], [1.15, -20], [1.45, -26], [1.75, -19], [2.1, -26], [2.4, -20], [2.75, 10], [3.15, 2], [L, 3]], u);
+  } else {
+    torso = track([[-RIG_LEAD, 13], [0.1, 0], [0.9, -3], [1.4, -3], [1.52, -5], [1.75, -3], [2.4, -3], [2.52, -5], [2.75, -3], [3.5, 2], [L - 0.35, 3], [L, 15], [L + RIG_TAIL, 16]], u);
+    head = track([[-RIG_LEAD, 5], [0.3, 7], [0.9, -3], [3.0, -3], [3.5, 2], [L, 3]], u);
+  }
+  const hipAt = [HIP_AT[0], HIP_AT[1] + sink];
+  const toward = (keys) => (lag) => {
+    const at = u - lag;
+    return track(keys, at, (v) => {
+      if (v !== 'mouth') return v;
+      // 瓶口在手的上方 5 單位：手放在「嘴往前下方」才對得上
+      const [x, y] = mouthAt(hipAt, torso, head);
+      return [x + 4.4, y - 1.4];
+    });
+  };
+  if (kind === 'aid') {
+    near = toward([[-0.06, IDLE[1]], [0.55, MEET, 'over'], [0.76, MEET], [1.32, 'mouth'], [2.2, 'mouth'], [2.55, [27, 22.5]], [2.6, [27, 22.5]], [3.05, MEET, 'over'], [3.24, MEET], [3.62, IDLE[1]]]);
+    far = toward([[0, IDLE[0]], [1, IDLE[0]]]);
+    tilt = track([[0.95, 0], [1.35, -112], [1.55, -122], [1.75, -106], [1.98, -124], [2.2, -112], [2.52, 0]], u);
+  } else if (kind === 'drink') {
+    // 水瓶插在後腰，拿出來喝、喝完插回去
+    near = toward([[0.05, IDLE[1]], [0.45, [15.6, 24.8]], [0.55, [15.6, 24.8]], [1.15, 'mouth'], [2.45, 'mouth'], [L - 0.62, [15.6, 24.8]], [L - 0.5, [15.6, 24.8]], [L - 0.2, IDLE[1]]]);
+    far = toward([[0, IDLE[0]], [1, IDLE[0]]]);
+    tilt = track([[0.75, 0], [1.2, -112], [1.45, -124], [1.75, -106], [2.1, -124], [2.4, -112], [2.85, 0]], u);
+  } else {
+    near = toward([[0.05, IDLE[1]], [0.35, [17, 26.5]], [0.95, [30.6, 13], 'over'], [2.78, [30.6, 13]], [3.42, [17, 26.5]], [3.7, IDLE[1]]]);
+    far = toward([[0.4, IDLE[0]], [1.05, [29.4, 15], 'over'], [2.78, [29.4, 15]], [3.5, IDLE[0]]]);
+  }
+  // 跑步圖的上身前傾 18 度、頭抬著看前面
+  // 只有拍照要用到遠手（雙手舉手機），其餘時間垂著
+  const rest = kind === 'photo' ? 1 - Math.min(ramp(u, 0.4, 1.05), 1 - ramp(u, 2.78, 3.5)) : 1;
+  torso = mix(torso, 18, run);
+  head = mix(head, -14, run);
+  const pose = assemble({
+    torso, head, sink, tilt, rest,
+    legs: [5, -3].map((rest, i) => [mix(rest, frame.legs[i][0], run), run * frame.legs[i][1]]),
+    // 手臂比腿早一點開始往跑步姿勢帶，起步那一下手才不會甩太快
+    hands: [far, near], swing: frame.arms.map(([upper, fore]) => [upper, fore, Math.max(run, ramp(u, L - 0.42, back))]),
+    run: { k: run, hip: frame.hip, head: frame.head, pitch: frame.pitch },
+  });
+  // 頭燈（連光束）與後腰紅燈跟著頭和軀幹走：相對跑步圖上原位置的偏移（px）
+  const hip = [HIP_AT[0] + pose.hip[0], HIP_AT[1] + pose.hip[1]];
+  const neck = joint([hip[0] + pose.lift[0], hip[1] + pose.lift[1]], torso, [0.4, -11]);
+  const lamp = joint(joint(neck, torso, [0.4, -4.8]), torso + head, [3.6, -3.8]);
+  const tail = joint(hip, torso, [-4.2, -2.6]);
+  pose.lamp = [lamp[0] * FIG_SCALE - 27, lamp[1] * FIG_SCALE + 2.2 - 6.4];
+  pose.tail = [tail[0] * FIG_SCALE - 12.2, tail[1] * FIG_SCALE + 2.2 - 23.9];
+  return pose;
+}
+
+/** 隊友轉身（u）：先轉頭看鏡頭、身體轉到正面跨一步、再轉成面向車的側身。 */
+export const TURN = { head: 3.5, body: 3.62, side: 3.8 };
+/** 轉身時哪一組圖看得到，格式同 heldSteps。 */
+export const turnSteps = () => ({
+  'head-side': [[TURN.head, 0], [TURN.side, 1]], 'head-front': [[TURN.head, 1], [TURN.side, 0]],
+  'side-on': [[TURN.body, 0], [TURN.side, 1]], 'face-on': [[TURN.body, 1], [TURN.side, 0]],
+  first: { 'head-side': 1, 'side-on': 1 },
+});
+
+/** 隊友：下車、走到遞水點、遞出、收手加油、收回、轉身上車。回傳姿勢再加 x（相對排程位置的 px）、face（-1 朝左）。 */
+export function crewPose(u) {
+  const out = ramp(u, -2.85, -1.75);
+  const back = ramp(u, 3.68, 4.55);
+  const x = mix(mix(DOOR, AID_SPOT, out), DOOR, back);
+  const walking = u < 0 ? Math.min(ramp(u, -2.9, -2.65), 1 - ramp(u, -2.0, -1.72)) : Math.min(ramp(u, 3.62, 3.85), 1 - ramp(u, 4.4, 4.6));
+  const phase = (Math.PI * (u < 0 ? DOOR - x : x - AID_SPOT)) / 9; // 一步 9px，跟著位移走，腳不打滑
+  const breath = Math.sin((2 * Math.PI * u) / 1.7);
+  const calm = 1 - walking;
+  const torso = track([[-2.9, 5], [-1.6, 2], [-0.45, 2], [0.28, 10], [0.75, 9], [1.2, 1], [2.6, 1], [3.02, 10], [3.23, 9], [3.6, 2], [3.9, 5]], u) + breath * 0.9 * calm;
+  const head = track([[-0.5, 0], [0.3, 6], [0.9, 2], [1.35, -2], [1.55, 11], [1.75, -1], [1.98, 10], [2.2, -1], [2.65, 2], [3.05, 6], [3.5, 0]], u);
+  const chest = [26.5, 22.5];
+  const near = (lag) => track([[-0.45, chest], [0.32, MEET_CREW, 'over'], [0.76, MEET_CREW], [1.18, [22.6, 29]], [2.45, [22.6, 29]], [3.04, MEET_CREW, 'over'], [3.24, MEET_CREW], [3.6, [21.5, 23]]], u - lag); // 收到身體中線，轉身翻面時手和水瓶才不會跳
+  // 跑者喝水時握拳加油兩下
+  const far = (lag) => track([[0.93, IDLE[0]], [1.57, [23.5, 14]], [1.77, [23, 17]], [1.98, [23.5, 13]], [2.2, [23, 17]], [2.85, IDLE[0]]], u - lag);
+  const swing = -24 * Math.sin(phase);
+  const pose = assemble({
+    torso, head, sink: walking * 0.7 * Math.abs(Math.sin(phase)) - walking * 0.4 + 0.3 * breath * calm, tilt: 0,
+    legs: stride(phase, walking, 24, 52, [4, -3]),
+    rest: 1 - Math.min(ramp(u, 0.93, 1.57), 1 - ramp(u, 2.2, 2.85)), // 握拳加油以外遠手垂著
+    hands: [far, near], swing: [[-swing, 85, walking], [swing, 30, 0]], // 走路時遠手抬高在腰側，不從兩腿間露出
+  });
+  pose.x = x;
+  pose.face = u < (TURN.body + TURN.side) / 2 ? -1 : 1; // 翻面藏在正面那一段裡
+  return pose;
 }

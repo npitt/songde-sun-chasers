@@ -1,10 +1,10 @@
 // 首頁橫幅新場景的骨架與圖案：跑者、車、路燈、風景圖層都在這裡產生，樣式在 css/hero-banner.css。
 // 只負責產生元素與填圖；時段、天氣、換場、播放與暫停由 hero-scene.js 控制。
 // 類別與 id 一律加 sb- 前綴，不和舊橫幅、小橫幅的樣式相撞。
-import { IMAGES, setFor, BUILD_9ce78df5 } from './hero-images.js';
-import { MOBILE_SPEED, BUILD_9ce78df5 as PLAN_BUILD } from './hero-plan.js';
+import { IMAGES, setFor, BUILD_83049187 } from './hero-images.js';
+import { MOBILE_SPEED, BUILD_83049187 as PLAN_BUILD } from './hero-plan.js';
 
-export { BUILD_9ce78df5 };
+export { BUILD_83049187 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const isWest = (tone) => tone === 'sunset' || tone === 'dusk';
@@ -141,16 +141,65 @@ const JOG_POSES = Array.from({ length: 12 }, (_, i) => {
   return `<g class="sb-step" transform="translate(${40 * i} 0)">${up(far(arm(jogArm(swing)) + hand(jogArm(swing))))}${far(leg(jogLeg((i + 6) % 12, hipY)))}${leg(jogLeg(i, hipY))}`
     + up(`${torso(p.body, p.sash[i < 6 ? 0 : 1])}${head(...p.head)}${near(jogArm(-swing))}`) + '</g>';
 }).join('');
+/** 跑步圖每一格的關節位置（框座標），給停靠骨架在頭尾對上同一個姿勢。jog 是手機的 12 格，否則桌機的 6 格。 */
+export function spriteFrames(jog) {
+  const points = (d) => { const v = d.match(/-?\d*\.?\d+/g).map(Number); return Array.from({ length: v.length / 2 }, (_, i) => [v[2 * i], v[2 * i + 1]]); };
+  const leg = (parts) => {
+    const [a, b] = points(parts[3]); // 鞋面
+    return [...points(parts[0]), (Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(-0.6, 4.2)) * (180 / Math.PI)];
+  };
+  if (jog) {
+    return Array.from({ length: 12 }, (_, i) => {
+      const up = HIP[i % 6] - 25;
+      const swing = Math.cos((2 * Math.PI * i) / 12);
+      const arm = (s) => points(jogArm(s)).map(([x, y]) => [x, y + up]);
+      return { hip: [18, HIP[i % 6]], head: [STRIDE[2].head[1], STRIDE[2].head[2] + up], arms: [arm(swing), arm(-swing)], legs: [leg(jogLeg((i + 6) % 12, HIP[i % 6])), leg(jogLeg(i, HIP[i % 6]))] };
+    });
+  }
+  return [0, 1].flatMap((side) => STRIDE.map((p) => {
+    const legs = [leg(p.legs[side]), leg(p.legs[1 - side])];
+    return { hip: legs[1][0], head: [p.head[1], p.head[2]], arms: [points(p.arms[side]), points(p.arms[1 - side])], legs };
+  }));
+}
 // 兩套跑姿擇一顯示（見 hero-banner.css）
 const RUNNING = `<g class="sb-running"><g class="sb-stride">${WIDE_POSES}</g></g>`;
 // 小步慢跑是另一張長圖，用 transform 一格一格平移（合成器執行，不必每格重算樣式）
 const STRIP = `<span class="sb-running sb-jog" style="--c: ${JOG.cycle}s"><span class="sb-strip"><svg viewBox="0 0 480 48" focusable="false">${JOG_POSES}</svg></span></span>`;
-const DRINKING = `<g class="sb-drinking">${far(leg(['M18 26.6 L20.3 35.9 L21 45.5', 'M22.6 41.7 L19.5 42', 'M18 26.6 L19.5 32.4', 'M20.4 46 L24.6 45.7', 'M20 47.3 L24.8 47']))}${far(arm('M18.3 17 L13.2 22 L17 26'))}`
-  + leg(['M18 26.6 L17.3 36.2 L16.7 45.8', 'M18.8 42.2 L15.6 42', 'M18 26.6 L17.6 32.6', 'M16.1 46.3 L20.3 46.3', 'M15.7 47.6 L20.5 47.6'])
-  + torso(['M14.9 28.3 L15.1 23.6 L21.1 23.8 L20.8 28Z', 'M15.1 24.5 L14.7 19.8 L15.4 16.1 L18.4 15 L21 16.2 L22 19.8 L21 24.7Z',
-    'M15.1 24.5 L14.7 19.8 L15.4 16.1 L17.1 19.2 L17.5 22.8 L19 24.6Z', 'M15 20.9 L21.7 20.7'], 'M15.8 16.7 L21.5 23.1')
-  + head('M18.4 15.4 L18.8 10.6', 18.8, 10.6, -18) + line('sb-bottle', 'M25.6 14.6 L22.4 9.6') + line('sb-bottle-cap', 'M22.4 9.6 L21.6 8.6')
-  + near('M18.3 17 L24 20.5 L25 13.2', 1.7) + '</g>';
+// ── 停靠時的骨架（喝水、拍照、補給）──
+// 一個人物一張 SVG；每一節是一個原點在關節上的 <g>，沿 +y 往下畫，子節跟著父節轉。角度由 hero-plan.js 的 runnerPose、crewPose 算。
+// 不把每節拆成各自的圖層：幾十個合成圖層會讓主執行緒每格多花一成在分層上
+const svg = (art) => art;
+const bone = (name, x, y, inner, cls = '') => `<g transform="translate(${x} ${y})"><g class="sb-b${cls}" data-b="${name}">${inner}</g></g>`;
+const BOTTLE = svg('<rect x="-1.9" y="-3.4" width="3.8" height="7.6" rx="1.3" fill="#a8e6ff" stroke="#14507f" stroke-width=".8"/><rect x="-1.5" y="-.8" width="3" height="2.4" fill="#2a86d1"/><rect x="-1.1" y="-5.4" width="2.2" height="1.9" rx=".4" fill="#fff" stroke="#14507f" stroke-width=".7"/>');
+const PHONE = svg('<rect x="-2.6" y="-4.1" width="5.2" height="8.2" rx="1.1" fill="#18223f" stroke="#f4f8ff" stroke-width=".9"/><circle cx="1" cy="-2.2" r=".9" fill="#8fd8ff"/>');
+const HAIR = '<path class="sb-hair" style="fill:#3a2a22" d="M-3.4 -5.8 Q-9 -5 -7.8 1.2 Q-5.8 -1.4 -3 -2.4Z"/>'; // 隊友的馬尾
+// 隊友轉身用的正面：頭（原點在脖子）與全身（人物框座標，一腳微抬像跨步），水瓶抱在胸前
+const FRONT_FACE = (x, y) => `<circle class="sb-skin-f" cx="${x}" cy="${y}" r="4.3"/>${line('sb-cap', `M${x - 4.4} ${y - 0.8} Q${x - 4} ${y - 5.2} ${x} ${y - 5.2} Q${x + 4} ${y - 5.2} ${x + 4.4} ${y - 0.8}Z`)}`
+  + `${line('sb-brim', `M${x - 3} ${y - 1.2} L${x + 3} ${y - 1.2}`)}<circle class="sb-eye" cx="${x - 1.6}" cy="${y + 0.9}" r=".65"/><circle class="sb-eye" cx="${x + 1.6}" cy="${y + 0.9}" r=".65"/>`;
+const FRONT_HEAD = line('sb-skin-d', 'M0 0 L.4 -3') + '<path class="sb-hair" style="fill:#3a2a22" d="M3.6 -5.6 Q7.4 -3.4 5.6 1.6 Q4.6 -1.6 2.8 -2.4Z"/>' + FRONT_FACE(0.4, -4.8);
+const FACE_ON = `<g class="sb-face-on">${limb('short', 4.4, 2.9, 'M18.2 26.6 L17.4 45.6')}${limb('short', 4.4, 2.9, 'M21.8 26.6 L23 44.4')}${line('sb-shoe', 'M16.4 46.4 L18 46.4')}${line('sb-shoe', 'M22.6 45.2 L24.2 45.2')}
+  <path class="sb-shorts" d="M16.4 27 L16.6 23.6 L23.4 23.6 L23.6 27Z"/><path class="sb-vest" d="M16.4 24.4 L15.6 17.6 L17.6 15.4 L22.4 15.4 L24.4 17.6 L23.6 24.4Z"/>
+  <path class="sb-hair" style="fill:#3a2a22" d="M23.6 9 Q27.4 11.2 25.6 16.2 Q24.6 13 22.8 12.2Z"/>${line('sb-skin-d', 'M20 15.4 L20 12')}${FRONT_FACE(20, 10.6)}
+  ${limb('skin', 2.9, 1.8, 'M16.4 17.6 L15 22.4 L18.6 23')}${limb('skin', 2.9, 1.8, 'M23.6 17.6 L25 22.4 L21.4 23')}<g class="sb-held2" transform="translate(20 21.6)">${BOTTLE}</g><circle class="sb-skin-f" cx="18.6" cy="23" r="1.7"/><circle class="sb-skin-f" cx="21.4" cy="23" r="1.7"/></g>`;
+function rig(cls, who) {
+  const crew = who === 'crew';
+  const sleeve = crew ? '<path class="sb-sleeve-d" stroke-width="4" d="M0 0 L0 3.4"/><path class="sb-sleeve" stroke-width="2.6" transform="translate(.55 -.45)" d="M0 0 L0 3.4"/>' : '';
+  const arm = (side, far) => bone(`u${side}`, far ? 0.2 : 0.8, -9.4, svg(arm0(ARM_UP) + sleeve)
+    + bone(`f${side}`, 0, 6.4, svg(arm0(ARM_LOW)) + (far ? '' : bone('item', 0, 6.6, `<g class="sb-held">${BOTTLE}</g>${crew ? '' : `<g class="sb-phone">${PHONE}</g>`}`)) + `<circle class="sb-skin-f" cx="0" cy="6.6" r="1.7"/>`), far ? ' sb-far' : '');
+  // 隊友穿長褲，大腿小腿都是褲子
+  const shin = crew ? limb('short', 4.2, 2.7, 'M0 0 L0 9.9') : limb('skin', 3.5, 2.2, 'M0 0 L0 9.9') + line('sb-reflect', 'M-1.5 6.1 L1.5 6.1'); // 腳踝反光帶，和跑步圖一樣
+  const legs = (side, far) => bone(`t${side}`, 0, 0, svg(limb('skin', 3.5, 2.2, 'M0 0 L0 9.9') + limb('short', 5.2, 3.2, crew ? 'M0 0 L0 9.9' : 'M0 0 L0 6'))
+    + bone(`k${side}`, 0, 9.9, svg(shin) + bone(`s${side}`, 0, 9.9, svg(line('sb-shoe', 'M-.6 0 L3.6 0') + line('sb-sole', 'M-1 1.3 L3.8 1.3')))), far ? ' sb-far' : '');
+  const chest = line('sb-shorts', 'M-3.1 1.9 L-2.9 -2.8 L3.1 -2.6 L2.8 1.6Z') + line('sb-vest', 'M-2.9 -1.9 L-3.3 -6.6 L-2.6 -10.3 L.4 -11.4 L3 -10.2 L4 -6.6 L3 -1.7Z')
+    + line('sb-vest-d', 'M-2.9 -1.9 L-3.3 -6.6 L-2.6 -10.3 L-.9 -7.2 L-.5 -3.6 L1 -1.8Z') + (crew ? '' : line('sb-stripe', 'M-3 -5.5 L3.7 -5.7') + line('sb-reflect sb-sash', 'M-2.2 -9.7 L3.5 -3.3'));
+  const waist = crew ? '' : bone('waist', -2.6, -2.4, `<g class="sb-stowed">${BOTTLE}</g>`);
+  return `<span class="${cls} sb-rig sb-rig-${who}"><svg viewBox="0 0 40 48" focusable="false">${crew ? '<g class="sb-walk"><g class="sb-side-on"><g class="sb-flip-crew">' : ''}${bone('hip', 18, 26.4, legs('F', true) + legs('N', false)
+    + bone('torso', 0, 0, arm('F', true) + waist + svg(chest) + bone('head', 0.4, -11, crew ? `<g class="sb-head-side">${head('M0 0 L.4 -4.8', 0.4, -4.8, 0)}${HAIR}</g><g class="sb-head-front">${FRONT_HEAD}</g>` : head('M0 0 L.4 -4.8', 0.4, -4.8, 0)) + arm('N', false)))}${crew ? `</g></g>${FACE_ON}</g>` : ''}</svg></span>`;
+}
+const ARM_UP = 'M0 0 L0 6.4';
+const ARM_LOW = 'M0 0 L0 6.6';
+function arm0(d) { return limb('skin', 2.9, 1.8, d); }
+
 // 人物的框是 38×46，頭燈、背後紅燈、光束的位置都以這個框計算
 const figure = (art, more = '') => `<span class="sb-fig" aria-hidden="true"><span class="sb-shadow"></span><span class="sb-beam-fade"><span class="sb-beam"></span></span>`
   + `<svg viewBox="0 0 40 48" focusable="false">${art}</svg>${STRIP}${more}${img('umbrella', 'sb-umbrella')}<i class="sb-headlamp"></i><i class="sb-backlight"></i></span>`;
@@ -201,9 +250,9 @@ export function buildStage({ tone, width, car }) {
     <div class="sb-scenery sb-mid" aria-hidden="true"><div class="sb-posts">${LAMP}${LAMP}</div>${carArt(car)}</div>
     <div class="sb-evening" aria-hidden="true"></div>
     <div class="sb-scenery sb-front">
-      <div class="sb-walker sb-crew" aria-hidden="true"><span class="sb-shadow"></span>${img('crew')}</div>
+      <div class="sb-walker sb-crew" aria-hidden="true" data-off><span class="sb-shadow"></span>${rig('sb-crew-rig', 'crew')}</div>
       <div class="sb-walker sb-buddy" aria-hidden="true">${figure(RUNNING)}</div>
-      <button type="button" class="sb-runner" data-cheer="sb-cheered" data-act="run" aria-label="幫跑者加油"><span class="sb-cheer" aria-live="polite"></span><span class="sb-say" aria-hidden="true"></span>${figure(RUNNING + DRINKING, `${img('photo', 'sb-photo')}<i class="sb-flash"></i>`)}</button>
+      <button type="button" class="sb-runner" data-cheer="sb-cheered" data-act="run" aria-label="幫跑者加油"><span class="sb-cheer" aria-live="polite"></span><span class="sb-say" aria-hidden="true"></span>${figure(RUNNING, `${rig('sb-drinking', 'me')}${rig('sb-photo', 'me')}<i class="sb-flash"></i>`)}</button>
       <div class="sb-dog" aria-hidden="true"><span class="sb-shadow"></span>${img('dog')}${img('dog#b')}<span class="sb-say"></span></div>
     </div>
     <div class="sb-rain" aria-hidden="true"><i></i><i></i></div>

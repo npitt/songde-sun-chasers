@@ -1,6 +1,6 @@
 // 由 experiments/blender-sea/tools/publish.cjs 產生，不要手改；圖檔或對照表有變動就重跑該指令。
 // file 是相對於網站根目錄的路徑；sw.js 清除舊圖時也以本檔出現的檔名為準。
-export const BUILD_9ce78df5 = true; // 版本標記，見 publish.cjs
+export const BUILD_83049187 = true; // 版本標記，見 publish.cjs
 export const IMAGES = {
   'blocks': { file: 'img/hero/blocks.04d83fd3.webp', bytes: 6434 },
   'blocks-sunrise': { file: 'img/hero/blocks-sunrise.189c737b.webp', bytes: 6190 },
@@ -14,13 +14,11 @@ export const IMAGES = {
   'cloud-b-sunrise': { file: 'img/hero/cloud-b-sunrise.5b7e8f3f.webp', bytes: 7396 },
   'cloud-c': { file: 'img/hero/cloud-c.26222882.webp', bytes: 4118 },
   'cloud-c-sunrise': { file: 'img/hero/cloud-c-sunrise.bc1a57a0.webp', bytes: 4812 },
-  'crew': { file: 'img/hero/crew.ef3f9353.svg', bytes: 3269 },
   'dog': { file: 'img/hero/dog.2ae8d565.svg', bytes: 3410 },
   'fields-desktop': { file: 'img/hero/fields-desktop.39502851.webp', bytes: 33580 },
   'fields-mobile': { file: 'img/hero/fields-mobile.38a29ad3.webp', bytes: 15944 },
   'headland-desktop': { file: 'img/hero/headland-desktop.429e81df.webp', bytes: 17668 },
   'headland-mobile': { file: 'img/hero/headland-mobile.7ce4cb14.webp', bytes: 9184 },
-  'photo': { file: 'img/hero/photo.b7bd5e3a.svg', bytes: 2892 },
   'rail-desktop': { file: 'img/hero/rail-desktop.3580885c.webp', bytes: 14084 },
   'rail-mobile': { file: 'img/hero/rail-mobile.ed870aba.webp', bytes: 6514 },
   'ridge-far-desktop': { file: 'img/hero/ridge-far-desktop.d6d9df0b.webp', bytes: 15498 },
@@ -59,7 +57,7 @@ export const TONES = ['dawn', 'sunrise', 'day', 'sunset', 'dusk', 'night'];
 export const CARS = ['white', 'suv'];
 export const BREAKS = { west: 430, wide: 592 };
 
-/** 某時段、某視窗寬度、某台車需要的全部圖名（含狗、隊友、拍照、雨傘）。 */
+/** 某時段、某視窗寬度、某台車需要的全部圖名（含狗、雨傘）。 */
 export function setFor(tone, width, car) {
   const dawn = tone === 'dawn' || tone === 'sunrise'; // 破曉沿用日出的圖組
   const size = (from) => (width >= from ? 'desktop' : 'mobile');
@@ -71,5 +69,5 @@ export function setFor(tone, width, car) {
       ...sized(['headland', 'sea', 'ripple', 'shore'], BREAKS.wide), ...(tone === 'dawn' || tone === 'night' ? [] : ['sunglint']), // 破曉、夜晚不顯示日光倒影
       'surf-burst', 'surf-slap', 'surf-wave-a', 'surf-wave-b', 'surf-wash-a', 'surf-wash-b', 'surf-wash-c'];
   const body = car === 'white' ? ['white-body', 'white-gloss'] : ['car-body', dawn ? 'car-gloss-sunrise' : 'car-gloss'];
-  return [...scene, ...body, 'car-wheel', 'crew', 'dog', 'photo', 'umbrella'];
+  return [...scene, ...body, 'car-wheel', 'dog', 'umbrella'];
 }

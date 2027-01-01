@@ -19,7 +19,7 @@ const TONES = ['dawn', 'sunrise', 'day', 'sunset', 'dusk', 'night'];
 const CARS = ['white', 'suv']; // 與 sky.js 的 ?ride= 相同；suv 是藍車
 const BREAKS = { west: 430, wide: 592 }; // 橫幅換桌機圖的寬度：山景 430，海邊與路面 592
 
-/** 某時段、某視窗寬度、某台車需要的全部圖名（含狗、隊友、拍照、雨傘）。 */
+/** 某時段、某視窗寬度、某台車需要的全部圖名（含狗、雨傘）。 */
 function setFor(tone, width, car) {
   const dawn = tone === 'dawn' || tone === 'sunrise'; // 破曉沿用日出的圖組
   const size = (from) => (width >= from ? 'desktop' : 'mobile');
@@ -31,7 +31,7 @@ function setFor(tone, width, car) {
       ...sized(['headland', 'sea', 'ripple', 'shore'], BREAKS.wide), ...(tone === 'dawn' || tone === 'night' ? [] : ['sunglint']), // 破曉、夜晚不顯示日光倒影
       'surf-burst', 'surf-slap', 'surf-wave-a', 'surf-wave-b', 'surf-wash-a', 'surf-wash-b', 'surf-wash-c'];
   const body = car === 'white' ? ['white-body', 'white-gloss'] : ['car-body', dawn ? 'car-gloss-sunrise' : 'car-gloss'];
-  return [...scene, ...body, 'car-wheel', 'crew', 'dog', 'photo', 'umbrella'];
+  return [...scene, ...body, 'car-wheel', 'dog', 'umbrella'];
 }
 
 /** 來源圖檔，依圖名（不含副檔名）排序。 */
@@ -65,7 +65,7 @@ function moduleSource(images) {
     `export const CARS = ${list(CARS)};`,
     `export const BREAKS = { west: ${BREAKS.west}, wide: ${BREAKS.wide} };`,
     '',
-    '/** 某時段、某視窗寬度、某台車需要的全部圖名（含狗、隊友、拍照、雨傘）。 */',
+    '/** 某時段、某視窗寬度、某台車需要的全部圖名（含狗、雨傘）。 */',
     `export ${setFor}`,
     '',
   ].join('\n');
@@ -124,6 +124,9 @@ function main() {
   const images = sources();
   const problems = [];
 
+  // 新版不再下載、但發布目錄多留一版的圖：舊 Service Worker 裡的舊版程式還會要它們，少了會退回舊橫幅。下一版可刪（連同這個清單）
+  const RETIRED = ['crew', 'photo'];
+  const retired = RETIRED.map((name) => images.get(name)).filter(Boolean);
   const used = new Set(TONES.flatMap((tone) => CARS.flatMap((car) => [0, BREAKS.west, BREAKS.wide].flatMap((w) => setFor(tone, w, car)))));
   const absent = [...used].filter((name) => !images.has(name));
   if (absent.length) throw new Error(`對照表用到但找不到的圖：${absent.join('、')}`);
@@ -131,7 +134,7 @@ function main() {
   for (const name of [...images.keys()]) if (!used.has(name)) { console.warn(`略過：沒有任何時段用到 ${name}`); images.delete(name); }
 
   const out = path.join(DOCS, OUT);
-  const wanted = new Map([...images.values()].map(({ file, body }) => [path.basename(file), body]));
+  const wanted = new Map([...images.values(), ...retired].map(({ file, body }) => [path.basename(file), body]));
   const existing = fs.existsSync(out) ? fs.readdirSync(out) : [];
   const stale = existing.filter((file) => !wanted.has(file));
   const changed = [...wanted].filter(([file, body]) => !existing.includes(file) || !body.equals(fs.readFileSync(path.join(out, file))));

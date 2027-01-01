@@ -54,6 +54,17 @@ function tools() {
     parts: () => [...root().querySelectorAll('.sb-scene')].map((el) => el.dataset.tone),
     feet: () => T.q('.sb-runner .sb-fig').getBoundingClientRect().bottom - root().getBoundingClientRect().bottom,
   };
+  /** 逐格撥時間前先把停靠的骨架建出來：先暫停收起的鬧鐘，再讓打開的鬧鐘響完，等該畫的骨架都畫出來。 */
+  T.openRigs = async () => {
+    const scene = root();
+    const marks = scene.getAnimations().filter((a) => a.id === 'sb-close' || a.id === 'sb-open');
+    if (!marks.length) return;
+    for (const a of marks) if (a.id === 'sb-close') a.pause();
+    for (const a of marks) if (a.id === 'sb-open' && a.playState !== 'finished') a.finish();
+    const waiting = () => [...scene.querySelectorAll('.sb-rig:not([data-off])')].some((el) => !el.closest('[data-off]') && el.querySelector('svg').style.display === 'none');
+    for (let i = 0; i < 120 && waiting(); i += 1) await new Promise((r) => requestAnimationFrame(r));
+    if (waiting()) throw new Error('骨架沒有建出來');
+  };
   window.T = T;
 }
 function seeded(seed) {
@@ -70,8 +81,8 @@ function seeded(seed) {
  * 開首頁。query 接在 ?mock=1&hero=new&role=none 後面；raw 指定整段查詢字串。
  * before(context, page) 在開頁前掛路由或初始化腳本。wait：'scene' 等新橫幅蓋上，'sky' 只等天色畫好。
  */
-async function open({ query = '', raw, time = at('12:00'), width = 390, height = 844, reduced = false, before: prepare, wait = 'scene', off = false } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion: reduced ? 'reduce' : 'no-preference' });
+async function open({ query = '', raw, time = at('12:00'), width = 390, height = 844, reduced = false, before: prepare, wait = 'scene', off = false, scale = 1 } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', deviceScaleFactor: scale, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const external = [];
   await routeContext(context, { external });
   if (off) await context.route('**/docs/index.html*', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: INDEX.replace('data-scene="sea"', 'data-scene="off"') }));
@@ -120,8 +131,9 @@ const setHidden = (page, hidden) => page.evaluate((value) => {
 }, hidden);
 const toneIs = (page, tone) => page.waitForFunction((name) => window.T.tone() === name, tone);
 /** 逐格看完這一圈。 */
-const sample = (page, step = 0.2) => page.evaluate((gap) => {
+const sample = (page, step = 0.2) => page.evaluate(async (gap) => {
   const { T } = window;
+  await T.openRigs();
   const duration = T.duration();
   const width = document.querySelector('main .hero').clientWidth;
   const frames = [];
@@ -630,7 +642,14 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       const pose = stop === 'drink' ? 'drinking' : 'photo';
       const posing = frames.filter((f) => f[pose] === 1 && f.running === 0);
       assert.ok(posing.length > 30);
-      assert.equal(new Set(posing.map((f) => f.runner)).size, 1, '擺姿勢時不動');
+      assert.ok(frames.every((f) => (f[pose] === 1) === (f.running === 0)), '姿勢和跑步圖剛好二選一');
+      // 停住（位置不變）的那一段：4 秒
+      const parked = posing.filter((f) => Math.abs(f.runner - posing[Math.floor(posing.length / 2)].runner) < 0.005);
+      const [arrive, leave] = [parked[0].t, parked.at(-1).t];
+      assert.ok(Math.abs(leave - arrive - 4) <= 0.21, `停了 ${leave - arrive} 秒`);
+      // 換上與換回的時刻：停妥前 0.35 秒、起步後 0.1 秒（取樣 0.1 秒）
+      assert.ok(Math.abs(arrive - posing[0].t - 0.35) <= 0.11 && Math.abs(posing.at(-1).t - leave - 0.1) <= 0.11, `停妥 ${arrive}、起步 ${leave}，姿勢 ${posing[0].t}～${posing.at(-1).t}`);
+      assert.equal(posing.at(-1).t - posing[0].t < posing.length * 0.1, true, '中間沒有斷掉');
       assert.ok(seen(posing[0].runner, width, 38) && posing[0].runner + 38 <= width);
       assert.equal(frames.some((f) => f[stop === 'drink' ? 'photo' : 'drinking'] > 0), false);
       assert.equal(frames.some((f) => f.flash > 0.5), stop === 'photo');
@@ -1710,6 +1729,579 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       assert.ok((await sample(page, 0.2)).frames.some((f) => seen(f.car, b.width, 84)), '車還在這一圈');
     });
   });
+
+  // ── 停靠的骨架：遞水、喝水、拍照 ──
+  /**
+   * 逐格撥時間，收下停靠附近每一刻的畫面。位置相對各自人物框（隊友走路的位移另外扣掉，記在 walk）。
+   * from、to 是停妥與起步的時刻（由跑者位置不動的那一段量出）。
+   */
+  const rigRows = (page, gap = 0.02) => page.evaluate(async (step) => {
+    const { T } = window;
+    await T.openRigs();
+    const root = T.q('.sb-runner').closest('.sb');
+    const anims = root.getAnimations({ subtree: true }).filter((a) => !a.transitionProperty && a.effect.target !== root && !a.id);
+    const runner = T.q('.sb-runner');
+    const crewBox = T.q('.sb-crew');
+    const at = (t) => { for (const a of anims) { a.pause(); a.currentTime = t * 1000; } };
+    const duration = T.duration();
+    // 停妥的時段
+    const xs = [];
+    for (let t = 0; t < duration; t += 0.05) { at(t); xs.push([t, T.x('.sb-runner')]); }
+    const runs = [];
+    for (let i = 1, start = 0; i <= xs.length; i += 1) {
+      if (i === xs.length || Math.abs(xs[i][1] - xs[start][1]) > 0.005) { runs.push([xs[start][0], xs[i - 1][0], xs[start][1]]); start = i; }
+    }
+    const width = document.querySelector('main .hero').clientWidth;
+    const still = runs.filter(([a, b, x]) => b - a > 3.5 && x > -30 && x < width)[0];
+    if (!still) return { still: null };
+    // 停妥與起步的精確時刻：由拍照、喝水層的出現消失與停住時段推得
+    const from = still[0];
+    const inJog = (el) => {
+      const jog = el.closest('.sb-jog');
+      if (!jog) return true;
+      const b = jog.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return r.left + r.width / 2 >= b.left && r.left + r.width / 2 <= b.right;
+    };
+    const shown = (el) => el.getBoundingClientRect().width > 0 && T.opacity(el) > 0.5 && inJog(el);
+    const centre = (el, o) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2 - o.left, r.top + r.height / 2 - o.top]; };
+    const body = (fig, walk) => {
+      const o = fig.getBoundingClientRect();
+      const heads = [];
+      const hands = [];
+      for (const c of fig.querySelectorAll('circle.sb-skin-f')) {
+        if (!shown(c)) continue;
+        const [x, y] = centre(c, o);
+        (c.getAttribute('r') === '4.3' ? heads : hands).push([x - walk, y]);
+      }
+      return { heads, hands };
+    };
+    const rows = [];
+    for (let t = from - 4; t < from + 6; t += step) {
+      at(t);
+      const crewAlpha = T.opacity(crewBox);
+      const walkEl = crewBox.querySelector('.sb-walk');
+      const walk = walkEl ? new DOMMatrix(getComputedStyle(walkEl).transform).e * 0.95 : 0;
+      // 水瓶相對所屬人物是不是亮著（隊友整個淡入淡出時，水瓶跟著淡，仍算一個）
+      const bottles = [...root.querySelectorAll('.sb-held, .sb-held2, .sb-stowed')].filter((el) => {
+        const owner = el.closest('.sb-crew, .sb-runner');
+        const whole = T.opacity(owner);
+        return whole > 0 && el.getBoundingClientRect().width > 0 && T.opacity(el) / whole > 0.5;
+      }).map((el) => { const [x, y] = centre(el, root.getBoundingClientRect()); return { who: el.closest('.sb-crew') ? 'crew' : 'me', kind: el.classList[0], x, y }; });
+      const car = T.q('.sb-car').getBoundingClientRect();
+      const figure = crewBox.getBoundingClientRect();
+      const flip = crewBox.querySelector('.sb-flip-crew');
+      rows.push({
+        t, u: t - from, bottles, crewAlpha, walk,
+        me: body(runner, 0), crew: body(crewBox, walk),
+        flip: flip ? new DOMMatrix(getComputedStyle(flip).transform).a : null,
+        sideOn: T.opacity(crewBox.querySelector('.sb-side-on')) / (crewAlpha || 1),
+        faceOn: T.opacity(crewBox.querySelector('.sb-face-on')) / (crewAlpha || 1),
+        rig: Math.max(T.opacity(runner.querySelector('.sb-drinking')), T.opacity(runner.querySelector('.sb-photo'))),
+        run: Math.max(...[...runner.querySelectorAll('.sb-running')].map((el) => (getComputedStyle(el).display === 'none' ? 0 : T.opacity(el)))),
+        runnerX: T.x('.sb-runner'), carX: car.left, crewCentre: figure.left + walk + figure.width / 2, carLeft: car.left, carRight: car.right,
+        phone: [...runner.querySelectorAll('.sb-phone')].filter((el) => T.opacity(el) > 0.5 && el.getBoundingClientRect().width > 0).length,
+      });
+    }
+    return { still: [still[0], still[1]], rows };
+  }, gap);
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  /** 相隔 0.1 秒（rows 取樣 0.02 秒）的頭與手最大位移。 */
+  const jumps = (rows, who, include) => {
+    const worst = { head: { d: 0 }, hand: { d: 0 } };
+    for (let i = 5; i < rows.length; i += 1) {
+      const [a, b] = [rows[i - 5], rows[i]];
+      if (!include(a) || !include(b)) continue;
+      const head = a[who].heads.length && b[who].heads.length ? dist(a[who].heads[0], b[who].heads[0]) : 0;
+      const hand = Math.max(0, ...b[who].hands.map((p) => (a[who].hands.length ? Math.min(...a[who].hands.map((q) => dist(p, q))) : 0)));
+      if (head > worst.head.d) worst.head = { d: Number(head.toFixed(2)), u: Number(b.u.toFixed(2)) };
+      if (hand > worst.hand.d) worst.hand = { d: Number(hand.toFixed(2)), u: Number(b.u.toFixed(2)) };
+    }
+    return worst;
+  };
+  const AID = '&event=aid&stop=aid&extra=none';
+  for (const [width, ride, tone] of [[390, 'suv', 'day'], [390, 'white', 'night'], [1280, 'suv', 'night'], [1280, 'white', 'day']]) {
+    test(`遞水（${width} ${ride} ${tone}）：隊友在場任一刻剛好一個水瓶；隊友拿 → 重合時換給跑者 → 喝完重合時換回`, () => using({ query: `&tone=${tone}&ride=${ride}${AID}`, width }, async ({ page }) => {
+      const { rows } = await rigRows(page);
+      const present = rows.filter((r) => r.crewAlpha > 0);
+      assert.ok(present.length > 300, `隊友在場的取樣 ${present.length}`);
+      const wrong = present.filter((r) => r.bottles.length !== 1).map((r) => `${r.u.toFixed(2)}: ${r.bottles.map((b) => `${b.who}.${b.kind}`).join('+') || '沒有'}`);
+      assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} 格不是剛好一個`);
+      const owners = present.map((r) => r.bottles[0].who);
+      assert.deepEqual(owners.filter((w, i) => w !== owners[i - 1]), ['crew', 'me', 'crew']);
+      for (let i = 1; i < present.length; i += 1) {
+        const [a, b] = [present[i - 1], present[i]];
+        if (a.bottles[0].who === b.bottles[0].who) continue;
+        const gap = Math.hypot(a.bottles[0].x - b.bottles[0].x, a.bottles[0].y - b.bottles[0].y);
+        assert.ok(gap <= 2.5, `換手時兩邊的水瓶差 ${gap.toFixed(1)}px（u=${b.u.toFixed(2)}）`);
+        assert.ok(b.rig === 1 && b.u > 0 && b.u < 4, '換手在停留的 4 秒內');
+      }
+    }));
+
+    test(`遞水（${width} ${ride} ${tone}）：隊友從車旁淡入走出、走回淡出；轉身不壓扁；骨架時段正確`, () => using({ query: `&tone=${tone}&ride=${ride}${AID}`, width }, async ({ page }) => {
+      const { rows, still } = await rigRows(page);
+      assert.ok(Math.abs(still[1] - still[0] - 4) <= 0.11, `停留 ${still[1] - still[0]} 秒`);
+      const present = rows.filter((r) => r.crewAlpha > 0);
+      for (let i = 1; i < rows.length; i += 1) assert.ok(Math.abs(rows[i].crewAlpha - rows[i - 1].crewAlpha) <= 0.1, `隊友突然${rows[i].crewAlpha > rows[i - 1].crewAlpha ? '出現' : '消失'} u=${rows[i].u.toFixed(2)}`);
+      for (const edge of [present[0], present.at(-1)]) {
+        assert.ok(edge.crewCentre > edge.carLeft - 6 && edge.crewCentre < edge.carRight + 6, `出現／消失時不在車旁：人 ${edge.crewCentre}、車 ${edge.carLeft}～${edge.carRight}`);
+      }
+      const walked = Math.max(...present.map((r) => r.walk)) - Math.min(...present.map((r) => r.walk));
+      assert.ok(walked > 30, `走了 ${walked}px`);
+      // 走路最快是走回那段：36px、0.87 秒、起停緩衝，約 62px/秒；每秒 30 格，一格最多約 2.1px
+      for (let i = 1; i < present.length; i += 1) assert.ok(Math.abs(present[i].walk - present[i - 1].walk) <= 2.2, `隊友瞬移 u=${present[i].u.toFixed(2)}：${(present[i].walk - present[i - 1].walk).toFixed(1)}px`);
+      assert.deepEqual([...new Set(present.map((r) => r.flip))].sort(), [-1, 1], 'scaleX 只有 -1、1');
+      for (let i = 0; i < present.length; i += 1) {
+        const r = present[i];
+        assert.equal(Math.round(r.sideOn) + Math.round(r.faceOn), 1, `側身與正面剛好一組 u=${r.u.toFixed(2)}`);
+        if (i && r.flip !== present[i - 1].flip) assert.ok(r.faceOn > 0.9 && present[i - 1].faceOn > 0.9, '翻面藏在正面那一段裡');
+      }
+      // 停妥前 0.35 秒換上骨架、起步後 0.1 秒換回；任一刻跑者都看得到，而且只有一套
+      assert.ok(rows.every((r) => r.rig + r.run === 1), '跑者看不到或兩套重疊');
+      assert.ok(rows.every((r) => r.me.heads.length === 1), '跑者的頭不是剛好一顆');
+      const posing = rows.filter((r) => r.rig === 1);
+      assert.ok(Math.abs(posing[0].u + 0.35) <= 0.07 && Math.abs(posing.at(-1).u - 4.1) <= 0.07, `骨架 ${posing[0].u}～${posing.at(-1).u}`);
+      const parked = rows.filter((r) => r.u > 0.05 && r.u < 3.95);
+      assert.ok(parked.every((r) => Math.abs(r.runnerX - parked[0].runnerX) < 0.01), '停妥到起步之間位置不變');
+    }));
+  }
+
+  for (const [kind, tone] of [['drink', 'day'], ['photo', 'night']]) {
+    test(`${kind === 'drink' ? '自己喝水' : '拍照'}：${kind === 'drink' ? '水瓶從後腰拿出、放回，任一刻剛好一個' : '只有手機、沒有水瓶'}；隊友不出場`, () => using({ query: `&tone=${tone}&ride=suv&event=none&stop=${kind}&extra=none` }, async ({ page }) => {
+      const { rows } = await rigRows(page);
+      const posing = rows.filter((r) => r.rig === 1);
+      assert.ok(posing.length > 200);
+      if (kind === 'drink') {
+        assert.deepEqual(posing.filter((r) => r.bottles.length !== 1).map((r) => r.u.toFixed(2)).slice(0, 5), []);
+        const order = posing.map((r) => r.bottles[0].kind);
+        assert.deepEqual(order.filter((k, i) => k !== order[i - 1]), ['sb-stowed', 'sb-held', 'sb-stowed']);
+        for (let i = 1; i < posing.length; i += 1) {
+          const [a, b] = [posing[i - 1].bottles[0], posing[i].bottles[0]];
+          if (a.kind !== b.kind) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) <= 2.5, `拿出／放回時水瓶跳 ${Math.hypot(a.x - b.x, a.y - b.y).toFixed(1)}px`);
+        }
+      } else {
+        assert.ok(posing.every((r) => !r.bottles.length));
+        const phone = posing.map((r) => r.phone);
+        assert.deepEqual(phone.filter((k, i) => k !== phone[i - 1]), [0, 1, 0]);
+      }
+      assert.ok(rows.every((r) => r.rig + r.run === 1 && r.me.heads.length === 1));
+    }));
+  }
+
+  // 頭 ≤3px、手 ≤8px（相隔 0.1 秒，390 寬）。位置相對人物框；隊友走路的整體位移扣掉
+  for (const [name, query, who] of [['遞水的跑者', AID, 'me'], ['遞水的隊友', AID, 'crew'], ['自己喝水', '&event=none&stop=drink&extra=none', 'me'], ['拍照', '&event=none&stop=photo&extra=none', 'me']]) {
+    test(`動作連續（${name}）：相隔 0.1 秒頭 ≤3px、手 ≤8px`, () => using({ query: `&tone=day&ride=suv${query}` }, async ({ page }) => {
+      const { rows } = await rigRows(page);
+      const worst = jumps(rows, who, who === 'crew' ? (r) => r.crewAlpha > 0 : (r) => r.rig === 1);
+      assert.ok(worst.head.d > 0 && worst.hand.d > 0, '沒量到東西');
+      assert.ok(worst.head.d <= 3 && worst.hand.d <= 8, `頭 ${worst.head.d}px（u=${worst.head.u}）、手 ${worst.hand.d}px（u=${worst.hand.u}）`);
+    }));
+  }
+
+  test('跑步圖和骨架互換的瞬間不跳姿勢：步態不論停在哪一格，頭 ≤3px、手 ≤8px', async () => {
+    const report = [];
+    for (const kind of ['drink', 'photo', 'aid']) {
+      await using({ query: `&tone=day&ride=suv&event=${kind === 'aid' ? 'aid' : 'none'}&stop=${kind}&extra=none` }, async ({ page }) => {
+        const { still } = await rigRows(page, 0.5);
+        report.push(...await page.evaluate(async ({ from, name }) => {
+          const { T } = window;
+          const runner = T.q('.sb-runner');
+          const root = runner.closest('.sb');
+          const anims = root.getAnimations({ subtree: true }).filter((a) => !a.transitionProperty && a.effect.target !== root && !a.id);
+          const strip = anims.filter((a) => a.animationName === 'sb-strip');
+          const at = (t) => { for (const a of anims) if (a.animationName !== 'sb-strip') { a.pause(); a.currentTime = t * 1000; } };
+          const body = () => {
+            const o = runner.getBoundingClientRect();
+            const heads = []; const hands = [];
+            for (const c of runner.querySelectorAll('circle.sb-skin-f')) {
+              const r = c.getBoundingClientRect();
+              const jog = c.closest('.sb-jog')?.getBoundingClientRect();
+              if (!r.width || T.opacity(c) < 0.5 || (jog && (r.left + r.width / 2 < jog.left || r.left + r.width / 2 > jog.right))) continue;
+              (c.getAttribute('r') === '4.3' ? heads : hands).push([r.left + r.width / 2 - o.left, r.top + r.height / 2 - o.top]);
+            }
+            return { heads, hands };
+          };
+          const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+          return [['換上骨架', from - 0.35 + 0.02, from - 0.35 - 0.02], ['換回跑步', from + 4.1 - 0.02, from + 4.1 + 0.02]].map(([edge, rigAt, runAt]) => {
+            at(rigAt);
+            const rig = body();
+            at(runAt);
+            const worst = { edge: `${name} ${edge}`, head: 0, hand: 0 };
+            for (let k = 0; k < 12; k += 1) {
+              for (const a of strip) { a.pause(); a.currentTime = (k + 0.5) * 72.5; }
+              const run = body();
+              worst.head = Math.max(worst.head, Number(d(rig.heads[0], run.heads[0]).toFixed(1)));
+              worst.hand = Math.max(worst.hand, Number(Math.max(...rig.hands.map((h) => Math.min(...run.hands.map((q) => d(h, q))))).toFixed(1)));
+            }
+            return worst;
+          });
+        }, { from: still[0], name: kind }));
+      });
+    }
+    assert.equal(report.length, 6);
+    assert.deepEqual(report.filter((r) => r.head > 3 || r.hand > 8), []);
+  });
+
+  // 不撥時間、讓它自己播：骨架的建立與收起走真正的鬧鐘
+  const live = (page, until) => page.evaluate(async (limit) => {
+    const { T } = window;
+    const root = T.q('.sb-runner').closest('.sb');
+    const runner = T.q('.sb-runner');
+    const crew = T.q('.sb-crew');
+    const log = [];
+    const lapAnim = runner.getAnimations()[0];
+    while ((lapAnim.currentTime ?? 0) / 1000 < limit && runner.getAnimations()[0] === lapAnim) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const drawn = (el) => !el.closest('[data-off]') && el.querySelector('svg').style.display !== 'none';
+      const rigs = [...runner.querySelectorAll('.sb-rig')].filter((el) => T.opacity(el) > 0.5);
+      const runSeen = [...runner.querySelectorAll('.sb-running')].some((el) => getComputedStyle(el).display !== 'none' && T.opacity(el) > 0.5);
+      const alpha = T.opacity(crew);
+      log.push({
+        t: lapAnim.currentTime / 1000,
+        seen: runSeen || rigs.some(drawn),
+        crew: alpha > 0.02 && drawn(crew.querySelector('.sb-rig')) ? 1 : alpha > 0.02 ? -1 : 0,
+        bottles: alpha > 0.02 ? [...root.querySelectorAll('.sb-held, .sb-held2, .sb-stowed')].filter((el) => el.getBoundingClientRect().width > 0 && T.opacity(el) / (T.opacity(el.closest('.sb-crew, .sb-runner')) || 1) > 0.5 && T.opacity(el.closest('.sb-crew, .sb-runner')) > 0).length : null,
+        boneAnims: [...root.querySelectorAll('[data-b]')].reduce((n, el) => n + el.getAnimations().length, 0),
+        painted: [...root.querySelectorAll('.sb-rig')].filter(drawn).length,
+      });
+    }
+    return log;
+  }, until);
+  for (const width of [390, 1280]) {
+    test(`實際播放（${width}）：跑者一直看得到、隊友出場就有骨架與一個水瓶；停靠以外沒有骨架動畫、不繪製`, () => using({ query: `&tone=day&ride=suv${AID}`, width }, async ({ page }) => {
+      const rate = await page.context().newCDPSession(page);
+      await rate.send('Animation.enable');
+      await rate.send('Animation.setPlaybackRate', { playbackRate: 3 });
+      const log = await live(page, 17);
+      assert.ok(log.length > 100, `${log.length}`);
+      assert.deepEqual(log.filter((f) => !f.seen).map((f) => f.t.toFixed(2)).slice(0, 5), [], '跑者消失');
+      assert.deepEqual(log.filter((f) => f.crew === -1).map((f) => f.t.toFixed(2)).slice(0, 5), [], '隊友出場時骨架還沒畫');
+      assert.ok(log.some((f) => f.crew === 1));
+      assert.deepEqual(log.filter((f) => f.bottles !== null && f.bottles !== 1).map((f) => `${f.t.toFixed(2)}:${f.bottles}`).slice(0, 5), []);
+      // 開場與收起之後：沒有 [data-b] 動畫、沒有畫出任何骨架
+      const early = log.filter((f) => f.t < 2.5);
+      const late = log.filter((f) => f.t > 15.5);
+      assert.ok(early.length && late.length && log.some((f) => f.boneAnims > 10 && f.painted >= 2));
+      for (const f of [...early, ...late]) assert.deepEqual([f.boneAnims, f.painted], [0, 0], `t=${f.t.toFixed(2)}`);
+    }));
+  }
+
+  test('不停靠的圈沒有任何骨架動畫與繪製', () => using({ query: '&tone=night&ride=suv&event=car&extra=none' }, async ({ page }) => {
+    const state = await page.evaluate(() => {
+      const root = window.T.q('.sb-runner').closest('.sb');
+      return {
+        anims: [...root.querySelectorAll('[data-b]')].reduce((n, el) => n + el.getAnimations().length, 0),
+        marks: root.getAnimations().filter((a) => a.id === 'sb-open' || a.id === 'sb-close').length,
+        painted: [...root.querySelectorAll('.sb-rig')].filter((el) => el.checkVisibility() && el.querySelector('svg').checkVisibility() && window.T.opacity(el) > 0).length,
+      };
+    });
+    assert.deepEqual(state, { anims: 0, marks: 0, painted: 0 });
+  }));
+
+  /** 實際播放時逐格記下跑者目前那一套圖的頭頂、髖與雙腳（相對人物框）。 */
+  const figureLog = (page, until) => page.evaluate(async (limit) => {
+    const { T } = window;
+    const runner = T.q('.sb-runner');
+    const lap = runner.getAnimations()[0];
+    const log = [];
+    while ((lap.currentTime ?? 0) / 1000 < limit && runner.getAnimations()[0] === lap) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const o = runner.getBoundingClientRect();
+      const shown = (el) => {
+        if (T.opacity(el) < 0.5 || el.closest('svg').style.display === 'none') return false;
+        const jog = el.closest('.sb-jog');
+        if (!jog) return true;
+        // 跑步長圖：只有目前這一格在框裡
+        const b = jog.getBoundingClientRect();
+        const step = el.closest('.sb-step').getBoundingClientRect();
+        const x = step.left + step.width / 2;
+        return x >= b.left && x <= b.right;
+      };
+      const pick = (sel) => [...runner.querySelectorAll(sel)].filter(shown);
+      const head = pick('circle.sb-skin-f[r="4.3"]')[0];
+      const hips = pick('path.sb-skin[stroke-width="2.2"]').map((p) => { const s = p.getPointAtLength(0).matrixTransform(p.getScreenCTM()); return [s.x - o.left, s.y - o.top]; }).sort((a, b) => a[1] - b[1]);
+      const feet = pick('path.sb-shoe').map((p) => { const r = p.getBoundingClientRect(); return r.left + r.width / 2 - o.left; });
+      const rig = [...runner.querySelectorAll('.sb-rig')].some((el) => T.opacity(el) > 0.5 && el.querySelector('svg').style.display !== 'none');
+      log.push({ t: lap.currentTime / 1000, rig, top: head ? head.getBoundingClientRect().top - o.top : null, hip: hips[0] ?? null, feet });
+    }
+    return log;
+  }, until);
+  test('跑步圖↔骨架切換那一刻（390，喝水、拍照、遞水）：頭頂與髖的高度差 ≤1px，雙腳不突然同在身後', async () => {
+    const bad = [];
+    let switches = 0;
+    // 不同的亂數種子：停靠點不同，切換時跑步圖停在不同的格。三種停靠同時播，省時間
+    for (const seed of [3, 11, 29]) {
+      await Promise.all(['drink', 'photo', 'aid'].map((kind) => using({ query: `&tone=day&ride=suv&event=${kind === 'aid' ? 'aid' : 'none'}&stop=${kind}&extra=none`, before: (context, page) => page.addInitScript(seeded, seed) }, async ({ page }) => {
+          const log = await figureLog(page, kind === 'aid' ? 16 : 12);
+          assert.ok(log.every((f) => f.top !== null && f.hip && f.feet.length === 2), `${kind} 量不到人物`);
+          const behind = (f) => f.feet.every((x) => x < f.hip[0] - 2);
+          for (let i = 1; i < log.length; i += 1) {
+            const [a, b] = [log[i - 1], log[i]];
+            if (a.rig === b.rig) continue;
+            switches += 1;
+            const label = `${kind} 種子 ${seed} ${b.rig ? '換上骨架' : '換回跑步'}（${b.t.toFixed(2)} 秒）`;
+            const [top, hip] = [Math.abs(a.top - b.top), Math.abs(a.hip[1] - b.hip[1])];
+            if (top > 1 || hip > 1) bad.push(`${label}：頭頂差 ${top.toFixed(1)}、髖差 ${hip.toFixed(1)}`);
+            if (behind(b) && !behind(a)) bad.push(`${label}：雙腳突然同在身後`);
+          }
+        })));
+    }
+    assert.equal(switches, 18, '每一圈換上、換回各一次');
+    assert.deepEqual(bad, []);
+  });
+
+  test('開啟事件沒送到（sb-open 的結束事件被擋）：跑步圖照常，跑者不消失', () => using({
+    query: `&tone=day&ride=suv${AID}`,
+    before: (context, page) => page.addInitScript(() => {
+      const real = Object.getOwnPropertyDescriptor(Animation.prototype, 'onfinish');
+      window.__blocked = 0;
+      Object.defineProperty(Animation.prototype, 'onfinish', { ...real, set(handler) { if (this.id === 'sb-open') { window.__blocked += 1; return; } real.set.call(this, handler); } });
+    }),
+  }, async ({ page }) => {
+    assert.ok(await page.evaluate(() => window.__blocked) >= 2, '沒有擋到事件，測試無效');
+    const rate = await page.context().newCDPSession(page);
+    await rate.send('Animation.enable');
+    await rate.send('Animation.setPlaybackRate', { playbackRate: 3 });
+    const log = await live(page, 17);
+    assert.ok(log.some((f) => f.t > 7 && f.t < 10), '沒有播到停靠');
+    assert.deepEqual(log.filter((f) => !f.seen).map((f) => f.t.toFixed(2)).slice(0, 5), [], '跑者消失');
+  }));
+
+  // ── 遠側手：看不看得到用像素判斷（座標在短褲後面也算蓋住） ──
+  const ZOOM = 7; // 放大 7 倍截圖：整顆手掌約 300 像素
+  /** 只留要看的東西、背景塗純綠、遠側手臂塗洋紅。solo 是 'rig'、'rest'（拿掉遠側手臂的身體）、'arm'、'palm'。 */
+  const PROBE = `
+    .sb { background: #00ff00 !important; }
+    .sb-rig { filter: none !important; }
+    [data-probe] .sb * { visibility: hidden !important; }
+    [data-probe] .sb .solo, [data-probe] .sb .solo * { visibility: visible !important; }
+    [data-probe="rest"] .sb .far-arm, [data-probe="rest"] .sb .far-arm * { visibility: hidden !important; }
+    .far-arm path { stroke: #ff00ff !important; }
+    .far-arm circle { fill: #ff00ff !important; }`;
+  /** 撥到 t 秒，替 who 的骨架做記號；回傳截圖範圍與髖、面向。骨架沒畫出來時回傳 null。 */
+  const aim = (page, t, who) => page.evaluate(async ([seconds, name]) => {
+    const { T } = window;
+    await T.openRigs();
+    const root = document.querySelector('main .hero .sb');
+    window.__probe ??= root.getAnimations({ subtree: true }).filter((a) => !a.transitionProperty && a.effect.target !== root && !a.id);
+    for (const a of window.__probe) { a.pause(); a.currentTime = seconds * 1000; }
+    for (const el of root.querySelectorAll('.solo, .far-arm')) el.classList.remove('solo', 'far-arm');
+    const fig = T.q(name === 'crew' ? '.sb-crew' : '.sb-runner');
+    const rig = [...fig.querySelectorAll('.sb-rig')].find((el) => T.opacity(el) > 0.5 && el.querySelector('svg').style.display !== 'none');
+    if (!rig || (name === 'crew' && T.opacity(rig.querySelector('.sb-side-on')) < 0.5)) return null;
+    const arm = rig.querySelector('[data-b="uF"]');
+    arm.classList.add('far-arm');
+    rig.classList.add('solo');
+    const box = fig.getBoundingClientRect();
+    const hip = rig.querySelector('[data-b="tN"]').getScreenCTM();
+    const clip = { x: Math.floor(box.left) - 14, y: Math.floor(box.top) - 10, width: 70, height: 66 };
+    return {
+      clip, hipX: hip.e - clip.x, hipY: hip.f - clip.y,
+      facing: name === 'crew' ? Math.sign(new DOMMatrix(getComputedStyle(rig.querySelector('.sb-flip-crew')).transform).a) : 1,
+      holding: [...fig.querySelectorAll('.sb-held, .sb-held2')].some((el) => T.opacity(el) > 0.5),
+    };
+  }, [t, who]);
+  const solo = (page, mode) => page.evaluate((value) => {
+    const hero = document.querySelector('main .hero');
+    for (const el of hero.querySelectorAll('.solo')) el.classList.remove('solo');
+    const arm = hero.querySelector('.far-arm');
+    const target = value === 'palm' ? arm.querySelector('[data-b="fF"] > circle') : value === 'arm' ? arm : arm.closest('.sb-rig');
+    target.classList.add('solo');
+    hero.setAttribute('data-probe', value);
+  }, mode);
+  const shoot = async (page, clip) => (await page.screenshot({ clip })).toString('base64');
+  /** 量一格：palm 是看得到的手掌占整顆的比例，low 是其中落在腰以下的部分；behind 是凸出背後輪廓外的遠側手臂占整隻的比例。 */
+  const measure = async (page, view) => {
+    const shots = {};
+    for (const mode of ['rig', 'palm']) { await solo(page, mode); shots[mode] = await shoot(page, view.clip); }
+    await solo(page, 'rest');
+    shots.rest = await shoot(page, view.clip);
+    await solo(page, 'arm');
+    shots.arm = await shoot(page, view.clip);
+    // 手掌在完整身體裡看得到多少：身體全畫，只把手掌塗另一色（藍；人物身上沒有這個顏色）
+    await solo(page, 'rig');
+    await page.evaluate(() => document.querySelector('main .hero .far-arm [data-b="fF"] > circle').style.setProperty('fill', '#0000ff', 'important'));
+    shots.palmSeen = await shoot(page, view.clip);
+    await page.evaluate(() => { document.querySelector('main .hero .far-arm [data-b="fF"] > circle').style.removeProperty('fill'); document.querySelector('main .hero').removeAttribute('data-probe'); });
+    return page.evaluate(async ([data, info, zoom]) => {
+      const read = async (b64) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${b64}`;
+        await image.decode();
+        const g = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
+        g.drawImage(image, 0, 0);
+        return { d: g.getImageData(0, 0, image.width, image.height).data, w: image.width };
+      };
+      const [seen, palm, rest, arm, rig] = await Promise.all(['palmSeen', 'palm', 'rest', 'arm', 'rig'].map((k) => read(data[k])));
+      const magenta = (d, i) => d[i] > 180 && d[i + 1] < 90 && d[i + 2] > 180;
+      const blue = (d, i) => d[i] < 90 && d[i + 1] < 90 && d[i + 2] > 180;
+      const green = (d, i) => d[i] < 60 && d[i + 1] > 220 && d[i + 2] < 60;
+      let palmAll = 0; let palmSeen = 0; let palmLow = 0; let armAll = 0; let behind = 0;
+      for (let i = 0; i < seen.d.length; i += 4) {
+        const x = (i / 4) % seen.w;
+        const y = Math.floor(i / 4 / seen.w);
+        if (magenta(palm.d, i)) palmAll += 1;
+        if (blue(seen.d, i)) { palmSeen += 1; if (y > (info.hipY - 1) * zoom) palmLow += 1; }
+        if (magenta(arm.d, i)) armAll += 1;
+        // 背後：身體（不含遠側手臂）輪廓外、且在髖的後方
+        if (magenta(rig.d, i) && green(rest.d, i) && (x - info.hipX * zoom) * info.facing < 0) behind += 1;
+      }
+      return { palmAll, armAll, seen: palmSeen, palm: palmSeen / palmAll, low: palmLow / palmAll, behind: behind / armAll };
+    }, [shots, view, ZOOM]);
+  };
+  /** 停妥的秒數。 */
+  const arrivedAt = async (page) => (await rigRows(page, 0.5)).still[0];
+  const every = (from, to, step = 0.3) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => Number((from + i * step).toFixed(2)));
+  /** 逐一量指定的時刻（u 相對停妥）。 */
+  const probe = async (page, who, moments) => {
+    const from = await arrivedAt(page);
+    await page.addStyleTag({ content: PROBE });
+    const out = [];
+    for (const u of moments) {
+      const view = await aim(page, from + u, who);
+      if (!view) continue;
+      const m = await measure(page, view);
+      assert.ok(m.palmAll > 150 && m.armAll > m.palmAll * 2, `量不到手：${JSON.stringify(m)}`);
+      out.push({ u, holding: view.holding, ...m });
+    }
+    return out;
+  };
+  // 門檻 8%：垂著的遠側手在短褲前緣會露出一小條（實測 3–7%），寬度不到 1 CSS px、肉眼看不到；
+  // 手移到胯下前方或手臂擺背後時是 60% 以上，仍分得很開
+  const HIDDEN = 0.08;
+  const over = (list, key) => list.filter((f) => f[key] > HIDDEN).map((f) => `u=${f.u} ${(f[key] * 100).toFixed(0)}%${key === 'palm' ? `（${f.seen}/${f.palmAll} 像素）` : ''}`);
+  // 手垂著的時段：跑者停著的 u 0.2–3.7（開頭還在和跑步姿勢混合；3.7 以後是起跑前手臂開始擺動，露手是正常動作，
+  // 那段的平順由「相隔 0.1 秒手 ≤8px」管。拍照扣掉雙手舉手機那段）；隊友站定、扣掉握拳加油
+  const REST = {
+    drink: every(0.2, 3.7), aid: every(0.2, 3.7), photo: [...every(0.2, 0.4, 0.04), ...every(3.55, 3.7, 0.03)],
+    crew: [...every(-1.5, 0.9), ...every(2.9, 3.5, 0.2)],
+  };
+  for (const kind of ['drink', 'photo', 'aid']) {
+    test(`跑者停靠時遠側手掌看不到、遠側手臂不凸出背後（${kind}）：可見像素 ≤8%`, () => using({
+      query: `&tone=day&ride=suv&event=${kind === 'aid' ? 'aid' : 'none'}&stop=${kind}&extra=none`, scale: ZOOM,
+    }, async ({ page }) => {
+      const list = await probe(page, 'me', REST[kind]);
+      assert.ok(list.length >= (kind === 'photo' ? 6 : 12), `取樣 ${list.length}`);
+      assert.deepEqual({ 手掌: over(list, 'palm'), 背後: over(list, 'behind') }, { 手掌: [], 背後: [] });
+    }));
+  }
+  for (const width of [390, 1280]) {
+    test(`隊友空手時（${width}）手掌不露在胯下；站定時手掌看不到、手臂不凸出背後`, () => using({ query: `&tone=day&ride=suv${AID}`, width, scale: ZOOM }, async ({ page }) => {
+      const rest = await probe(page, 'crew', REST.crew);
+      // 交出水瓶到接回之間（含握拳加油、手舉起來的時刻）：腰以下不可看到手掌
+      const empty = await probe(page, 'crew', every(0.7, 3.1, 0.25));
+      assert.ok(rest.length >= 10 && empty.filter((f) => !f.holding).length >= 8, `取樣 ${rest.length}／${empty.length}`);
+      assert.deepEqual({ 胯下: over(empty, 'low'), 站定手掌: over(rest, 'palm'), 背後: over(rest, 'behind') }, { 胯下: [], 站定手掌: [], 背後: [] });
+    }));
+  }
+
+  for (const [kind, tone, want] of [['drink', 'night', true], ['photo', 'night', true], ['aid', 'dusk', true], ['drink', 'day', false]]) {
+    test(`停靠骨架的腳踝反光帶（${kind} ${tone}）：${want ? '兩腳都有' : '白天不亮'}`, () => using({ query: `&tone=${tone}&ride=suv&event=${kind === 'aid' ? 'aid' : 'none'}&stop=${kind}&extra=none` }, async ({ page }) => {
+      const { still } = await rigRows(page, 0.5);
+      const ankles = await page.evaluate((t) => {
+        const { T } = window;
+        const root = T.q('.sb-runner').closest('.sb');
+        for (const a of root.getAnimations({ subtree: true })) if (!a.transitionProperty && a.effect.target !== root && !a.id) { a.pause(); a.currentTime = t * 1000; }
+        const rig = [...T.q('.sb-runner').querySelectorAll('.sb-rig')].find((el) => T.opacity(el) > 0.5);
+        return ['sF', 'sN'].map((name) => {
+          const foot = rig.querySelector(`[data-b="${name}"]`).getScreenCTM();
+          return [...rig.querySelectorAll('.sb-reflect:not(.sb-sash)')].some((el) => {
+            const r = el.getBoundingClientRect();
+            return T.opacity(el) > 0.5 && r.width + r.height > 0 && Math.hypot(r.left + r.width / 2 - foot.e, r.top + r.height / 2 - foot.f) <= 5;
+          });
+        });
+      }, still[0] + 2);
+      assert.deepEqual(ankles, [want, want]);
+    }));
+  }
+
+  /** 停住的畫面：水瓶、骨架與各節角度。 */
+  const posed = (page) => page.evaluate(() => {
+    const { T } = window;
+    const root = T.q('.sb-runner').closest('.sb');
+    const crew = T.q('.sb-crew');
+    return {
+      bottles: [...root.querySelectorAll('.sb-held, .sb-held2, .sb-stowed')].filter((el) => { const owner = el.closest('.sb-crew, .sb-runner'); return T.opacity(owner) > 0 && el.getBoundingClientRect().width > 0 && T.opacity(el) / T.opacity(owner) > 0.5; }).map((el) => `${el.closest('.sb-crew') ? 'crew' : 'me'}.${el.classList[0]}`),
+      crew: T.opacity(crew) > 0.9, rig: T.opacity(T.q('.sb-runner .sb-drinking')), run: Math.max(...[...T.q('.sb-runner').querySelectorAll('.sb-running')].map((el) => (getComputedStyle(el).display === 'none' ? 0 : T.opacity(el)))),
+      bones: [...root.querySelectorAll('.sb-rig:not([data-off]) [data-b]')].filter((el) => !el.closest('.sb-photo')).map((el) => getComputedStyle(el).transform),
+      // 該看得到的骨架層（外層亮著）卻沒畫出 SVG
+      undrawn: [...root.querySelectorAll('.sb-rig:not([data-off])')].filter((el) => !el.closest('[data-off]') && T.opacity(el) > 0 && el.querySelector('svg').style.display === 'none').length,
+      states: [...new Set([...root.querySelectorAll('[data-b]')].flatMap((el) => el.getAnimations().map((a) => a.playState)))],
+    };
+  });
+  const arrival = async (size) => {
+    let from;
+    await using({ query: `&tone=day&ride=suv${AID}`, ...size }, async ({ page }) => { from = (await rigRows(page, 0.5)).still[0]; });
+    return from;
+  };
+  // u：相對停妥。走出中、遞出中、跑者喝水、喊加油、交還後、轉身
+  const MOMENTS = [[-2.2, 'crew', 1], [0.3, 'crew', 1], [1.6, 'me', 1], [3.4, 'crew', 1], [3.72, 'crew', 1]];
+  for (const [width, height, other] of [[390, 844, { width: 844, height: 390 }], [1280, 800, { width: 390, height: 844 }]]) {
+    test(`?frame= 停在遞水各時刻（${width}）：骨架畫得出、一個水瓶、同一秒每次一樣；轉向後仍剛好一個`, async () => {
+      const from = await arrival({ width, height });
+      for (const [u, holder] of MOMENTS) {
+        const query = `&tone=day&ride=suv${AID}&frame=${(from + u).toFixed(2)}`;
+        let first;
+        await using({ query, width, height }, async ({ page }) => {
+          first = await posed(page);
+          assert.equal(first.undrawn, 0, `u=${u} 骨架沒畫`);
+          assert.ok(first.bones.length > 10);
+          assert.deepEqual(first.bottles.map((b) => b.split('.')[0]), [holder], `u=${u}`);
+          assert.ok(first.rig + first.run === 1);
+          assert.ok(first.states.every((s) => s !== 'running'), `${first.states}`);
+          await page.setViewportSize(other);
+          await page.locator(ON).waitFor();
+          await page.waitForFunction((narrow) => document.querySelector('main .hero .sb-sea img').getAttribute('src').includes(narrow ? 'sea-mobile' : 'sea-desktop'), other.width < 592);
+          await page.clock.runFor(500);
+          const turnedView = await posed(page);
+          // 停靠前轉向時手機的跑者刻意晚進場，補給時刻不同；停妥之後轉向要看到同一個階段
+          assert.ok(turnedView.bottles.length <= 1 && (!turnedView.crew || turnedView.bottles.length === 1), `轉向後 u=${u}：${turnedView.bottles}`);
+          assert.equal(turnedView.undrawn, 0);
+          assert.ok(turnedView.rig + turnedView.run === 1, '跑者看不到');
+          if (u > 0) assert.deepEqual([turnedView.bottles.map((b) => b.split('.')[0]), turnedView.rig], [[holder], first.rig], `轉向後 u=${u}`);
+          await page.setViewportSize({ width, height });
+          await page.waitForFunction((narrow) => document.querySelector('main .hero .sb-sea img').getAttribute('src').includes(narrow ? 'sea-mobile' : 'sea-desktop'), width < 592);
+          await page.clock.runFor(500);
+          const back = await posed(page);
+          assert.ok(back.bottles.length <= 1 && (!back.crew || back.bottles.length === 1) && back.undrawn === 0, `轉回 u=${u}：${back.bottles}`);
+        });
+        await using({ query, width, height }, async ({ page }) => assert.deepEqual(await posed(page), first, `u=${u} 不可重現`));
+      }
+    });
+  }
+
+  for (const [name, leave, back] of [['分頁隱藏', (page) => setHidden(page, true), (page) => setHidden(page, false)],
+    ['捲出畫面', async (page) => { await page.addStyleTag({ content: 'body { padding-bottom: 3000px; }' }); await page.evaluate(() => window.scrollTo(0, 2000)); }, (page) => page.evaluate(() => window.scrollTo(0, 0))]]) {
+    test(`遞水中${name}：骨架停住、仍是一個水瓶，回來接著演完並收起`, () => using({ query: `&tone=day&ride=suv${AID}` }, async ({ page }) => {
+      const rate = await page.context().newCDPSession(page);
+      await rate.send('Animation.enable');
+      await rate.send('Animation.setPlaybackRate', { playbackRate: 3 });
+      await page.waitForFunction(() => window.T.opacity(window.T.q('.sb-runner .sb-drinking')) === 1 && window.T.q('.sb-runner .sb-drinking svg').style.display !== 'none');
+      await rate.send('Animation.setPlaybackRate', { playbackRate: 1 });
+      await leave(page);
+      await page.waitForFunction(() => window.T.q('.sb-runner').closest('.sb').hasAttribute('data-paused'));
+      const read = async () => {
+        await page.evaluate(() => Promise.all([...window.T.q('.sb-runner').closest('.sb').querySelectorAll('[data-b]')].flatMap((el) => el.getAnimations()).map((a) => a.ready)));
+        return posed(page);
+      };
+      const first = await read();
+      await page.waitForTimeout(500);
+      assert.deepEqual(await read(), first);
+      assert.deepEqual([first.bottles.length, first.undrawn, first.states.includes('running')], [1, 0, false]);
+      await page.clock.fastForward(60000);
+      await back(page);
+      await page.waitForFunction(() => !window.T.q('.sb-runner').closest('.sb').hasAttribute('data-paused'));
+      assert.equal((await posed(page)).bottles.length, 1);
+      await rate.send('Animation.setPlaybackRate', { playbackRate: 3 });
+      await page.waitForFunction(() => [...window.T.q('.sb-runner').closest('.sb').querySelectorAll('[data-b]')].every((el) => !el.getAnimations().length) && window.T.q('.sb-runner .sb-drinking svg').style.display === 'none', null, { timeout: 30000 });
+    }));
+  }
+
+  test('減少動態：沒有隊友、沒有骨架動畫與繪製', () => using({ query: `&tone=day&ride=suv${AID}`, reduced: true }, async ({ page }) => {
+    const state = await posed(page);
+    assert.deepEqual([state.crew && await page.evaluate(() => window.T.x('.sb-crew') > -30), state.rig, state.run, state.states], [false, 0, 1, []]);
+    assert.equal(await page.evaluate(() => [...window.T.q('.sb-runner').closest('.sb').querySelectorAll('.sb-rig')].filter((el) => el.checkVisibility() && el.querySelector('svg').checkVisibility() && window.T.opacity(el) > 0 && window.T.x('.sb-crew') > -30).length), 0);
+  }));
 
   // ── 月亮位置（規則式，不寫死座標） ──
   for (const width of [320, 360, 390, 430, 600, 768, 832, 900, 1280]) {

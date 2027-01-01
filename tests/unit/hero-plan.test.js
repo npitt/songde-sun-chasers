@@ -805,3 +805,41 @@ test('海鳥低空群不避太陽：直接從日盤前飛過，不會被推進�
     assert.ok(low > 500 && passing > low / 2, `寬 ${width}：低空 ${low} 群、飛過日盤 ${passing} 群`);
   }
 });
+
+// ── 停靠時的手上東西與轉身 ──
+/** [時刻, 開關] 清單在 u 時的值。 */
+const stepAt = (steps, first, u) => steps.reduce((on, [t, v]) => (u >= t ? v : on), first ?? 0);
+
+test('遞水：任一刻隊友和跑者手上合起來剛好一個水瓶；隊友先拿、接過、交還', () => {
+  const me = P.heldSteps('aid', 'me', 4);
+  const crew = P.heldSteps('aid', 'crew');
+  for (let u = -3; u <= 5; u += 0.005) {
+    assert.equal(stepAt(me.held, me.first.held, u) + stepAt(crew.held, crew.first.held, u), 1, `u=${u.toFixed(3)}`);
+    assert.equal(stepAt(me.held, me.first.held, u), u >= P.HAND_OVER.take && u < P.HAND_OVER.give ? 1 : 0, `u=${u.toFixed(3)}`);
+  }
+  assert.ok(P.HAND_OVER.take > 0 && P.HAND_OVER.give < 4, '換手都在停留的 4 秒內');
+  assert.deepEqual([RUNNER_STAY(), me.stowed, me.phone], [4, undefined, undefined]);
+});
+const RUNNER_STAY = () => P.RUNNER_TIMES.leave - P.RUNNER_TIMES.arrive > 3.999 && P.RUNNER_TIMES.leave - P.RUNNER_TIMES.arrive < 4.001 ? 4 : 0;
+
+test('自己喝水：手上與後腰剛好一個水瓶；拍照只有手機、沒有水瓶', () => {
+  const drink = P.heldSteps('drink', 'me', 4);
+  for (let u = -0.4; u <= 4.1; u += 0.005) assert.equal(stepAt(drink.held, drink.first.held, u) + stepAt(drink.stowed, drink.first.stowed, u), 1, `u=${u.toFixed(3)}`);
+  const photo = P.heldSteps('photo', 'me', 4);
+  assert.deepEqual(Object.keys(photo).filter((k) => k !== 'first'), ['phone']);
+});
+
+test('轉身：任一刻頭與身體各只有一組圖；翻面只有 -1、1，且藏在正面那一段裡', () => {
+  const { first, ...turn } = P.turnSteps();
+  let face = -1;
+  let flips = 0;
+  for (let u = -3; u <= 5; u += 0.005) {
+    const on = Object.fromEntries(Object.entries(turn).map(([k, v]) => [k, stepAt(v, first[k], u)]));
+    assert.equal(on['head-side'] + on['head-front'], 1, `頭 u=${u.toFixed(3)}`);
+    assert.equal(on['side-on'] + on['face-on'], 1, `身體 u=${u.toFixed(3)}`);
+    const next = P.crewPose(u).face;
+    assert.ok(next === 1 || next === -1, `face=${next}`);
+    if (next !== face) { flips += 1; assert.equal(on['face-on'], 1, `翻面時側身還看得到 u=${u.toFixed(3)}`); face = next; }
+  }
+  assert.deepEqual([flips, face], [1, 1]);
+});
