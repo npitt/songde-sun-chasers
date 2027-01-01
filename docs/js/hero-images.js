@@ -1,5 +1,6 @@
 // 由 experiments/blender-sea/tools/publish.cjs 產生，不要手改；圖檔或對照表有變動就重跑該指令。
 // file 是相對於網站根目錄的路徑；sw.js 清除舊圖時也以本檔出現的檔名為準。
+export const BUILD_9ce78df5 = true; // 版本標記，見 publish.cjs
 export const IMAGES = {
   'blocks': { file: 'img/hero/blocks.04d83fd3.webp', bytes: 6434 },
   'blocks-sunrise': { file: 'img/hero/blocks-sunrise.189c737b.webp', bytes: 6190 },

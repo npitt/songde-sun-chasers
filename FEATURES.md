@@ -61,9 +61,9 @@
   兩車回報衝突由隊長裁決、A／B 車畫面、預演模式、沒訊號時先存手機再補送、離線開頁、離線棒次表、修改紀錄。
   已核准的隊員都能交棒、補記延誤、勾選到場（2026-12-31 改，原本只有隊長與車長）；車長另可套用建議配速
 
-## 首頁大橫幅新版（已做好，尚未開啟）
+## 首頁大橫幅新版（2027-01-01 開啟）
 
-目前 `docs/index.html` 是 `data-scene="off"`，首頁看到的仍是上面「已上線」描述的橫幅。以下是開啟後的樣子。
+`docs/index.html` 是 `data-scene="sea"`。新版載不到時，首頁仍是上面「已上線」描述的橫幅。
 
 - **六個時段**（台灣時間）
 
@@ -94,8 +94,8 @@
   `?mock=0` 離開示範模式
 - **開啟與關回**：把 `docs/index.html` 的 `data-scene` 改成 `sea`（開啟）或 `off`（關回），
   再執行 `node experiments/blender-sea/tools/publish.cjs` 更新 `docs/sw.js` 的 `VERSION`，然後照常發布。
-  同時改 `tests/frontend/hero-scene.test.js` 裡斷言 `data-scene="off"` 的那項（與 `tests/README.md` 的對應說明），再跑 `npm test`。
-  **開啟前要先用 iPhone 與 Android 實機看過**
+  關回時同時改 `tests/frontend/hero-scene.test.js` 裡斷言 `data-scene="sea"` 的那項（與 `tests/README.md` 的對應說明），再跑 `npm test`。
+  開啟前已用 iPhone 實機看過；Android 還沒有
 
 ## 已提出，尚未做
 

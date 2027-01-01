@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', '..', 'docs', file), 'utf8');
 // 去掉註解、引號字串與 url()：裡面的 . 和 # 不是選擇器
-const css = read('css/hero-scene.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/g, 'url()').replace(/"[^"]*"|'[^']*'/g, '""');
+const css = read('css/hero-banner.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/g, 'url()').replace(/"[^"]*"|'[^']*'/g, '""');
 
 /** 把樣式表拆成 [前言, 內容] 的巢狀區塊。 */
 function blocks(text) {
@@ -32,13 +32,13 @@ const keyframes = [];
 }(css));
 const unprefixed = (names) => [...new Set(names)].filter((name) => !name.startsWith('sb-') && name !== 'sb');
 
-test('hero-scene.css：選擇器裡的類別與 id 只有 sb-（橫幅本身的 data-* 屬性除外）', () => {
+test('hero-banner.css：選擇器裡的類別與 id 只有 sb-（橫幅本身的 data-* 屬性除外）', () => {
   assert.ok(rules.length > 100, `解析到的規則太少：${rules.length}`);
   const names = rules.flatMap(([selector]) => [...selector.replace(/\[[^\]]*\]/g, '').matchAll(/[.#](-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]));
   assert.deepEqual(unprefixed(names), []);
 });
 
-test('hero-scene.css：keyframes 名稱有 sb- 前綴，只動 transform、opacity；animation 引用的名稱都存在', () => {
+test('hero-banner.css：keyframes 名稱有 sb- 前綴，只動 transform、opacity；animation 引用的名稱都存在', () => {
   assert.ok(keyframes.length >= 10);
   assert.deepEqual(unprefixed(keyframes.map(([name]) => name)), []);
   for (const [name, body] of keyframes) {
@@ -77,4 +77,37 @@ test('style.css：含 cqw／cqh 的宣告，同一區塊前面有同屬性、不
   }
   assert.ok(found > 0, '沒有找到任何容器單位，檢查本身可能失效');
   assert.deepEqual(missing, []);
+});
+
+// 橫幅五個檔互相核對版本（BUILD_xxxxxxxx）。發布指令的 --check：版本、圖檔清單、sw.js VERSION、容量都要一致
+test('publish.cjs --check 通過且不寫任何檔案；橫幅檔改了沒重新發布會被擋下', () => {
+  const { execFileSync, spawnSync } = require('node:child_process');
+  const os = require('node:os');
+  const ROOT = path.join(__dirname, '..', '..');
+  const script = path.join('experiments', 'blender-sea', 'tools', 'publish.cjs');
+  const files = ['sw.js', 'css/hero-banner.css', 'js/hero-art.js', 'js/hero-images.js', 'js/hero-plan.js', 'js/hero-scene.js'];
+  const stamps = () => files.map((f) => fs.statSync(path.join(ROOT, 'docs', f)).mtimeMs);
+  const before = stamps();
+  assert.match(execFileSync(process.execPath, [path.join(ROOT, script), '--check'], { encoding: 'utf8' }), /核對通過/);
+  assert.deepEqual(stamps(), before, '--check 不可寫入');
+  // 五個檔帶同一個版本名稱
+  const builds = files.slice(1).map((f) => [...new Set(read(f).match(/BUILD_[0-9a-f]{8}/g))]);
+  assert.ok(builds.every((list) => list.length === 1 && list[0] === builds[0][0]), JSON.stringify(builds));
+
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hero-publish-'));
+  try {
+    for (const dir of ['docs', path.join('experiments', 'blender-sea')]) fs.cpSync(path.join(ROOT, dir), path.join(temp, dir), { recursive: true });
+    const run = () => spawnSync(process.execPath, [path.join(temp, script), '--check'], { encoding: 'utf8' });
+    assert.equal(run().status, 0, '副本原樣要通過');
+    for (const file of files.slice(1)) {
+      const full = path.join(temp, 'docs', file);
+      const original = fs.readFileSync(full, 'utf8');
+      fs.writeFileSync(full, `${original}\n/* 改了沒發布 */\n`);
+      const result = run();
+      assert.notEqual(result.status, 0, `${file} 改了卻通過`);
+      assert.match(result.stderr, /版本標記|VERSION/, file);
+      assert.equal(fs.readFileSync(full, 'utf8'), `${original}\n/* 改了沒發布 */\n`);
+      fs.writeFileSync(full, original);
+    }
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });

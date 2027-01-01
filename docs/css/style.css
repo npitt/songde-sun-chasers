@@ -326,7 +326,7 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 .count-unit { background: #0b1028b3; border-radius: 10px; min-width: 4rem; padding: 0.35rem; }
 .count-value { display: block; font-size: 1.8rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .count-done { font-size: 1.6rem; font-weight: 700; }
-/* 新版橫幅（data-scene="sea"）的版面：新場景與還沒載好時的舊畫面共用，切換時才不會跳；場景本身的樣式在 hero-scene.css。
+/* 新版橫幅（data-scene="sea"）的版面：新場景與還沒載好時的舊畫面共用，切換時才不會跳；場景本身的樣式在 hero-banner.css。
    各時段同一組尺寸與底色，換時段時不會變 */
 .hero[data-scene="sea"] { container-type: inline-size; }
 .hero[data-scene="sea"] .hero-text, .hero[data-scene="sea"] .hero-text :is(h1, p) { text-shadow: 0 1px 4px #0a1030b8; }
@@ -334,7 +334,7 @@ input, select, textarea { font: inherit; font-size: 1rem; color: var(--text); ba
 /* 開賽後標籤收起、倒數換成一句話：補上標籤與倒數方塊的高度，橫幅維持原高 */
 .hero[data-scene="sea"] .count-done { display: grid; align-content: center; margin: 0; min-height: calc(3.86rem + 2 * 1.0625rem * 1.65); }
 /* 831 以下：文字與倒數整排靠上，倒數卡底部到海平線／山稜之間留約 45–60px 的天空給太陽。
-   --pad-b 是倒數卡底部到橫幅底部的距離，hero-scene.css 也用它算太陽能升多高 */
+   --pad-b 是倒數卡底部到橫幅底部的距離，hero-banner.css 也用它算太陽能升多高 */
 @media (max-width: 831px) {
   .hero[data-scene="sea"] { --pad-b: 170px; padding-top: 10px; padding-bottom: var(--pad-b); }
   .hero[data-scene="sea"] h1 { line-height: 1.2; margin-bottom: 4px; }

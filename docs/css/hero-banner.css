@@ -4,6 +4,8 @@
    ・人、車、狗、火車的移動，以及喝水、喊話的時間都由 hero-scene.js 播放，這裡只有不會停的小循環
    ・動畫只動 transform、opacity
    ・--pad-b（倒數卡底部到橫幅底部的距離）取自 style.css */
+/* 版本標記：hero-scene.js 載入後核對，由 publish.cjs 依內容填寫 */
+:root { --sb-build: BUILD_9ce78df5; }
 .sb {
   /* 車的尺寸，由 layers/manifest.json 抄來；換圖時只改這裡 */
   --car-w: 72px;           /* 車身圖顯示寬度 */
@@ -107,64 +109,57 @@
 @keyframes sb-loop { from { transform: translateX(0); } to { transform: translateX(calc(-1 * var(--tile))); } }
 .sb-pulse { height: 100%; animation: sb-pulse 4.5s ease-in-out infinite; }
 @keyframes sb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
-/* 浪花（元素與位置在 hero-art.js 的 SURF_*）。每處一輪：碎浪由外側推近（0–21%）→ 打上消波塊或堤岸濺起 → 泡沫攤開、往外退、變薄（–80%）→ 安靜。
+/* 浪花。每道播一次：碎浪由外側推近（0–21%）→ 打上消波塊或堤岸濺起 → 泡沫攤開、往外退、變薄（–80%）→ 看不見。
+   播完由 hero-scene.js 抽下一道的位置（--x、--y 母圖像素）、大小（--sx、--sy）、來向（--dx）、水花（--hx、--hy）與時刻（--t 長度、--d 幾秒後開始），所以位置只在看不見時改變。
    圖由 blender/surf.py 產生；.sb-spray 是逐格播放的序列圖，sb-burst、sb-slap 由該程式印出，格數或時間改了要一起換。
    推近加速、退水放慢，都寫成較密的停點，中間是等速 */
 .sb-foam { bottom: calc(70 * var(--u)); height: calc(130 * var(--u)); } /* 母圖 y 520–650 */
-.sb-surf { position: absolute; width: 0; height: 0; top: calc((var(--y) - 520) * var(--u)); right: calc((var(--mw) - var(--bx) - var(--x)) * var(--u)); transform: scale(var(--size)); }
-/* 三輪一個變化：大小、左右、位置都不同；換的那一刻整組都是透明的 */
-.sb-vary { position: absolute; animation: sb-vary calc(var(--t) * 3) step-end var(--d) infinite; }
-@keyframes sb-vary { 0% { transform: scale(0.88, 0.7); } 33.333% { transform: translateX(calc(24 * var(--u))) scale(-0.95, 0.85); } 66.667%, 100% { transform: translateX(calc(-16 * var(--u))) scale(1.12, 1.12); } }
+.sb-surf { position: absolute; width: 0; height: 0; top: calc((var(--y) - 520) * var(--u)); right: calc((var(--mw) - var(--bx) - var(--x)) * var(--u)); transform: scale(var(--sx), var(--sy)); }
+.sb-surf[data-off], .sb-spray[data-off] { display: none; }
 .sb-surf .sb-wave, .sb-surf .sb-wash { position: absolute; opacity: 0; transform-origin: 50% 90%; }
-.sb-surf .sb-wave { width: calc(380 * var(--u)); height: calc(34 * var(--u)); left: calc(-150 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wave var(--t) linear var(--d) infinite; }
-.sb-surf .sb-wash { width: calc(340 * var(--u)); height: calc(30 * var(--u)); left: calc(-170 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wash var(--t) linear var(--d) infinite; }
+.sb-surf .sb-wave { width: calc(380 * var(--u)); height: calc(34 * var(--u)); left: calc(-105 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wave var(--t) linear var(--d) both; }
+.sb-surf .sb-wash { width: calc(340 * var(--u)); height: calc(30 * var(--u)); left: calc(-170 * var(--u)); top: calc(-24 * var(--u)); animation: sb-wash var(--t) linear var(--d) both; }
 @keyframes sb-wave {
-  0% { transform: translateY(calc(-34 * var(--u))) scale(0.86, 0.35); opacity: 0; }
-  2.25% { transform: translateY(calc(-32.9 * var(--u))) scale(0.868, 0.377); opacity: 0.082; }
-  4.5% { transform: translateY(calc(-30.9 * var(--u))) scale(0.882, 0.428); opacity: 0.234; }
-  6.75% { transform: translateY(calc(-27.9 * var(--u))) scale(0.903, 0.502); opacity: 0.457; }
-  9% { transform: translateY(calc(-24 * var(--u))) scale(0.93, 0.6); opacity: 0.75; }
-  12% { transform: translateY(calc(-21.4 * var(--u))) scale(0.938, 0.644); opacity: 0.777; }
-  15% { transform: translateY(calc(-16.5 * var(--u))) scale(0.952, 0.725); opacity: 0.828; }
-  18% { transform: translateY(calc(-9.38 * var(--u))) scale(0.973, 0.844); opacity: 0.902; }
-  21% { transform: translateY(calc(0 * var(--u))) scale(1, 1); opacity: 1; }
-  24% { transform: translateY(calc(2.06 * var(--u))) scale(1.02, 0.794); opacity: 0.828; }
-  27% { transform: translateY(calc(3 * var(--u))) scale(1.03, 0.7); opacity: 0.75; }
-  29.25% { transform: translateY(calc(2.5 * var(--u))) scale(1.04, 0.625); opacity: 0.562; }
-  31.5% { transform: translateY(calc(2 * var(--u))) scale(1.04, 0.55); opacity: 0.375; }
-  33.75% { transform: translateY(calc(1.5 * var(--u))) scale(1.04, 0.475); opacity: 0.188; }
-  36%, 100% { transform: translateY(calc(1 * var(--u))) scale(1.05, 0.4); opacity: 0; }
+  0% { transform: translate(calc(var(--dx) * 1 * var(--u)), calc(-34 * var(--u))) scale(0.86, 0.35); opacity: 0; }
+  2.25% { transform: translate(calc(var(--dx) * 0.968 * var(--u)), calc(-32.9 * var(--u))) scale(0.868, 0.377); opacity: 0.082; }
+  4.5% { transform: translate(calc(var(--dx) * 0.909 * var(--u)), calc(-30.9 * var(--u))) scale(0.882, 0.428); opacity: 0.234; }
+  6.75% { transform: translate(calc(var(--dx) * 0.821 * var(--u)), calc(-27.9 * var(--u))) scale(0.903, 0.502); opacity: 0.457; }
+  9% { transform: translate(calc(var(--dx) * 0.706 * var(--u)), calc(-24 * var(--u))) scale(0.93, 0.6); opacity: 0.75; }
+  12% { transform: translate(calc(var(--dx) * 0.629 * var(--u)), calc(-21.4 * var(--u))) scale(0.938, 0.644); opacity: 0.777; }
+  15% { transform: translate(calc(var(--dx) * 0.485 * var(--u)), calc(-16.5 * var(--u))) scale(0.952, 0.725); opacity: 0.828; }
+  18% { transform: translate(calc(var(--dx) * 0.276 * var(--u)), calc(-9.38 * var(--u))) scale(0.973, 0.844); opacity: 0.902; }
+  21% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(0 * var(--u))) scale(1, 1); opacity: 1; }
+  24% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(2.06 * var(--u))) scale(1.02, 0.794); opacity: 0.828; }
+  27% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(3 * var(--u))) scale(1.03, 0.7); opacity: 0.75; }
+  29.25% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(2.5 * var(--u))) scale(1.04, 0.625); opacity: 0.562; }
+  31.5% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(2 * var(--u))) scale(1.04, 0.55); opacity: 0.375; }
+  33.75% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(1.5 * var(--u))) scale(1.04, 0.475); opacity: 0.188; }
+  36%, 100% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(1 * var(--u))) scale(1.05, 0.4); opacity: 0; }
 }
 @keyframes sb-wash {
-  0%, 22% { transform: translateY(calc(2 * var(--u))) scale(0.8, 0.45); opacity: 0; }
-  24.25% { transform: translateY(calc(1.22 * var(--u))) scale(0.855, 0.587); opacity: 0.371; }
-  26.5% { transform: translateY(calc(0.625 * var(--u))) scale(0.896, 0.691); opacity: 0.653; }
-  28.75% { transform: translateY(calc(0.219 * var(--u))) scale(0.925, 0.762); opacity: 0.846; }
-  31% { transform: translateY(calc(0 * var(--u))) scale(0.94, 0.8); opacity: 0.95; }
-  37.25% { transform: translateY(calc(-1.09 * var(--u))) scale(0.956, 0.831); opacity: 0.895; }
-  43.5% { transform: translateY(calc(-3.5 * var(--u))) scale(0.99, 0.9); opacity: 0.775; }
-  49.75% { transform: translateY(calc(-5.91 * var(--u))) scale(1.02, 0.969); opacity: 0.655; }
-  56% { transform: translateY(calc(-7 * var(--u))) scale(1.04, 1); opacity: 0.6; }
-  62% { transform: translateY(calc(-7.94 * var(--u))) scale(1.05, 0.977); opacity: 0.506; }
-  68% { transform: translateY(calc(-10 * var(--u))) scale(1.07, 0.925); opacity: 0.3; }
-  74% { transform: translateY(calc(-12.1 * var(--u))) scale(1.09, 0.873); opacity: 0.0938; }
-  80%, 100% { transform: translateY(calc(-13 * var(--u))) scale(1.1, 0.85); opacity: 0; }
+  0%, 22% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(2 * var(--u))) scale(0.8, 0.45); opacity: 0; }
+  24.25% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(1.22 * var(--u))) scale(0.855, 0.587); opacity: 0.371; }
+  26.5% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(0.625 * var(--u))) scale(0.896, 0.691); opacity: 0.653; }
+  28.75% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(0.219 * var(--u))) scale(0.925, 0.762); opacity: 0.846; }
+  31% { transform: translate(calc(var(--dx) * 0 * var(--u)), calc(0 * var(--u))) scale(0.94, 0.8); opacity: 0.95; }
+  37.25% { transform: translate(calc(var(--dx) * 0.0363 * var(--u)), calc(-1.09 * var(--u))) scale(0.956, 0.831); opacity: 0.895; }
+  43.5% { transform: translate(calc(var(--dx) * 0.117 * var(--u)), calc(-3.5 * var(--u))) scale(0.99, 0.9); opacity: 0.775; }
+  49.75% { transform: translate(calc(var(--dx) * 0.197 * var(--u)), calc(-5.91 * var(--u))) scale(1.02, 0.969); opacity: 0.655; }
+  56% { transform: translate(calc(var(--dx) * 0.233 * var(--u)), calc(-7 * var(--u))) scale(1.04, 1); opacity: 0.6; }
+  62% { transform: translate(calc(var(--dx) * 0.265 * var(--u)), calc(-7.94 * var(--u))) scale(1.05, 0.977); opacity: 0.506; }
+  68% { transform: translate(calc(var(--dx) * 0.333 * var(--u)), calc(-10 * var(--u))) scale(1.07, 0.925); opacity: 0.3; }
+  74% { transform: translate(calc(var(--dx) * 0.403 * var(--u)), calc(-12.1 * var(--u))) scale(1.09, 0.873); opacity: 0.0938; }
+  80%, 100% { transform: translate(calc(var(--dx) * 0.433 * var(--u)), calc(-13 * var(--u))) scale(1.1, 0.85); opacity: 0; }
 }
-.sb-spray { position: absolute; overflow: hidden; }
+.sb-spray { position: absolute; overflow: hidden; transform: scale(var(--hx), var(--hy)); }
 .sb-spray img { position: absolute; left: 0; top: 0; }
-.sb-burst { width: calc(176 * var(--u)); height: calc(112 * var(--u)); left: calc(-76 * var(--u)); top: calc(-104 * var(--u)); }
-.sb-burst img { width: 600%; height: 400%; animation: sb-burst var(--t) step-end var(--d) infinite; }
-.sb-slap { width: calc(124 * var(--u)); height: calc(46 * var(--u)); left: calc(-48 * var(--u)); top: calc(-42 * var(--u)); }
-.sb-slap img { width: 400%; height: 300%; animation: sb-slap var(--t) step-end var(--d) infinite; }
-/* 消波塊：平常只到一半高，三輪才一次大浪；撞點固定，不左右換 */
-.sb-main .sb-burst, .sb-gap .sb-burst { transform-origin: 43% 93%; animation: sb-power calc(var(--t) * 3) step-end var(--d) infinite; }
-.sb-main .sb-wave { left: calc(-105 * var(--u)); }
-.sb-main .sb-vary, .sb-gap .sb-vary { animation: none; }
-@keyframes sb-power { 0% { transform: scale(0.72, 0.6); } 33.333% { transform: scale(1.06, 0.96); } 66.667%, 100% { transform: scale(0.8, 0.5); } }
+.sb-burst { width: calc(176 * var(--u)); height: calc(112 * var(--u)); left: calc(-76 * var(--u)); top: calc(-104 * var(--u)); transform-origin: 43% 93%; }
+.sb-burst img { width: 600%; height: 400%; animation: sb-burst var(--t) step-end var(--d) both; }
+.sb-slap { width: calc(124 * var(--u)); height: calc(46 * var(--u)); left: calc(-48 * var(--u)); top: calc(-42 * var(--u)); transform-origin: 39% 91%; }
+.sb-slap img { width: 400%; height: 300%; animation: sb-slap var(--t) step-end var(--d) both; }
 /* 消波塊前緣的水貼著堤岸晃一下就散，不往上爬到石頭上 */
 .sb-foam-front .sb-wash { animation-name: sb-lap; }
 @keyframes sb-lap { 0%, 22% { transform: scale(0.7, 0.3); opacity: 0; } 32% { transform: scale(0.95, 0.65); opacity: 0.95; } 52% { transform: scale(1.04, 0.45); opacity: 0.7; } 72%, 100% { transform: scale(1.08, 0.3); opacity: 0; } }
-@media (max-width: 591px) { .sb-wide { display: none; } }
 @keyframes sb-burst { 0% { transform: translate(-83.33%, -75%); } 21.00% { transform: translate(0%, 0%); } 21.48% { transform: translate(-16.67%, 0%); } 21.96% { transform: translate(-33.33%, 0%); } 22.44% { transform: translate(-50%, 0%); } 23.04% { transform: translate(-66.67%, 0%); } 23.64% { transform: translate(-83.33%, 0%); } 24.36% { transform: translate(0%, -25%); } 25.08% { transform: translate(-16.67%, -25%); } 25.92% { transform: translate(-33.33%, -25%); } 26.76% { transform: translate(-50%, -25%); } 27.60% { transform: translate(-66.67%, -25%); } 28.56% { transform: translate(-83.33%, -25%); } 29.52% { transform: translate(0%, -50%); } 30.48% { transform: translate(-16.67%, -50%); } 31.56% { transform: translate(-33.33%, -50%); } 32.64% { transform: translate(-50%, -50%); } 33.84% { transform: translate(-66.67%, -50%); } 35.16% { transform: translate(-83.33%, -50%); } 36.60% { transform: translate(0%, -75%); } 38.16% { transform: translate(-16.67%, -75%); } 39.84% { transform: translate(-33.33%, -75%); } 41.76% { transform: translate(-50%, -75%); } 43.20% { transform: translate(-66.67%, -75%); } 44.40%, 100% { transform: translate(-83.33%, -75%); } }
 @keyframes sb-slap { 0% { transform: translate(-75%, -66.67%); } 22.00% { transform: translate(0%, 0%); } 22.99% { transform: translate(-25%, 0%); } 24.12% { transform: translate(-50%, 0%); } 25.40% { transform: translate(-75%, 0%); } 26.82% { transform: translate(0%, -33.33%); } 28.38% { transform: translate(-25%, -33.33%); } 30.08% { transform: translate(-50%, -33.33%); } 31.92% { transform: translate(-75%, -33.33%); } 33.90% { transform: translate(0%, -66.67%); } 36.02% { transform: translate(-25%, -66.67%); } 38.29% { transform: translate(-50%, -66.67%); } 40.13%, 100% { transform: translate(-75%, -66.67%); } }
 .sb-shore { bottom: 0; height: calc(140 * var(--u)); } /* manifest：y 580–720 */
@@ -174,16 +169,16 @@
 .sb-sunglint { position: absolute; bottom: calc(75 * var(--u)); height: calc(140 * var(--u)); left: calc(var(--sun-x) - 230 * var(--u)); width: calc(460 * var(--u)); transform-origin: 50% 0; }
 .sb-blocks { position: absolute; right: calc((var(--mw) - var(--bx) - var(--bw)) * var(--u)); bottom: calc((720 - var(--by) - var(--bh)) * var(--u)); width: calc(var(--bw) * var(--u)); height: calc(var(--bh) * var(--u)); }
 
-/* 海鳥：在左上的天空小範圍盤旋，不進倒數方塊與文字 */
-.sb-birds { position: absolute; left: 6px; top: 40px; width: 30px; --dx: 8px; animation: sb-birds 17s ease-in-out infinite alternate; }
-@media (min-width: 390px) { .sb-birds { width: 40px; --dx: 14px; } }
-@media (min-width: 832px) { .sb-birds { left: 7cqw; top: 30px; width: 52px; --dx: 90px; } }
-.sb-birds svg { display: block; width: 100%; overflow: visible; }
-.sb-birds path { fill: none; stroke: #f6fbff; stroke-width: 1.4; stroke-linecap: round; transform-box: fill-box; transform-origin: 50% 70%; animation: sb-flap 1.6s ease-in-out infinite; }
-.sb-birds path:nth-child(2) { animation-duration: 1.9s; animation-delay: -0.7s; }
-.sb-birds path:nth-child(3) { animation-duration: 1.4s; animation-delay: -0.3s; }
-@keyframes sb-birds { from { transform: translate(0, 0); } to { transform: translate(var(--dx), -7px); } }
-@keyframes sb-flap { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.25); } }
+/* 海鷗：飛行路線、翅膀換格都由 hero-scene.js 播放，沒出場的不畫 */
+.sb-birds { position: absolute; inset: 0; }
+.sb-bird { position: absolute; left: 0; top: 0; overflow: hidden; }
+.sb-bird[data-off] { display: none; }
+.sb-flip { width: 100%; height: 100%; }
+.sb-wings { display: block; width: 1000%; height: 100%; }
+.sb-wnear { fill: #fff; stroke: #23497a73; stroke-width: 0.9; paint-order: stroke; }
+.sb-wfar { fill: #dce8f5; stroke: #23497a66; stroke-width: 0.9; paint-order: stroke; }
+.sb-wtip { fill: #3a4766; }
+.sb-wbeak { fill: #f2b63c; }
 
 /* 只在某些時段顯示的元素 */
 .sb-glow, .sb-gold, .sb-stars, .sb-moon, .sb-mist, .sb-tint, .sb-path { display: none; }
@@ -334,6 +329,10 @@
 :where(.sb-scene)[data-tone="night"] .sb-blocks { filter: brightness(0.46) saturate(0.6) hue-rotate(10deg); }
 :where(.sb-scene)[data-tone="night"] .sb-shore { filter: brightness(0.55) saturate(0.75) hue-rotate(10deg); }
 :where(.sb-scene)[data-tone="night"] .sb-birds { display: none; }
+/* 日出：逆光剪影 */
+:where(.sb-scene)[data-tone="sunrise"] :is(.sb-wnear, .sb-wfar) { fill: #2e1d48; stroke: #ffd2a855; }
+:where(.sb-scene)[data-tone="sunrise"] .sb-wfar { fill: #432e60; }
+:where(.sb-scene)[data-tone="sunrise"] :is(.sb-wtip, .sb-wbeak) { fill: #1d1030; }
 
 /* ── 破曉（04:30–06:00）：夜藍到橘粉，太陽未出。沿用日出的圖，全靠調色；--dawn 由 0 到 1，1 時接上日出的開頭 ── */
 :where(.sb-scene)[data-tone="dawn"] .sb-sky { background: linear-gradient(#0d1338 0%, #1b1f55 24%, #34296b 40%, #55306f 50%, #8a3f72 58%, #c25a6a 65%, #e88a5c 71%); }
@@ -714,7 +713,7 @@
 
 /* 減少動態效果：跑者仍慢慢跑、雲極慢移動，其他停下；換場直接切換 */
 @media (prefers-reduced-motion: reduce) {
-  .sb-track, .sb-pulse, .sb-vary, .sb-spray, .sb-spray img, .sb-surf .sb-wave, .sb-surf .sb-wash, .sb-headland img, .sb-birds, .sb-birds path, .sb-ridges, .sb-windows, .sb-twinkle, .sb-rain i, .sb-rain i:nth-child(2), .sb-dog img { animation: none; }
+  .sb-track, .sb-pulse, .sb-spray img, .sb-surf .sb-wave, .sb-surf .sb-wash, .sb-headland img, .sb-ridges, .sb-windows, .sb-twinkle, .sb-rain i, .sb-rain i:nth-child(2), .sb-dog img { animation: none; }
   .sb-dog img + img { opacity: 0; }
   .sb-spray { display: none; }
   .sb-surf .sb-wash { opacity: 0.75; }

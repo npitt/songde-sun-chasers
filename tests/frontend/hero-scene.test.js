@@ -1,5 +1,5 @@
 'use strict';
-// 首頁新版橫幅（設計第 2–6 節、第 8 節的前端測試 1–10）。一律用示範模式 ?hero=new 開啟；index.html 預設是 off。
+// 首頁新版橫幅（設計第 2–6 節、第 8 節的前端測試 1–10）。多半用示範模式 ?hero=new 開啟；index.html 預設是 sea，關回 off 的行為由測試換掉開關來測。
 // 時間用 page.clock 控制；一圈的動畫不等它跑，直接把動畫的 currentTime 撥到要看的那一刻。
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert');
@@ -70,11 +70,11 @@ function seeded(seed) {
  * 開首頁。query 接在 ?mock=1&hero=new&role=none 後面；raw 指定整段查詢字串。
  * before(context, page) 在開頁前掛路由或初始化腳本。wait：'scene' 等新橫幅蓋上，'sky' 只等天色畫好。
  */
-async function open({ query = '', raw, time = at('12:00'), width = 390, height = 844, reduced = false, before: prepare, wait = 'scene', sea = false } = {}) {
+async function open({ query = '', raw, time = at('12:00'), width = 390, height = 844, reduced = false, before: prepare, wait = 'scene', off = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const external = [];
   await routeContext(context, { external });
-  if (sea) await context.route('**/docs/index.html*', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: INDEX.replace('data-scene="off"', 'data-scene="sea"') }));
+  if (off) await context.route('**/docs/index.html*', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: INDEX.replace('data-scene="sea"', 'data-scene="off"') }));
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -190,7 +190,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   const FAILURES = {
     '圖全部 404': ['**/docs/img/hero/**', () => true],
     '只有一張圖 404': ['**/docs/img/hero/dog.*', () => true],
-    '場景樣式檔 404': ['**/docs/css/hero-scene.css', () => true],
+    '場景樣式檔 404': ['**/docs/css/hero-banner.css', () => true],
     '場景程式 404': ['**/docs/js/hero-scene.js', () => true],
   };
   for (const [name, [pattern]] of Object.entries(FAILURES)) {
@@ -231,7 +231,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     return using({ wait: 'sky', before: (context) => context.route('**/docs/img/hero/**', async (r) => { await gate; await r.continue(); }) }, async ({ page }) => {
-      await page.locator('link[href$="hero-scene.css"]').waitFor({ state: 'attached' });
+      await page.locator('link[href$="hero-banner.css"]').waitFor({ state: 'attached' });
       const start = await height(page);
       const state = await scene(page);
       assert.deepEqual({ on: state.on, oldRunner: state.oldRunner, shown: state.shown }, { ...OLD, shown: false });
@@ -375,7 +375,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       let release;
       const gate = new Promise((resolve) => { release = resolve; });
       return using({ width, time: at(AT.dawn), wait: 'sky', before: (context) => context.route('**/docs/img/hero/**', async (r) => { await gate; await r.continue(); }) }, async ({ page }) => {
-        await page.locator('link[href$="hero-scene.css"]').waitFor({ state: 'attached' });
+        await page.locator('link[href$="hero-banner.css"]').waitFor({ state: 'attached' });
         const heights = { 載入前: await height(page) };
         release();
         await page.locator(ON).waitFor();
@@ -475,11 +475,14 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     await rate.send('Animation.setPlaybackRate', { playbackRate: 8 });
     await page.waitForFunction(() => window.T.x('.sb-train') < 200);
     await rate.send('Animation.setPlaybackRate', { playbackRate: 1 });
+    // 火車等速：同寬度路過汽車的 2 倍。之後每次量位置都連同時間軸一起記，才能精算該在哪裡
+    const speed = ((await page.evaluate(() => document.querySelector('main .hero').clientWidth)) + 72 + 12) / 7 * 2;
     const before_ = await page.evaluate(() => {
       const { T } = window;
       window.__keep = ['.sb-ridges', '.sb-rail', '.sb-road', '.sb-train', '.sb-runner'].map((s) => T.q(s));
-      return { x: T.x('.sb-train') };
+      return { x: T.x('.sb-train'), at: document.timeline.currentTime };
     });
+    const expected = (at) => before_.x - (speed * (at - before_.at)) / 1000;
     await jump(page, at('18:00:10'));
     const mid = await page.evaluate(() => {
       const { T } = window;
@@ -495,6 +498,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
           base: window.__keep.slice(0, 3).map((el) => T.opacity(el)),
           blend: getComputedStyle(over).mixBlendMode,
           attached: window.__keep.every((el) => el.isConnected),
+          at: document.timeline.currentTime,
           trains: [...root.querySelectorAll('.sb-train')].map((el) => el.getBoundingClientRect().left - root.getBoundingClientRect().left),
           far: root.querySelectorAll('.sb-part-far').length, leaving: root.querySelectorAll('.sb-leave, .sb-enter').length,
         });
@@ -508,14 +512,14 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       // 疊法二選一：原景不動、黃昏蓋上去；或兩份等速對調並相加混色。任何一刻都不能透出底色
       assert.ok(s.base.every((v) => Math.abs(v - 1) < 0.02 || (s.blend === 'plus-lighter' && Math.abs(v + s.over - 1) < 0.02)), JSON.stringify(s));
       assert.equal(s.leaving, 0, '沒有退景');
-      assert.ok(s.trains.length === 2 && Math.abs(s.trains[0] - s.trains[1]) < 0.5 && s.trains[0] <= before_.x + 0.5 && before_.x - s.trains[0] < 80, `火車跳位：${before_.x} → ${s.trains}`);
+      assert.ok(s.trains.length === 2 && Math.abs(s.trains[0] - s.trains[1]) < 0.5 && Math.abs(s.trains[0] - expected(s.at)) < 3, `火車跳位：應在 ${expected(s.at)}，實際 ${s.trains}`);
     }
     await page.waitForFunction(() => window.T.parts().length === 3);
     const after_ = await page.evaluate(() => ({
-      same: ['.sb-ridges', '.sb-rail', '.sb-road', '.sb-train', '.sb-runner'].every((s, i) => window.T.q(s) === window.__keep[i]), parts: window.T.parts(), x: window.T.x('.sb-train'),
+      same: ['.sb-ridges', '.sb-rail', '.sb-road', '.sb-train', '.sb-runner'].every((s, i) => window.T.q(s) === window.__keep[i]), parts: window.T.parts(), x: window.T.x('.sb-train'), at: document.timeline.currentTime,
     }));
     assert.deepEqual([after_.same, after_.parts], [true, ['dusk', 'dusk', 'dusk']]);
-    assert.ok(after_.x <= before_.x + 0.5 && before_.x - after_.x < 120, `火車位置不連續：${before_.x} → ${after_.x}`);
+    assert.ok(Math.abs(after_.x - expected(after_.at)) < 3, `火車位置不連續：應在 ${expected(after_.at)}，實際 ${after_.x}`);
   }));
 
   test('日落→黃昏時車在路上：等車離場才變', () => using({ query: '&ride=suv&event=car', time: at('17:59') }, async ({ page }) => {
@@ -648,12 +652,22 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   }));
 
   for (const tone of ['sunset', 'dusk']) {
-    test(`火車（${tone}）：由右往左通過`, () => using({ query: `&tone=${tone}&ride=suv&event=train&extra=none` }, async ({ page }) => {
-      const { frames, width } = await sample(page, 0.5);
-      const moving = frames.filter((f) => f.train < width && f.train > -200);
-      assert.ok(moving.length > 10);
-      assert.ok(moving.every((f, i) => i === 0 || f.train < moving[i - 1].train));
-    }));
+    for (const viewport of [390, 1280]) {
+      test(`火車（${tone} ${viewport}）：由右往左等速通過，速度是路過汽車的 ${viewport < 592 ? 2 : 1.8} 倍`, () => using({ query: `&tone=${tone}&ride=suv&event=train&extra=none`, width: viewport }, async ({ page }) => {
+        const { frames, width, duration } = await sample(page, 0.25);
+        const { train, height } = await page.evaluate(() => ({ train: window.T.q('.sb-train').getBoundingClientRect().width, height: document.querySelector('main .hero').clientHeight }));
+        const speed = ((width + (viewport < 592 ? 72 : 84) + 12) / 7) * (viewport < 592 ? 2 : 1.8);
+        const seconds = Math.min((width + 16 + 900 * (height / 720)) / speed, duration);
+        assert.ok(Math.abs(train - 900 * (height / 720)) < 1, `火車長 ${train}`);
+        // 頭尾是停在畫面外等著與走完：起點在右緣外 8px、終點車尾在左緣外 8px
+        const [start, end] = [frames[0].train, frames.at(-1).train];
+        assert.ok(Math.abs(start - (width + 8)) < 1 && Math.abs(end + train + 8) < 1.5, `起訖 ${start}、${end}`);
+        const moving = frames.filter((f) => f.train < start - 0.5 && f.train > end + 0.5);
+        assert.ok(moving.length > 10);
+        assert.ok(Math.abs(moving.length - seconds / 0.25) <= 1.5, `通過 ${moving.length * 0.25} 秒，應約 ${seconds}`);
+        for (let i = 1; i < moving.length; i += 1) assert.ok(Math.abs((moving[i - 1].train - moving[i].train) / (moving[i].t - moving[i - 1].t) - speed) < 0.2, `速度 ${(moving[i - 1].train - moving[i].train) / 0.25}，應為 ${speed}`);
+      }));
+    }
   }
 
   test('日出追太陽：跑到太陽下面時說「追到了！」一次，太陽閃大一下', () => using({ query: '&tone=sunrise&sun=0.6&ride=suv&event=none&extra=chase' }, async ({ page }) => {
@@ -758,7 +772,10 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
   const frozen = (page) => page.evaluate(async () => {
     const root = document.querySelector('main .hero .sb');
     const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const read = () => new Map(root.getAnimations({ subtree: true }).filter((a) => !a.transitionProperty).map((a) => [a, Math.round(a.currentTime ?? -1)]));
+    const anims = () => root.getAnimations({ subtree: true }).filter((a) => !a.transitionProperty);
+    const read = () => new Map(anims().map((a) => [a, Math.round(a.currentTime ?? -1)]));
+    // 樣式改成暫停後 playState 立刻是 paused，但要到下一格畫面才真的停住（pending）；忙的時候兩格 rAF 還不夠
+    await Promise.all(anims().map((a) => a.ready));
     await frame();
     const first = read();
     const x = root.querySelector('.sb-runner').getBoundingClientRect().left;
@@ -880,15 +897,24 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     });
   });
 
-  // ── 測試 8、9：正式模式與預設關閉 ──
-  const SCENE_FILES = /\/img\/hero\/|hero-scene\.(js|css)|hero-art\.js|hero-images\.js|hero-plan\.js/;
+  // ── 測試 8、9：正式模式、預設開啟與關回 ──
+  for (const [name, raw] of [['正式模式', ''], ['示範模式不帶 hero', '?mock=1&role=none']]) {
+    test(`預設開啟（${name}）：載好就換上新橫幅，舊畫面收起來`, () => using({ raw }, async ({ page, requests }) => {
+      assert.match(INDEX, /<section class="hero" data-scene="sea"/, 'index.html 要維持 sea');
+      const state = await scene(page);
+      assert.deepEqual([state.on, state.roots, state.shown, state.oldRunner], [true, 1, true, false]);
+      assert.equal(await page.evaluate(() => window.T.tone()), 'day');
+      assert.ok(heroImages(requests).length > 0);
+    }));
+  }
+
+  const SCENE_FILES = /\/img\/hero\/|hero-banner\.css|hero-scene\.js|hero-art\.js|hero-images\.js|hero-plan\.js/;
   const structure = (page) => page.evaluate(() => [...document.querySelector('main .hero').children].map((el) => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').split(' ')[0]}`));
   const STRUCTURE = ['div.hero-sun', 'div.hero-clouds', 'svg.hero-art', 'button.hero-runner', 'div.hero-text', 'span.hero-train', 'span.hero-birds', 'div.hero-road',
     'div.hero-posts', 'div.hero-lamps', 'span.hero-car', 'span.hero-dog', 'div.hero-aid'];
 
   for (const [name, raw] of [['示範模式不帶 hero', '?mock=1&role=none'], ['正式模式帶一堆示範參數', '?hero=new&tone=night&hour=21&sun=0.5&rain=1&cloud=90&moon=0.5&ride=white&event=train&frame=5']]) {
-    test(`預設 off（${name}）：不請求任何場景檔案與圖，畫面結構與原本相同`, () => using({ raw, wait: 'sky' }, async ({ page, requests }) => {
-      assert.match(INDEX, /<section class="hero" data-scene="off"/, 'index.html 要維持 off');
+    test(`關回 off（${name}）：不請求任何場景檔案與圖，畫面結構與原本相同`, () => using({ off: true, raw, wait: 'sky' }, async ({ page, requests }) => {
       await page.waitForLoadState('load');
       await page.clock.fastForward(300000);
       await page.waitForLoadState('networkidle');
@@ -896,14 +922,14 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       assert.deepEqual(await structure(page), STRUCTURE);
       const state = await page.evaluate(() => {
         const hero = document.querySelector('main .hero');
-        return { data: Object.keys(hero.dataset).filter((k) => k.startsWith('scene')), link: document.querySelectorAll('link[href*="hero-scene"]').length, container: getComputedStyle(hero).containerType, sky: hero.dataset.sky, rain: hero.dataset.rain ?? null };
+        return { data: Object.keys(hero.dataset).filter((k) => k.startsWith('scene')), link: document.querySelectorAll('link[href*="hero-banner"]').length, container: getComputedStyle(hero).containerType, sky: hero.dataset.sky, rain: hero.dataset.rain ?? null };
       });
       assert.deepEqual(state, { data: [], link: 0, container: 'normal', sky: 'day', rain: null });
     }));
   }
 
   test('開關打開後的正式模式：?hero=old、tone、ride、frame、event 全部無效', () => using({
-    sea: true, raw: '?hero=old&tone=night&hour=21&sun=0.5&rain=1&cloud=90&moon=0.5&ride=white&event=aid&frame=5', wait: 'scene',
+    raw: '?hero=old&tone=night&hour=21&sun=0.5&rain=1&cloud=90&moon=0.5&ride=white&event=aid&frame=5', wait: 'scene',
   }, async ({ page }) => {
     assert.equal(await page.evaluate(() => window.T.tone()), 'day');
     assert.equal(await page.locator('main .hero[data-rain]').count(), 0);
@@ -920,13 +946,13 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     assert.equal(await page.locator('.sb-car').getAttribute('data-car'), car);
   }));
 
-  test('正式模式 ?hero=new 不能打開開關', () => using({ raw: '?hero=new', wait: 'sky' }, async ({ page, requests }) => {
+  test('關回 off 後，正式模式 ?hero=new 不能打開開關', () => using({ off: true, raw: '?hero=new', wait: 'sky' }, async ({ page, requests }) => {
     await page.waitForLoadState('load');
     await page.waitForLoadState('networkidle');
     assert.deepEqual(requests.filter((u) => SCENE_FILES.test(u)), []);
   }));
 
-  test('?hero=old：開關打開也不請求任何場景檔案', () => using({ sea: true, raw: '?mock=1&role=none&hero=old', wait: 'sky' }, async ({ page, requests }) => {
+  test('?hero=old：開關打開也不請求任何場景檔案', () => using({ raw: '?mock=1&role=none&hero=old', wait: 'sky' }, async ({ page, requests }) => {
     await page.waitForLoadState('load');
     await page.clock.fastForward(300000);
     await page.waitForLoadState('networkidle');
@@ -942,8 +968,11 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     delete Array.prototype.findLast;
     delete window.structuredClone;
   });
-  for (const [name, raw] of [['示範模式 off', '?mock=1&role=none'], ['正式模式 off', ''], ['示範模式 hero=new', '?mock=1&role=none&hero=new']]) {
-    test(`舊 iOS（沒有 Object.hasOwn、at、findLast、structuredClone）${name}：登入區、天色、小橫幅、倒數都正常`, () => using({ raw, wait: 'sky', before: oldSafari }, async ({ page }) => {
+  for (const [name, raw, off, wants] of [
+    ['示範模式 off', '?mock=1&role=none', true, false], ['正式模式 off', '', true, false],
+    ['示範模式 hero=new', '?mock=1&role=none&hero=new', false, true], ['正式模式', '', false, true],
+  ]) {
+    test(`舊 iOS（沒有 Object.hasOwn、at、findLast、structuredClone）${name}：登入區、天色、小橫幅、倒數都正常`, () => using({ raw, off, wait: 'sky', before: oldSafari }, async ({ page }) => {
       await page.locator('#login .card').waitFor();
       await page.locator('.mini-hero[data-sky="day"]').waitFor({ state: 'attached' });
       assert.equal(await page.locator('main .hero').getAttribute('data-sky'), 'day');
@@ -951,13 +980,83 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       const first = await seconds();
       await page.clock.runFor(2000);
       assert.notEqual(await seconds(), first, '倒數照走');
+      // 缺這些 API 的手機一樣要換上新橫幅；沒開開關的維持原本
+      if (wants) await page.locator(ON).waitFor();
       await page.waitForLoadState('networkidle');
-      // 新橫幅要嘛整個正常，要嘛留在舊橫幅
       const state = await scene(page);
-      if (state.on) assert.deepEqual([state.shown, state.oldRunner], [true, false]);
-      else assert.deepEqual([state.shown, state.oldRunner], [false, true]);
+      assert.deepEqual([state.on, state.shown, state.oldRunner], wants ? [true, true, false] : [false, false, true]);
+      if (!wants) return;
+      const { frames, width } = await sample(page, 0.5);
+      assert.ok(frames.some((f) => seen(f.runner, width, 38)) && frames.some((f) => seen(f.car, width, 72)), '人車照常');
     }));
   }
+
+  // ── 快取混到新舊檔：版本對不上就留在舊橫幅 ──
+  const DOCS_FILE = (file) => fs.readFileSync(path.join(ROOT, 'docs', file), 'utf8');
+  const otherBuild = (file) => {
+    const text = DOCS_FILE(file).replace(/BUILD_[0-9a-f]{8}/g, 'BUILD_deadbeef');
+    assert.ok(text.includes('BUILD_deadbeef'), `${file} 沒有版本標記`);
+    return text;
+  };
+  const MIXED = [
+    ['樣式版本不符', 'css/hero-banner.css', () => otherBuild('css/hero-banner.css')],
+    ['樣式是沒有版本標記的舊內容', 'css/hero-banner.css', () => DOCS_FILE('css/hero-banner.css').replace(/:root \{ --sb-build:[^}]*\}/, '')],
+    ['樣式是空的', 'css/hero-banner.css', () => ''],
+    ...['hero-scene', 'hero-art', 'hero-plan', 'hero-images'].map((name) => [`${name}.js 版本不符`, `js/${name}.js`, () => otherBuild(`js/${name}.js`)]),
+  ];
+  for (const [name, file, body] of MIXED) {
+    test(`新舊檔混用（${name}）：留在舊橫幅、不破版、沒有未捕捉的錯誤`, () => {
+      let served = 0;
+      return using({
+        wait: 'sky',
+        before: (context) => context.route(`**/docs/${file}`, (r) => { served += 1; return r.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript', body: body() }); }),
+      }, async ({ page }) => {
+        const start = await height(page);
+        await page.waitForLoadState('load');
+        await page.waitForLoadState('networkidle');
+        await page.clock.runFor(2000);
+        await page.waitForLoadState('networkidle');
+        assert.ok(served > 0, '沒有攔到那個檔，測試無效');
+        const state = await scene(page);
+        assert.deepEqual([state.on, state.roots, state.oldRunner], [false, 0, true]);
+        assert.ok(Math.abs(await height(page) - start) <= 1, '跳版');
+        assert.equal(await page.locator('link[href$="hero-banner.css"]').count(), 0, '不留下不同版的樣式');
+        const seconds = () => page.locator('#countdown .count-value').last().textContent();
+        const first = await seconds();
+        await page.clock.runFor(2000);
+        assert.notEqual(await seconds(), first);
+        await page.clock.fastForward(100000);
+        await page.locator('main .hero .hero-car.passing').waitFor({ state: 'attached' }); // 舊橫幅照常
+      });
+    });
+  }
+
+  test('浪花：漏掉結束事件的浪，下一圈開始時補排', () => using({
+    query: '&tone=day&ride=suv&event=none', width: 1280,
+    before: (context, page) => page.addInitScript(() => window.addEventListener('animationend', (event) => { if (event.animationName === 'sb-wave') { window.__lost = (window.__lost || 0) + 1; event.stopPropagation(); } }, true)),
+  }, async ({ page }) => {
+    const rate = await page.context().newCDPSession(page);
+    await rate.send('Animation.enable');
+    await rate.send('Animation.setPlaybackRate', { playbackRate: 6 });
+    await page.waitForFunction(() => window.__lost >= 4, null, { timeout: 20000 });
+    await rate.send('Animation.setPlaybackRate', { playbackRate: 1 });
+    const read = () => page.evaluate(() => [...document.querySelectorAll('main .hero .sb-foam-back .sb-surf:not([data-off])')].map((el) => {
+      const wave = el.getAnimations({ subtree: true }).find((a) => a.animationName === 'sb-wave');
+      return { born: Number(el.dataset.born), done: !wave || wave.playState === 'finished' };
+    }));
+    const before_ = await read();
+    const stuck = before_.filter((v) => v.done).length;
+    assert.ok(stuck >= 3, `漏掉事件後應該有停住的浪：${stuck}`);
+    await page.waitForTimeout(300);
+    assert.deepEqual((await read()).map((v) => v.born), before_.map((v) => v.born), '這一圈結束前沒有人補');
+    await page.evaluate(() => window.T.endLap());
+    await page.waitForFunction(() => {
+      const list = [...document.querySelectorAll('main .hero .sb-foam-back .sb-surf:not([data-off])')];
+      return list.every((el) => el.getAnimations({ subtree: true }).some((a) => a.animationName === 'sb-wave' && a.playState === 'running'));
+    }, null, { timeout: 5000 });
+    const after_ = await read();
+    before_.forEach((v, i) => { if (v.done) assert.ok(after_[i].born > v.born, `第 ${i} 道沒補排`); });
+  }));
 
   const failingAnimate = (context, page) => page.addInitScript(() => {
     const animate = Element.prototype.animate;
@@ -1022,7 +1121,7 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
         let release;
         const gate = new Promise((resolve) => { release = resolve; });
         return using({ query: `&tone=${tone}&ride=suv&moon=0.5`, width, wait: 'sky', before: (context) => context.route('**/docs/img/hero/**', async (r) => { await gate; await r.continue(); }) }, async ({ page }) => {
-          await page.locator('link[href$="hero-scene.css"]').waitFor({ state: 'attached' });
+          await page.locator('link[href$="hero-banner.css"]').waitFor({ state: 'attached' });
           // 放慢動畫時間軸，淡入中間才取得到樣
           const rate = await page.context().newCDPSession(page);
           await rate.send('Animation.enable');
@@ -1185,81 +1284,112 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
     test(`浪花（${tone}）：${sea ? '有，圖有下載' : '沒有，也不下載'}`, () => using({ query: `&tone=${tone}&ride=suv`, width: 1280 }, async ({ page, requests }) => {
       const count = await page.evaluate(() => document.querySelectorAll('main .hero .sb-surf').length);
       const files = new Set(requests.filter((u) => SURF.test(u)));
-      assert.deepEqual([count > 8, files.size], sea ? [true, 7] : [false, 0], `${count} 處、${files.size} 張`);
-      if (!sea) assert.equal(count, 0);
+      assert.deepEqual([count, files.size], sea ? [10, 7] : [0, 0], `${count} 處、${files.size} 張`);
     }));
   }
 
-  /** 每一處的週期，以及把同一時刻撥給該處所有動畫後：來浪的不透明度、水花是否已離開空白格。 */
-  const surfTimeline = () => {
-    const step = 0.02;
-    return [...document.querySelectorAll('main .hero .sb-surf')].map((spot, index) => {
-      const wave = spot.querySelector('.sb-wave');
-      const spray = spot.querySelector('.sb-spray img');
-      const anims = spot.getAnimations({ subtree: true });
-      const period = Number.parseFloat(spot.style.getPropertyValue('--t'));
-      for (const a of anims) a.pause();
-      const frames = [];
-      for (let time = 0; time < period * 3; time += step) {
-        for (const a of anims) a.currentTime = time * 1000;
-        const matrix = spray && new DOMMatrix(getComputedStyle(spray).transform);
-        frames.push({ time, wave: wave ? Number(getComputedStyle(wave).opacity) : null, splash: matrix ? `${Math.round(matrix.m41)},${Math.round(matrix.m42)}` : null });
+  const lanesAt = (width) => (width < 592 ? 5 : 8);
+  /** 一道浪的畫面狀態：位置大小、開始時刻、各部分看得見的程度。 */
+  const surfSpots = (page) => page.evaluate(() => [...document.querySelectorAll('main .hero .sb-surf')].map((el) => ({
+    off: el.hasAttribute('data-off'), front: !!el.closest('.sb-foam-front'), born: Number(el.dataset.born),
+    style: el.getAttribute('style'), delay: Number.parseFloat(el.style.getPropertyValue('--d')), t: Number.parseFloat(el.style.getPropertyValue('--t')),
+    hit: !el.querySelector('.sb-spray').hasAttribute('data-off'), images: [...el.querySelectorAll('img')].filter((i) => i.getAttribute('src')).length,
+  })));
+  /** 換浪的那一刻記下舊的那道還看得見多少。 */
+  const watchSwaps = () => {
+    window.__swaps = [];
+    const set = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function patched(name, value) {
+      if (name === 'data-off' && this.classList?.contains('sb-surf') && !this.hasAttribute('data-off') && this.dataset.born) {
+        const part = (sel) => { const el = this.querySelector(sel); return el ? Number(getComputedStyle(el).opacity) : 0; };
+        const spray = this.querySelector('.sb-spray');
+        let splash = 0;
+        if (!spray.hasAttribute('data-off')) {
+          // 水花是序列圖：停在最後一格（空白）才算看不見
+          const m = new DOMMatrix(getComputedStyle(spray.firstElementChild).transform);
+          const size = spray.firstElementChild.getBoundingClientRect();
+          const burst = spray.classList.contains('sb-burst');
+          const last = burst ? [-5 / 6, -3 / 4] : [-3 / 4, -2 / 3];
+          const box = { w: spray.firstElementChild.offsetWidth, h: spray.firstElementChild.offsetHeight };
+          splash = size.width && (Math.abs(m.m41 - last[0] * box.w) > 1 || Math.abs(m.m42 - last[1] * box.h) > 1) ? 1 : 0;
+        }
+        window.__swaps.push({ born: this.dataset.born, front: !!this.closest('.sb-foam-front'), wave: part('.sb-wave'), wash: part('.sb-wash'), splash, style: this.getAttribute('style') });
       }
-      return { index, cls: spot.className, period, front: !!spot.closest('.sb-foam-front'), hasWave: !!wave, hasSpray: !!spray, frames };
-    });
+      return set.call(this, name, value);
+    };
   };
-  /** 水花每次從空白格開始噴的時刻。 */
-  const onsets = ({ frames }) => {
-    // 空白格是停最久的那一格
-    const counts = new Map();
-    for (const f of frames) counts.set(f.splash, (counts.get(f.splash) || 0) + 1);
-    const blank = [...counts].sort((a, b) => b[1] - a[1])[0][0];
-    return frames.filter((f, i) => i && f.splash !== blank && frames[i - 1].splash === blank).map((f) => f.time);
+  const speedUp = async (page, playbackRate) => {
+    const rate = await page.context().newCDPSession(page);
+    await rate.send('Animation.enable');
+    await rate.send('Animation.setPlaybackRate', { playbackRate });
+    return rate;
   };
-  test('浪花：各處週期不同；同一處浪先到才濺；前排的小水花跟在後面那處之後', () => using({ query: '&tone=day&ride=suv', width: 1280 }, async ({ page }) => {
-    // 同一景的浪花動畫起點一致，撥到同一時刻才代表畫面
-    const starts = await page.evaluate(() => [...document.querySelectorAll('main .hero .sb-surf')].flatMap((s) => s.getAnimations({ subtree: true })).map((a) => a.startTime));
-    assert.ok(starts.length > 30 && Math.max(...starts) - Math.min(...starts) < 50, `起點差 ${Math.max(...starts) - Math.min(...starts)}ms`);
-    const spots = await page.evaluate(surfTimeline);
-    const back = spots.filter((v) => !v.front);
-    assert.equal(new Set(back.map((v) => v.period)).size, back.length, `後排週期重複：${back.map((v) => v.period)}`);
-    // 前排是後排撞上後從縫隙擠過來的：跟某一處同週期，晚 0.2–1.5 秒
-    for (const front of spots.filter((v) => v.front)) {
-      const source = back.find((v) => v.period === front.period && v.hasSpray);
-      assert.ok(source, `前排第 ${front.index} 處沒有對應的來源`);
-      const mine = onsets(front);
-      const theirs = onsets(source);
-      assert.ok(mine.length >= 2 && theirs.length >= 2, `前排第 ${front.index} 處沒量到水花 ${mine.length}/${theirs.length}`);
-      for (const t of mine.filter((v) => v > front.period)) {
-        const lag = t - Math.max(...theirs.filter((v) => v <= t));
-        assert.ok(lag > 0.2 && lag < 1.5, `前排第 ${front.index} 處落後 ${lag.toFixed(2)} 秒`);
-      }
-    }
-    const noWave = [];
-    const splashing = back.filter((v) => v.hasSpray);
-    assert.ok(splashing.length >= 5);
-    for (const spot of splashing) {
-      if (!spot.hasWave) { noWave.push(spot.cls); continue; }
-      const peak = Math.max(...spot.frames.map((f) => f.wave));
-      const arrivals = spot.frames.filter((f, i) => i && f.wave >= peak - 0.005 && spot.frames[i - 1].wave < peak - 0.005).map((f) => f.time);
-      const hits = onsets(spot).filter((v) => v > spot.period);
-      assert.ok(hits.length >= 1 && arrivals.length >= 2, `第 ${spot.index} 處沒量到浪或水花 ${arrivals.length}/${hits.length}`);
-      for (const t of hits) {
-        const lag = t - Math.max(...arrivals.filter((v) => v <= t + 0.05));
-        assert.ok(lag > -0.05 && lag < spot.period * 0.15, `第 ${spot.index} 處（週期 ${spot.period}）浪到 ${lag.toFixed(2)} 秒後才濺`);
-      }
-    }
-    assert.deepEqual(noWave, [], '這些地方沒有浪打過來就濺起水花');
-  }));
 
   for (const width of [390, 1280]) {
-    test(`浪花（${width}）：大水花在消波塊後面、不蓋路面；動畫只動 transform／opacity；隱藏時暫停`, () => using({ query: '&tone=day&ride=suv', width }, async ({ page }) => {
+    test(`浪花（${width}）：道數 ${lanesAt(width)}；每道只播一次、看不見時才換位置，長時間一直換新的`, () => using({
+      query: '&tone=day&ride=suv', width, before: (context, page) => page.addInitScript(watchSwaps),
+    }, async ({ page }) => {
+      const spots = await surfSpots(page);
+      assert.equal(spots.filter((v) => !v.off && !v.front).length, lanesAt(width));
+      assert.equal(spots.filter((v) => !v.off && v.front).length, 2);
+      assert.deepEqual(await page.evaluate(() => [...new Set([...document.querySelectorAll('main .hero .sb-surf')].flatMap((s) => s.getAnimations({ subtree: true })).map((a) => a.effect.getTiming().iterations))]), [1], '每道只播一次');
+      await page.evaluate(() => { window.__swaps = []; });
+      // 看一陣子不換浪時，樣式不可自己改變
+      const first = await page.evaluate(() => [...document.querySelectorAll('main .hero .sb-surf')].map((el) => [el.dataset.born, el.getAttribute('style')]));
+      await page.waitForTimeout(700);
+      const later = await page.evaluate(() => [...document.querySelectorAll('main .hero .sb-surf')].map((el) => [el.dataset.born, el.getAttribute('style')]));
+      later.forEach(([born, style], i) => { if (born === first[i][0]) assert.equal(style, first[i][1], `第 ${i} 道沒換浪卻移動了`); });
+      await speedUp(page, 10);
+      await page.waitForFunction((n) => window.__swaps.length >= n, lanesAt(width) * 6, { timeout: 30000 });
+      const swaps = await page.evaluate(() => window.__swaps);
+      const seenWhileSwapped = swaps.filter((v) => v.wave > 0.02 || v.wash > 0.02 || v.splash);
+      assert.deepEqual(seenWhileSwapped.slice(0, 3), [], `看得見時就換掉了 ${seenWhileSwapped.length}/${swaps.length}`);
+      const back = swaps.filter((v) => !v.front); // 前排沿用後排那道的長度
+      const distinct = (re) => new Set(back.map((v) => v.style.match(re)[1])).size / back.length;
+      assert.ok(distinct(/--x:\s*([-\d.]+)/) > 0.6, '位置沒有一直換');
+      // 長度在 5–7.4 秒間抽、樣式只記到毫秒（約 2000 種），幾十道裡偶爾撞到一兩個是正常的；固定週期會整批重複
+      const lengths = back.map((v) => v.style.match(/--t:\s*([\d.]+)/)[1]);
+      assert.ok(lengths.length - new Set(lengths).size <= 3, `週期固定：${lengths}`);
+      assert.deepEqual((await surfSpots(page)).filter((v) => !v.off).length, lanesAt(width) + 2);
+    }));
+
+    test(`浪花（${width}）：同一組浪先到才濺；前排兩處各跟後排前兩道、晚 0.32–0.62 秒`, () => using({ query: '&tone=day&ride=suv&frame=7', width }, async ({ page }) => {
+      const spots = (await surfSpots(page)).filter((v) => !v.off);
+      const back = spots.filter((v) => !v.front);
+      spots.filter((v) => v.front).forEach((front, i) => {
+        const lag = front.born + front.delay - (back[i].born + back[i].delay);
+        assert.ok(lag >= 0.319 && lag <= 0.621, `前排第 ${i} 個晚 ${lag}`);
+        assert.equal(front.t, back[i].t);
+      });
+      const result = await page.evaluate(() => [...document.querySelectorAll('main .hero .sb-foam-back .sb-surf:not([data-off])')].filter((s) => s.querySelector('.sb-spray:not([data-off])')).map((spot) => {
+        const anims = spot.getAnimations({ subtree: true });
+        const t = Number.parseFloat(spot.style.getPropertyValue('--t'));
+        const delay = Number.parseFloat(spot.style.getPropertyValue('--d'));
+        for (const a of anims) a.pause();
+        let blank; let splashed = null; let peak = 0; let arrived = null;
+        for (let share = 0; share <= 1; share += 0.005) {
+          for (const a of anims) a.currentTime = (delay + share * t) * 1000;
+          const m = new DOMMatrix(getComputedStyle(spot.querySelector('.sb-spray img')).transform);
+          const cell = `${Math.round(m.m41)},${Math.round(m.m42)}`;
+          blank ??= cell;
+          if (splashed === null && cell !== blank) splashed = share;
+          const opacity = Number(getComputedStyle(spot.querySelector('.sb-wave')).opacity);
+          if (opacity > peak + 1e-4) { peak = opacity; arrived = share; }
+        }
+        return { arrived, splashed, peak };
+      }));
+      assert.ok(result.length >= 2, '至少兩道打消波塊的有水花');
+      for (const r of result) assert.ok(r.peak > 0.99 && r.splashed >= r.arrived - 0.006 && r.splashed - r.arrived < 0.03, JSON.stringify(r));
+    }));
+
+    test(`浪花（${width}）：大水花在消波塊後面、不蓋路面；動畫數符合道數、只動 transform／opacity；隱藏時暫停`, () => using({ query: '&tone=day&ride=suv', width }, async ({ page }) => {
       const state = await page.evaluate(() => {
         const far = document.querySelector('main .hero .sb-part-far');
         const blocks = far.querySelector('.sb-blocks');
         const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
         const road = document.querySelector('main .hero .sb-slot-road');
-        const anims = [...far.querySelectorAll('.sb-surf')].flatMap((s) => s.getAnimations({ subtree: true }));
+        const live = [...far.querySelectorAll('.sb-surf:not([data-off])')];
+        const anims = live.flatMap((s) => s.getAnimations({ subtree: true }));
         return {
           bursts: far.querySelectorAll('.sb-burst').length,
           burstsBehind: [...far.querySelectorAll('.sb-burst')].every((el) => after(el, blocks)),
@@ -1268,9 +1398,12 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
           zFree: [...far.querySelectorAll('.sb-foam, .sb-surf, .sb-blocks'), far.parentElement, road].every((el) => getComputedStyle(el).zIndex === 'auto'),
           props: [...new Set(anims.flatMap((a) => a.effect.getKeyframes().flatMap((k) => Object.keys(k))).filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k)))].sort(),
           count: anims.length,
+          // 每處：浪頭（後排）＋泡沫＋有水花時的序列圖
+          want: live.reduce((n, s) => n + (s.querySelector('.sb-wave') ? 1 : 0) + 1 + (s.querySelector('.sb-spray:not([data-off])') ? 1 : 0), 0),
         };
       });
-      assert.ok(state.bursts >= 1 && state.count > 25, JSON.stringify(state));
+      assert.equal(state.bursts, 2, JSON.stringify(state));
+      assert.ok(state.count === state.want && state.count >= 2 * lanesAt(width) + 2, JSON.stringify(state));
       assert.deepEqual([state.burstsBehind, state.slapsInFront, state.roadAbove, state.zFree, state.props], [true, true, true, true, ['opacity', 'transform']]);
       await setHidden(page, true);
       await page.waitForFunction(() => window.T.q('.sb-runner').closest('.sb').hasAttribute('data-paused'));
@@ -1283,29 +1416,191 @@ describe('首頁新版橫幅', { concurrency: 4 }, () => {
       const first = await surfState();
       await page.waitForTimeout(400);
       assert.deepEqual(await surfState(), first);
-      assert.ok(first.length > 25 && first.every(([play]) => play === 'paused'));
+      assert.ok(first.length >= 2 * lanesAt(width) + 2 && first.every(([play]) => play === 'paused'), JSON.stringify(first));
       await setHidden(page, false);
-      await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-surf')].flatMap((s) => s.getAnimations({ subtree: true })).every((a) => a.playState === 'running'));
+      await page.waitForFunction(() => {
+        const list = [...document.querySelectorAll('main .hero .sb-surf')].flatMap((s) => s.getAnimations({ subtree: true }));
+        return list.some((a) => a.playState === 'running') && list.every((a) => a.playState !== 'paused');
+      });
     }));
   }
 
   for (const width of [390, 1280]) {
     test(`減少動態的浪花（${width}）：不顯示濺起、沒有動畫，停在輕微的碎浪`, () => using({ query: '&tone=day&ride=suv', width, reduced: true }, async ({ page }) => {
       const state = await page.evaluate(() => {
-        const { T } = window;
         const spots = [...document.querySelectorAll('main .hero .sb-surf')].filter((s) => s.checkVisibility());
         const all = (sel) => spots.flatMap((s) => [...s.querySelectorAll(sel)]);
         return {
-          spots: spots.length, sprays: all('.sb-spray').filter((el) => el.checkVisibility()).length,
+          back: spots.filter((s) => !s.closest('.sb-foam-front')).length, sprays: all('.sb-spray').filter((el) => el.checkVisibility()).length,
           anims: spots.flatMap((s) => s.getAnimations({ subtree: true })).length,
           washes: all('.sb-wash').map((el) => Number(getComputedStyle(el).opacity)),
           waves: all('.sb-wave').map((el) => Number(getComputedStyle(el).opacity)),
+          style: spots.map((s) => s.getAttribute('style')),
         };
       });
-      assert.ok(state.spots >= 6);
+      assert.equal(state.back, lanesAt(width));
       assert.deepEqual([state.sprays, state.anims], [0, 0]);
       assert.ok(state.washes.length && state.washes.every((v) => v > 0 && v <= 0.8), `${state.washes}`);
       assert.ok(state.waves.some((v) => v > 0) && state.waves.some((v) => v === 0), '只有部分地方留一道碎浪');
+      await page.clock.runFor(30000);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('main .hero .sb-surf')].filter((s) => s.checkVisibility()).map((s) => s.getAttribute('style'))), state.style, '靜止');
+    }));
+  }
+
+  /** ?frame= 停住時整個浪花與海鳥的畫面。 */
+  const stillPicture = async (query, seed, width = 390) => {
+    let picture;
+    await using({ query, width, before: (context, page) => page.addInitScript((value) => { let a = value; Math.random = () => ((a = (a * 48271) % 2147483647) - 1) / 2147483646; }, seed) }, async ({ page }) => {
+      picture = await page.evaluate(() => ({
+        surf: [...document.querySelectorAll('main .hero .sb-surf')].map((el) => [el.getAttribute('style'), el.hasAttribute('data-off'), [...el.querySelectorAll('.sb-wave, .sb-wash')].map((i) => getComputedStyle(i).opacity)]),
+        birds: [...document.querySelectorAll('main .hero .sb-bird')].filter((el) => el.checkVisibility()).map((el) => [el.style.width, getComputedStyle(el).transform, getComputedStyle(el.querySelector('.sb-wings')).transform]),
+      }));
+    });
+    return picture;
+  };
+  test('?frame= 可重現：同一秒的浪花與海鳥和 Math.random 無關、每次一樣；不同秒不同', async () => {
+    const query = '&tone=day&ride=suv&event=none&frame=12';
+    const a = await stillPicture(query, 11);
+    assert.deepEqual(await stillPicture(query, 999), a);
+    assert.ok(a.surf.filter(([, off]) => !off).length === 7);
+    let birds = a.birds.length;
+    const other = await stillPicture('&tone=day&ride=suv&event=none&frame=33', 11);
+    assert.notDeepEqual(other.surf, a.surf);
+    // 至少有一個時刻畫面上有鳥，才算驗到鳥的重現
+    for (const frame of [4, 5, 40, 61]) {
+      if (birds) break;
+      const first = await stillPicture(`&tone=day&ride=suv&event=none&frame=${frame}`, 11);
+      assert.deepEqual(await stillPicture(`&tone=day&ride=suv&event=none&frame=${frame}`, 999), first);
+      birds = first.birds.length;
+    }
+    assert.ok(birds > 0, '沒有任何一個時刻看得到鳥');
+  });
+
+  // ── 海鳥 ──
+  const birdState = (page) => page.evaluate(() => {
+    const all = [...document.querySelectorAll('main .hero .sb-bird')];
+    return {
+      shown: all.filter((el) => el.checkVisibility()).length,
+      anims: all.reduce((n, el) => n + el.getAnimations({ subtree: true }).length, 0),
+      still: all.filter((el) => el.checkVisibility()).map((el) => getComputedStyle(el).transform),
+    };
+  });
+  for (const tone of TONES) {
+    const flies = tone === 'day' || tone === 'sunrise';
+    test(`海鳥（${tone}）：${flies ? '會飛來' : '沒有鳥、也沒有鳥的動畫'}`, () => using({ query: `&tone=${tone}&ride=suv` }, async ({ page }) => {
+      if (flies) {
+        await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-bird')].some((el) => el.checkVisibility() && el.getAnimations().length));
+        return;
+      }
+      await speedUp(page, 20);
+      for (let i = 0; i < 6; i += 1) {
+        await page.waitForTimeout(250); // 20 倍速下約 30 秒的場景時間
+        const state = await birdState(page);
+        assert.deepEqual([state.shown, state.anims], [0, 0], `${tone} 出現了鳥`);
+      }
+    }));
+  }
+
+  for (const [tone, width] of [['day', 390], ['sunrise', 1280]]) {
+    test(`海鳥（${tone} ${width}）：從一側外飛到另一側外、不瞬移不消失；飛完不留動畫，空檔後再來；不占用 Math.random`, () => using({
+      query: `&tone=${tone}&ride=suv`, width,
+      before: (context, page) => page.addInitScript(() => {
+        window.__stolen = 0;
+        const random = Math.random;
+        Math.random = () => { if (/drawFlock|layoutFlock|rhythm|flyBirds|startBirds|waitBirds|stepSurf|rockWave|shoreWave|startSurf|moveSurf|placeSurf/.test(new Error().stack)) window.__stolen += 1; return random(); };
+      }),
+    }, async ({ page }) => {
+      const fly = async () => {
+        await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-bird')].some((el) => el.getAnimations().length), null, { timeout: 30000 });
+        await speedUp(page, 1); // 量飛行時一律原速（上一輪為了跳過空檔調快過）
+        return page.evaluate(() => {
+          const birds = [...document.querySelectorAll('main .hero .sb-bird')].filter((el) => !el.hasAttribute('data-off'));
+          const anims = birds.flatMap((el) => el.getAnimations({ subtree: true }));
+          const props = [...new Set(anims.flatMap((a) => a.effect.getKeyframes().flatMap((k) => Object.keys(k))).filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k)))].sort();
+          const seconds = birds[0].getAnimations()[0].effect.getTiming().duration / 1000;
+          for (const a of anims) a.pause();
+          const hero = document.querySelector('main .hero').getBoundingClientRect();
+          const tracks = birds.map(() => []);
+          for (let t = 0; t < seconds; t += 0.1) {
+            for (const a of anims) a.currentTime = t * 1000;
+            birds.forEach((el, i) => {
+              const r = el.getBoundingClientRect();
+              tracks[i].push({ left: r.left - hero.left, right: r.right - hero.left, x: r.left + r.width / 2 - hero.left, y: r.top + r.height / 2 - hero.top, opacity: window.T.opacity(el) });
+            });
+          }
+          for (const a of anims) { a.currentTime = seconds * 1000 - 50; a.play(); }
+          return { tracks, props, width: hero.width, count: birds.length };
+        });
+      };
+      for (let round = 0; round < 2; round += 1) {
+        const { tracks, props, width: w, count } = await fly();
+        assert.ok(count >= 1 && count <= 5);
+        assert.deepEqual(props, ['opacity', 'transform']);
+        for (const track of tracks) {
+          const direction = Math.sign(track.at(-1).x - track[0].x);
+          const out = (p, side) => (side < 0 ? p.right <= 1 : p.left >= w - 1);
+          assert.ok(out(track[0], -direction), `起點在畫面裡 ${JSON.stringify(track[0])}`);
+          // 最後一格比終點早不到 0.1 秒
+          assert.ok(track.at(-1)[direction > 0 ? 'left' : 'right'] * direction >= (direction > 0 ? w - 12 : -12), `終點在畫面裡 ${JSON.stringify(track.at(-1))}`);
+          for (let i = 1; i < track.length; i += 1) {
+            const [a, b] = [track[i - 1], track[i]];
+            if (b.right <= 0 || b.left >= w) continue;
+            assert.ok((b.x - a.x) * direction > 0 && Math.abs(b.x - a.x) < 10 && Math.abs(b.y - a.y) < 8, `瞬移 ${JSON.stringify([a, b])}`);
+            assert.ok(b.opacity > 0.15, `中途消失 ${JSON.stringify(b)}`);
+          }
+        }
+        await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-bird')].every((el) => el.hasAttribute('data-off') && !el.getAnimations({ subtree: true }).length));
+        await page.waitForTimeout(500);
+        assert.deepEqual([(await birdState(page)).shown, (await birdState(page)).anims], [0, 0], '空檔時留著鳥或動畫');
+        await speedUp(page, 20);
+      }
+      assert.equal(await page.evaluate(() => window.__stolen), 0, '海鳥或浪花用了 Math.random');
+    }));
+  }
+
+  test('海鳥：分頁隱藏時暫停', () => using({ query: '&tone=day&ride=suv' }, async ({ page }) => {
+    await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-bird')].some((el) => el.getAnimations().length));
+    await setHidden(page, true);
+    const read = () => page.evaluate(async () => {
+      const anims = [...document.querySelectorAll('main .hero .sb-bird')].flatMap((el) => el.getAnimations({ subtree: true }));
+      await Promise.all(anims.map((a) => a.ready));
+      return anims.map((a) => [a.playState, Math.round(a.currentTime)]);
+    });
+    await page.waitForFunction(() => window.T.q('.sb-runner').closest('.sb').hasAttribute('data-paused'));
+    const first = await read();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await read(), first);
+    assert.ok(first.length >= 2 && first.every(([play]) => play === 'paused'));
+    await setHidden(page, false);
+    await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-bird')].flatMap((el) => el.getAnimations({ subtree: true })).every((a) => a.playState === 'running'));
+  }));
+
+  for (const width of [390, 1280]) {
+    test(`海鳥：減少動態（${width}）只留一兩隻靜止的`, () => using({ query: '&tone=day&ride=suv', width, reduced: true }, async ({ page }) => {
+      const first = await birdState(page);
+      assert.ok(first.shown >= 1 && first.shown <= 2, `${first.shown}`);
+      assert.equal(first.anims, 0);
+      await page.clock.runFor(30000);
+      assert.deepEqual(await birdState(page), first);
+    }));
+  }
+
+  for (const [from, to] of [[390, 844], [844, 390]]) {
+    test(`轉向 ${from}→${to}：浪花換成 ${lanesAt(to)} 道並繼續播放，海鳥繼續飛`, () => using({ query: '&tone=day&ride=suv', width: from }, async ({ page }) => {
+      await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-bird')].some((el) => el.getAnimations().length));
+      await page.setViewportSize({ width: to, height: 800 });
+      await page.waitForFunction((n) => document.querySelector('main .hero').hasAttribute('data-scene-on') && document.querySelectorAll('main .hero .sb-foam-back .sb-surf:not([data-off])').length === n, lanesAt(to));
+      await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-surf:not([data-off]) img')].every((i) => !i.getAttribute('src') || (i.complete && i.naturalWidth)));
+      const spots = await surfSpots(page);
+      assert.equal(spots.filter((v) => !v.off && v.front).length, 2);
+      assert.ok(spots.filter((v) => !v.off).every((v) => v.style.includes('--x') && v.images >= 2), '沒填好就顯示');
+      const count = () => page.evaluate(() => [...document.querySelectorAll('main .hero .sb-surf:not([data-off])')].flatMap((s) => s.getAnimations({ subtree: true })).filter((a) => a.playState === 'running').length);
+      await speedUp(page, 10);
+      const born = () => page.evaluate(() => [...document.querySelectorAll('main .hero .sb-foam-back .sb-surf:not([data-off])')].map((el) => Number(el.dataset.born)));
+      const before_ = await born();
+      await page.waitForFunction((old) => [...document.querySelectorAll('main .hero .sb-foam-back .sb-surf:not([data-off])')].every((el, i) => Number(el.dataset.born) > old[i]), before_, { timeout: 30000 });
+      assert.ok(await count() > 0);
+      await page.waitForFunction(() => [...document.querySelectorAll('main .hero .sb-bird')].some((el) => el.getAnimations().some((a) => a.playState === 'running')), null, { timeout: 30000 });
     }));
   }
 

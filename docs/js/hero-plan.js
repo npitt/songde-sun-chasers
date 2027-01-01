@@ -3,6 +3,8 @@
 // 抽籤（drawLap，和寬度無關）與換算像素（layoutLap）分開：寬度改變時用同一份抽籤結果重算。
 // 時間單位是秒；x 是元素左緣相對橫幅左緣的像素。
 
+// 新舊檔混用的防線：橫幅各檔互相匯入同一個版本名稱，對不上就整個匯入失敗、留在舊橫幅。由 publish.cjs 依內容填寫
+export const BUILD_9ce78df5 = true;
 export const TONES = ['dawn', 'sunrise', 'day', 'sunset', 'dusk', 'night'];
 const TRAIN_TONES = ['sunset', 'dusk'];
 const BUDDY_TONES = ['dusk', 'night', 'dawn'];
@@ -21,7 +23,9 @@ export const DESKTOP_WIDTH = 560; // 沒指定 desktop 時的分界：視窗 592
 const MASTER = { mobile: { width: 780, blocksX: 540 }, desktop: { width: 1920, blocksX: 1359 } };
 
 export const LAP = { stopped: 26, moving: 22, calm: 70 };
-export const DURATION = { car: 7, dog: 9, dogMobile: 7, train: 18 };
+export const DURATION = { car: 7, dog: 9, dogMobile: 7 };
+// 火車速度是同寬度路過汽車的幾倍（等速）；通過秒數由路程算：手機約 6–7 秒、桌機約 5–6 秒
+export const TRAIN_RATIO = { mobile: 2, desktop: 1.8 };
 // 手機寬度的跑速（px/秒）：圈長改由距離算（390 寬不停的一圈約 12 秒），腳步見 hero-art.js 的 JOG
 export const MOBILE_SPEED = 34;
 export const MOBILE_MIN_LAP = 10; // 極窄的橫幅：圈長不短於此，車才排得進去；多出的路程放在畫面外
@@ -52,7 +56,7 @@ export function carLimit(geo) {
   return geo.width - (master.width - master.blocksX) * (geo.height / 720) - 6 - carWidth(geo);
 }
 /** 車停路邊的位置（左緣）；retreat 是 0–1 的往左退讓。 */
-export function parkedCarX(geo, retreat = 0) {
+export function roadsideCarX(geo, retreat = 0) {
   const base = Math.min((isDesktop(geo) ? 0.62 : 0.58) * geo.width - carWidth(geo) / 2, carLimit(geo));
   return Math.min(Math.max(base - retreat * 0.08 * geo.width, CAR_FLOOR), carLimit(geo));
 }
@@ -240,7 +244,7 @@ export function layoutLap(draw, geo) {
   const car = carWidth(geo);
   let { event, buddy } = draw;
   if (event === 'aid' && carLimit(geo) < AID_MIN_CAR_X) event = 'none';
-  const carX = event === 'aid' ? parkedCarX(geo, draw.retreat) : null;
+  const carX = event === 'aid' ? roadsideCarX(geo, draw.retreat) : null;
 
   let stopX = null;
   if (draw.stopKind) {
@@ -301,7 +305,8 @@ export function layoutLap(draw, geo) {
     }
   } else if (event === 'train') {
     const train = SIZE.trainArt * (geo.height / 720);
-    const seconds = Math.min(DURATION.train, duration); // 手機的圈較短，火車跟著快一點
+    const speed = ((width + car + 12) / DURATION.car) * TRAIN_RATIO[isDesktop(geo) ? 'desktop' : 'mobile'];
+    const seconds = Math.min((width + train + 16) / speed, duration);
     const start = draw.trainAt * (duration - seconds);
     tracks.train = [key(start, width + 8), key(start + seconds, -train - 8)];
   }
@@ -346,4 +351,282 @@ export const dropPassing = (draw) => ({ ...draw, event: draw.event === 'aid' ? '
 export function planLap(input) {
   const { draw, state } = drawLap(input);
   return { ...layoutLap(draw, input), draw, state };
+}
+
+// ── 浪花 ──
+// 每道浪結束、整組都看不見的時候才抽下一道：位置、大小、方向、間隔都重抽，沒有固定循環。
+// x 是相對消波塊左緣的母圖像素、y 是水面高度；時間和場景時鐘相同。
+
+/** 一道浪推到岸邊（濺起）的時刻佔整道的比例，同 hero-banner.css 的 sb-wave、sb-burst。 */
+export const SURF_HIT = 0.21;
+export const SURF_ROCKS = 2; // 前兩道打消波塊，其餘在岸邊
+export const SURF_WARM = 20; // 開場先往前排幾秒，第一眼就有浪
+/** 撞點：左緣、三個縫隙、右緣。flip 固定的兩處，浪頭要留在石頭外側才看得到。 */
+export const SURF_POINTS = [
+  { x: 2, y: 643, flip: 1, front: 44 },
+  { x: 52, y: 633, front: 62 },
+  { x: 92, y: 631, front: 84 },
+  { x: 138, y: 633, front: 122 },
+  { x: 190, y: 643, flip: -1, front: 158 },
+];
+
+/** 固定種子的亂數（0–1）。 */
+export function seededRandom(seed) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 看得到的海岸範圍（母圖像素）與同時最多幾道浪。 */
+export function surfArea(geo) {
+  const desktop = isDesktop(geo);
+  const master = desktop ? MASTER.desktop : MASTER.mobile;
+  const right = master.width - master.blocksX;
+  return { left: right - geo.width / (geo.height / 720), right, lanes: SURF_ROCKS + (desktop ? 6 : 3) };
+}
+
+export const surfState = (start) => ({ start, lanes: [], calmUntil: start, pace: 1, rocks: [], recent: [] });
+
+const hitAt = (wave) => wave.at + wave.t * SURF_HIT;
+/** 間隔：多半短、偶爾很長。 */
+const pause = (mean, [low, high], random) => clamp(-Math.log(1 - random() * 0.999) * mean, low, high);
+
+/** 海況每十幾秒變一次：偶爾幾乎平靜，偶爾一陣一陣。 */
+function seaPace(state, time, random) {
+  if (time >= state.calmUntil) {
+    const roll = random();
+    state.pace = roll < 0.2 && state.pace > 0.5 ? 0.3 : roll < 0.7 ? 1 : 1.7;
+    state.calmUntil = time + (state.pace < 0.5 ? between([7, 12], random) : between([10, 26], random));
+  }
+  return state.pace;
+}
+
+function rockWave(state, lane, from, random) {
+  const pace = seaPace(state, from, random);
+  const t = between([5.3, 7], random);
+  let at = from + pause(2.6 / pace, [0.3, 9], random);
+  const other = state.lanes[1 - lane];
+  // 兩道不同時撞上；前後兩次也不打同一個撞點（before 是同一道的上一個）
+  if (other && Math.abs(at + t * SURF_HIT - hitAt(other)) < 1.5) at = hitAt(other) + 1.5 + random() - t * SURF_HIT;
+  at = Math.max(at, from + 0.1);
+  const free = SURF_POINTS.map((_, i) => i).filter((i) => i !== state.lanes[lane]?.point && i !== other?.point && i !== other?.before);
+  const point = free[Math.floor(random() * free.length)];
+  const spot = SURF_POINTS[point];
+  const edge = !!spot.flip;
+  // 大浪不連兩次：看濺起的先後（不是產生的先後），前一道與後一道都不是大浪才可以
+  const hit = at + t * SURF_HIT;
+  const past = state.rocks.filter((w) => w.hit <= hit);
+  const later = state.rocks.filter((w) => w.hit > hit);
+  const near = past[past.length - 1]?.big || later[0]?.big;
+  const big = !near && random() < 0.34;
+  state.rocks = [...past, { hit, big }, ...later].slice(-6);
+  const power = (big ? between([0.9, 1.06], random) : between([0.46, 0.76], random)) + (edge ? 0 : 0.2); // 縫隙的水花要高過石頭的腰才看得到
+  const flip = spot.flip ?? (random() < 0.5 ? 1 : -1);
+  return {
+    at, t, point, before: state.lanes[lane]?.point, hit: 'burst', x: spot.x + between([-5, 5], random), y: spot.y, flip,
+    size: (edge ? 1 : 0.88) * between([0.86, 1.08], random), tall: between([0.85, 1.1], random), drift: between([-34, 30], random),
+    power: [power * between([0.94, 1.22], random), power], wave: random() < 0.5 ? 'a' : 'b', wash: 'abc'[Math.floor(random() * 3)],
+    // 撞上之後才從縫隙擠到石頭前面的小水花
+    front: {
+      at: at + between([0.32, 0.62], random), x: clamp(spot.front + between([-16, 16], random), 26, 172), y: 651, flip: random() < 0.5 ? 1 : -1,
+      size: between([0.4, 0.6], random) * (big ? 1.15 : 1), tall: 1, drift: 0, hit: big || random() < 0.65 ? 'slap' : null, power: [1, between([0.7, 1.1], random)],
+      wash: 'abc'[Math.floor(random() * 3)],
+    },
+  };
+}
+
+function shoreWave(state, lane, from, { left, right }, random) {
+  const pace = seaPace(state, from, random);
+  const t = between([5, 7.4], random);
+  const size = between([0.58, 1.08], random);
+  let at = from + pause(2.3 / pace, [0.3, 13], random);
+  const others = state.lanes.filter((wave, i) => wave && i !== lane);
+  let x = 0;
+  for (let tries = 1; ; tries += 1) {
+    // 消波塊佔掉 -85 到 265；其餘岸線任何地方都可以，含只露出一半的畫面邊緣
+    const [west, east] = [-85 - (left - 40), Math.max(0, right + 40 - 265)];
+    const roll = random() * (west + east);
+    x = roll < west ? left - 40 + roll : 265 + roll - west;
+    const clash = others.some((o) => at < o.at + o.t && o.at < at + t && Math.abs(o.x - x) < 125 * (o.size + size))
+      || others.some((o) => Math.abs(hitAt(o) - at - t * SURF_HIT) < 0.45)
+      || (tries < 40 && state.recent.some((old) => Math.abs(old - x) < 45));
+    if (!clash || tries > 200) break;
+    if (tries % 6 === 0) at += between([0.3, 1.1], random); // 沒地方放就晚一點來
+  }
+  state.recent = [x, ...state.recent].slice(0, 3);
+  return {
+    at, t, x, y: between([646, 650], random), size, tall: between([0.72, 1.12], random), flip: random() < 0.5 ? 1 : -1, drift: between([-52, 52], random),
+    hit: random() < 0.5 ? 'slap' : null, power: [between([0.75, 1.25], random), between([0.6, 1.2], random)],
+    wave: random() < 0.5 ? 'a' : 'b', wash: 'abc'[Math.floor(random() * 3)],
+  };
+}
+
+/** 把到 time 為止已經結束的浪都換成下一道（直接改 state），回傳換過的是第幾道。同一種子、同一範圍，結果只和時間有關。 */
+export function stepSurf(state, time, area, random) {
+  const changed = new Set();
+  const end = (i) => (state.lanes[i] ? state.lanes[i].at + state.lanes[i].t : state.start);
+  for (;;) {
+    let lane = 0;
+    for (let i = 1; i < area.lanes; i += 1) if (end(i) < end(lane)) lane = i;
+    if (end(lane) > time) return [...changed];
+    state.lanes[lane] = lane < SURF_ROCKS ? rockWave(state, lane, end(lane), random) : shoreWave(state, lane, end(lane), area, random);
+    changed.add(lane);
+  }
+}
+
+/** 減少動態時的靜止畫面：岸邊稀疏地留幾片碎浪。 */
+export function stillSurf({ left, right, lanes }) {
+  const base = { at: 0, t: 6, y: 648, tall: 0.9, flip: 1, drift: 0, hit: null, power: [1, 1] };
+  const front = { ...base, y: 651, size: 0.55 };
+  const rocks = [{ ...base, x: 2, y: 643, size: 0.9, wave: 'a', wash: 'b', front: { ...front, x: 58, wash: 'a' } }, { ...base, x: 120, y: 634, size: 0.7, wave: 'b', wash: 'c', front: { ...front, x: 150, size: 0.45, wash: 'b' } }];
+  const count = lanes - SURF_ROCKS;
+  const east = right > 400 ? 1 : 0; // 桌機的消波塊右邊也放一片
+  return [...rocks, ...Array.from({ length: count }, (_, i) => ({
+    ...base, flip: i % 2 ? -1 : 1, size: [0.95, 0.7, 0.85][i % 3], wave: i % 2 ? 'b' : 'a', wash: 'abc'[i % 3],
+    x: east && i === count - 1 ? 400 : left + ((-90 - left) * (i + 0.35 + (i % 2) * 0.25)) / (count - east),
+  }))];
+}
+
+// ── 海鷗 ──
+// 一群鳥抽一次籤（drawFlock），再換算成像素軌跡（layoutFlock）；改寬度時用同一份籤重算，位置按比例接上。
+// 翅膀是一排連續姿勢：0 是滑翔，1–9 是拍一下（1 最高、2–4 下拍、5–9 收腕上舉），見 hero-art.js。
+export const BIRD_TONES = ['sunrise', 'day'];
+export const BIRD_MAX = 5;
+const BIRD_MARGIN = 40; // 畫面外起訖的餘裕
+const BEAT = [0.08, 0.09, 0.09, 0.12, 0.124, 0.124, 0.124, 0.124, 0.124]; // 各姿勢占一下的比例：下拍快、上拍慢
+const DOWN = 0.38; // 下拍結束的位置
+const COUNTS = [0.24, 0.54, 0.79, 0.92, 1]; // 1–5 隻的累積機率
+
+/** 拍 2–5 下、滑翔一段，交替到 seconds 秒。回傳翅膀姿勢 wings 與身體升降 lift（單位：翼展，負的是往上）。 */
+function rhythm(seconds, depth, random) {
+  const beat = between([0.5, 0.6], random) + 0.1 * depth; // 近的大鳥拍得慢一點
+  const wings = [];
+  const lift = [{ t: 0, y: 0, tilt: 0 }];
+  let t = 0;
+  let flapping = random() < 0.5;
+  let climb = between([0.35, 0.65], random);
+  let first = true;
+  while (t < seconds) {
+    if (flapping) {
+      const beats = 2 + Math.floor(random() * 4);
+      climb = between([0.35, 0.65], random);
+      for (let i = 0; i < beats; i += 1) {
+        let at = t;
+        BEAT.forEach((share, frame) => { wings.push({ t: at, frame: frame + 1 }); at += share * beat; });
+        const rise = (climb * (i + DOWN)) / beats;
+        lift.push({ t: t + DOWN * beat, y: -rise - 0.06, tilt: -6 }, { t: t + beat, y: -(climb * (i + 1)) / beats + 0.04, tilt: -3 });
+        t += beat;
+      }
+    } else {
+      const glide = between([1.2, 3.4], random) * (first ? random() : 1); // 第一段長短不一，各隻錯開
+      const from = lift[lift.length - 1].y;
+      wings.push({ t, frame: 0 });
+      lift.push({ t: t + glide * 0.35, y: from * 0.7, tilt: 3 }, { t: t + glide * 0.7, y: from * 0.3, tilt: 4 }, { t: t + glide, y: 0, tilt: 0 });
+      t += glide;
+    }
+    first = false;
+    flapping = !flapping;
+  }
+  return { wings, lift };
+}
+
+/** 抽一群鳥。width 只用來決定速度與出場秒數；first 是開頁後的第一群（很快就來）。 */
+export function drawFlock({ width, random = Math.random, first = false }) {
+  const count = 1 + COUNTS.findIndex((p) => random() < p);
+  const scale = clamp(Math.sqrt(width / 390), 1, 1.8); // 寬橫幅飛快一點
+  const direction = random() < 0.5 ? 1 : -1;
+  const band = random() < 0.6 ? 'low' : 'high'; // low：倒數卡與海平線之間；high：標題兩側
+  const level = random();
+  const arc = { size: between([8, 20], random), turns: between([0.8, 1.6], random), phase: random() };
+  const depth = random();
+  const span = width + 2 * BIRD_MARGIN;
+  let back = 0; // 落後帶頭那隻的距離（px）
+  const members = Array.from({ length: count }, (_, i) => {
+    const near = clamp(depth + between([-0.14, 0.14], random), 0, 1);
+    const size = 17 + 19 * near;
+    if (i) back += size * between([1.1, 2.6], random);
+    const speed = (26 + 24 * (depth * 0.85 + near * 0.15)) * scale * between([0.97, 1.03], random);
+    return { depth: near, size, speed, back, dy: i ? between([-1.1, 1.1], random) * size : 0, phase: arc.phase + between([-0.1, 0.1], random) };
+  });
+  const seconds = Math.max(...members.map((m) => (span + m.back + 16) / m.speed));
+  const birds = members.map(({ speed, back: behind, ...m }) => ({ ...m, rate: speed / span, behind: behind / span, ...rhythm(seconds, m.depth, random) }));
+  const lead = first ? between([0.6, 2], random) : 0;
+  const gap = random() < 0.15 ? between([18, 32], random) : between([4, 15], random); // 飛完後天空空多久
+  return { direction, band, level, arc, seconds, birds, lead, gap };
+}
+
+/**
+ * geo：{ width, height, boxes: 文字與倒數方塊的框, sun?: { x, y, r } }。
+ * 回傳各隻的 size（翼展 px）、wings 與 keys（每個時刻的中心位置、傾角、不透明度）。
+ */
+export function layoutFlock(draw, { width, height, boxes = [], sun = null }) {
+  const horizon = height * (1 - 215 / 720);
+  const textBottom = boxes.length ? Math.max(...boxes.map((b) => b.bottom)) : height * 0.5;
+  const narrow = width < DESKTOP_WIDTH;
+  // 手機的低空帶只有倒數方塊到海平線這一窄條：起伏與隊形上下散開都收小
+  const flat = narrow && draw.band === 'low' ? 0.4 : 1;
+  const [low, high] = draw.band === 'low'
+    ? [narrow ? Math.min(textBottom + 20, horizon - 24) : horizon - 90, horizon - 16]
+    : [24, narrow ? 92 : horizon * 0.5];
+  const base = low + (high - low) * draw.level;
+  const span = width + 2 * BIRD_MARGIN;
+  const waveOf = (bird, t) => draw.arc.size * flat * Math.sin(2 * Math.PI * ((t / draw.seconds) * draw.arc.turns + bird.phase));
+  // 高空群有任何一隻會從太陽旁邊擦過：整群一起上移或下移同一段（隊形不拆散）；兩邊都放不下就從太陽前面飛過。
+  // 低空群不避讓、直接從太陽前飛過：日出的太陽就在低空帶，往上讓會飛到文字行後面
+  let shift = 0;
+  if (sun && draw.band === 'high') {
+    const passes = draw.birds.map((bird) => {
+      const pass = ((draw.direction > 0 ? sun.x : width - sun.x) + BIRD_MARGIN) / span;
+      const y = base + bird.dy * flat + waveOf(bird, (pass + bird.behind) / bird.rate);
+      return { y, clear: sun.r + bird.size * 0.9, top: bird.size * 0.4 + 2, bottom: horizon - bird.size * 0.3 };
+    });
+    if (passes.some((p) => Math.abs(p.y - sun.y) < p.clear)) {
+      const up = Math.min(...passes.map((p) => sun.y - p.clear - p.y));
+      const down = Math.max(...passes.map((p) => sun.y + p.clear - p.y));
+      // 移過去不可超出天空，也不可讓更多隻飛到文字或倒數方塊的高度裡
+      const covered = (move) => passes.filter((p) => boxes.some((b) => p.y + move > b.top - 4 && p.y + move < b.bottom + 4)).length;
+      const fits = [up, down].filter((move) => passes.every((p) => p.y + move >= p.top && p.y + move <= p.bottom) && covered(move) <= covered(0));
+      if (fits.length) shift = fits.reduce((best, move) => (Math.abs(move) < Math.abs(best) ? move : best));
+    }
+  }
+  const birds = draw.birds.map((bird) => {
+    const wave = (t) => waveOf(bird, t);
+    const along = (t) => {
+      const x = (bird.rate * t - bird.behind) * span - BIRD_MARGIN;
+      return draw.direction > 0 ? x : width - x;
+    };
+    const center = base + bird.dy * flat + shift;
+    // 取樣時刻：升降的轉折點，中間最多隔 0.3 秒
+    const keys = [];
+    let from = bird.lift[0];
+    for (const to of bird.lift.slice(1)) {
+      const steps = Math.max(1, Math.ceil((to.t - from.t) / 0.3));
+      for (let i = 0; i < steps; i += 1) {
+        const u = i / steps;
+        const t = from.t + (to.t - from.t) * u;
+        if (t >= draw.seconds) break;
+        keys.push({ t, lift: from.y + (to.y - from.y) * u, tilt: from.tilt + (to.tilt - from.tilt) * u });
+      }
+      from = to;
+      if (from.t >= draw.seconds) break;
+    }
+    keys.push({ t: draw.seconds, lift: 0, tilt: 0 });
+    const opacity = 0.62 + 0.38 * bird.depth;
+    return {
+      size: bird.size,
+      wings: bird.wings.filter((w) => w.t < draw.seconds),
+      keys: keys.map(({ t, lift, tilt }) => {
+        const x = along(t);
+        const y = clamp(center + wave(t) + lift * bird.size, bird.size * 0.4 + 2, horizon - bird.size * 0.3);
+        // 離文字越近越淡（鳥本來就在文字後面）
+        const near = Math.min(24, ...boxes.map((b) => Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom))));
+        return { t, x, y, tilt: tilt * draw.direction, opacity: opacity * (0.3 + (0.7 * near) / 24) };
+      }),
+    };
+  });
+  return { seconds: draw.seconds, direction: draw.direction, birds };
 }

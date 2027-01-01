@@ -1,6 +1,6 @@
 'use strict';
 // 首頁橫幅設計第 4、8 節：每圈排程。固定亂數跑大量圈數，驗證規格的不變量。
-// 已核可與設計文字不同處：遞水隊友在 carX − 28；極窄且極高的橫幅可以不抽補給；火車 18 秒。
+// 已核可與設計文字不同處：遞水隊友在 carX − 28；極窄且極高的橫幅可以不抽補給；火車速度依同寬度路過汽車換算。
 const { test, before } = require('node:test');
 const assert = require('node:assert');
 
@@ -30,6 +30,8 @@ const EVENT_KEYS = { car: 'car', dog: 'dog', train: 'train', aid: 'aidCar' };
 const SPEED = 34;
 const isPhone = (width) => width < 560;
 const dogSeconds = (width) => (isPhone(width) ? 7 : 9);
+/** 火車等速：同寬度路過汽車（7 秒走完 橫幅寬＋車寬＋12）的 2 倍（手機）、1.8 倍（桌機）。 */
+const trainSpeed = (width) => ((width + (isPhone(width) ? 72 : 84) + 12) / 7) * (isPhone(width) ? 2 : 1.8);
 /** 補給圈整串往後挪幾秒（跑者趕不到 6.9 秒時）。 */
 const aidDelay = (width, stopX) => (isPhone(width) ? Math.max(0, (stopX + 42) / SPEED + 0.2 - 6.9) : 0);
 /** 依規格算這一圈該多長。 */
@@ -99,8 +101,10 @@ function checkLap(lap, input, label) {
   if (event === 'train') assert.ok(['sunset', 'dusk'].includes(tone), `${label} 火車只在山景`);
   if (event === 'train') {
     const [from, to] = tracks.train;
-    const seconds = isPhone(width) ? Math.min(18, duration) : 18;
-    assert.ok(Math.abs(to.t - from.t - seconds) < 1e-9, `${label} 火車 ${seconds} 秒`);
+    const seconds = Math.min((width + 16 + 900 * (height / 720)) / trainSpeed(width), duration);
+    assert.ok(tracks.train.length === 2 && from.ease === 'linear', `${label} 火車等速`);
+    assert.ok(Math.abs(to.t - from.t - seconds) < 1e-9, `${label} 火車 ${to.t - from.t} 秒，應為 ${seconds}`);
+    assert.ok(Math.abs(from.x - (width + 8)) < 1e-9 && Math.abs(to.x - (-900 * (height / 720) - 8)) < 1e-9, `${label} 火車起訖`);
     assert.ok(from.x >= width && to.x + 900 * (height / 720) <= 0, `${label} 火車完整進出`);
   }
   for (const [name, seconds, size] of [['car', 7, carW(width)], ['dog', dogSeconds(width), 34]]) {
@@ -552,5 +556,252 @@ test('時刻沒變（桌機拉寬）就原樣沿用：sameTiming、carryOver 不
       for (const t of [0, 3.3, 9, a.duration]) assert.equal(P.carryOver(a, b, t), t);
     }
     assert.equal(P.sameTiming(a, P.layoutLap(draw, { width: 358, height: 368, desktop: false })), false);
+  }
+});
+
+// ── 火車 ──
+test('火車速度是同寬度路過汽車的 2 倍（手機）、1.8 倍（桌機）；出發時間仍隨機；比一圈長時不超過圈長', () => {
+  const speed = (track) => (track.at(-1).x - track[0].x) / (track.at(-1).t - track[0].t);
+  for (const width of [288, 358, 559, 560, 812, 1248]) {
+    const height = 357;
+    const car = P.planLap({ now: 0, tone: 'dusk', width, height, random: seeded(1), force: { event: 'car' } });
+    const random = seeded(2);
+    const starts = [];
+    for (let i = 0; i < 100; i += 1) {
+      const lap = P.planLap({ now: 0, tone: 'dusk', width, height, random, force: { event: 'train', buddy: false } });
+      assert.ok(Math.abs(-speed(lap.tracks.train) / speed(car.tracks.car) - (isPhone(width) ? 2 : 1.8)) < 1e-9, `${width}：${-speed(lap.tracks.train)} vs ${speed(car.tracks.car)}`);
+      assert.ok(lap.tracks.train[0].t >= 0 && lap.tracks.train.at(-1).t <= lap.duration + 1e-9);
+      starts.push(lap.tracks.train[0].t);
+    }
+    // 出發時間可落在 0 到（圈長 − 通過秒數）之間，要真的用到大部分範圍
+    const room = P.planLap({ now: 0, tone: 'dusk', width, height, random: seeded(4), force: { event: 'train', buddy: false } }).duration
+      - (width + 16 + 900 * (height / 720)) / trainSpeed(width);
+    assert.ok(new Set(starts.map((t) => t.toFixed(2))).size > 80 && Math.max(...starts) - Math.min(...starts) > 0.9 * room && room > 2, `${width} 出發時間：可用 ${room}、實際 ${Math.max(...starts) - Math.min(...starts)}`);
+  }
+  // 極高的橫幅火車很長：秒數以圈長為上限
+  const long = P.planLap({ now: 0, tone: 'dusk', width: 288, height: 4000, random: seeded(3), force: { event: 'train', buddy: false } });
+  assert.ok((288 + 16 + 5000) / trainSpeed(288) > long.duration);
+  assert.deepEqual(long.tracks.train.map((k) => k.t), [0, long.duration]);
+});
+
+// ── 浪花 ──
+const AREAS = [{ width: 288, height: 340 }, { width: 358, height: 368 }, { width: 812, height: 357 }, { width: 1248, height: 357 }];
+/** 跑一段很長的時間，收下每一道浪。step 是取樣間隔。 */
+function surfRun(geo, seed, seconds = 600, step = 0.25) {
+  const area = P.surfArea(geo);
+  const state = P.surfState(0);
+  const random = P.seededRandom(seed);
+  const waves = Array.from({ length: area.lanes }, () => []);
+  for (let time = 0; time <= seconds; time += step) {
+    const before = [...state.lanes];
+    const changed = P.stepSurf(state, time, area, random);
+    for (let i = 0; i < area.lanes; i += 1) {
+      if (!changed.includes(i)) { assert.equal(state.lanes[i], before[i], `第 ${i} 道沒列在變動裡卻換了`); continue; }
+      // 看得見的時候不換：上一道整個播完才換，下一道不早於上一道結束
+      if (before[i]) {
+        assert.ok(before[i].at + before[i].t <= time + 1e-9, `第 ${i} 道還在播就被換掉`);
+        assert.ok(state.lanes[i].at >= before[i].at + before[i].t - 1e-9, `第 ${i} 道兩次重疊`);
+      }
+      waves[i].push(state.lanes[i]);
+    }
+  }
+  return { area, state, waves };
+}
+const hit = (wave) => wave.at + wave.t * P.SURF_HIT;
+
+test('浪花：道數手機 5、桌機 8；同一種子結果只和時間有關，不同種子不同；不用 Math.random', () => {
+  assert.deepEqual(AREAS.map((g) => P.surfArea(g).lanes), [5, 5, 8, 8]);
+  const real = Math.random;
+  Math.random = () => { throw new Error('浪花用了 Math.random'); };
+  try {
+    for (const geo of AREAS) {
+      const fine = surfRun(geo, 9, 120, 0.05);
+      const once = P.surfState(0);
+      P.stepSurf(once, 120, fine.area, P.seededRandom(9));
+      assert.deepEqual(once.lanes, fine.state.lanes, `${geo.width} 一步走到和逐格走到不一樣`);
+      assert.notDeepEqual(surfRun(geo, 10, 120).state.lanes, fine.state.lanes);
+    }
+  } finally { Math.random = real; }
+});
+
+test('浪花：長時間沒有固定的週期與位置；前排晚後排 0.32–0.62 秒；撞點在消波塊五處且連續兩次不同', () => {
+  assert.equal(P.SURF_POINTS.length, 5);
+  for (const geo of AREAS) {
+    const points = new Set();
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const { area, waves } = surfRun(geo, seed);
+      waves.forEach((list, lane) => {
+        assert.ok(list.length > 30, `第 ${lane} 道只來 ${list.length} 次`);
+        const distinct = (pick) => new Set(list.map(pick)).size / list.length;
+        assert.ok(distinct((w) => w.x.toFixed(1)) > 0.6, `第 ${lane} 道位置重複`);
+        assert.ok(distinct((w) => w.t.toFixed(6)) > 0.99, `第 ${lane} 道長度重複`);
+        const gaps = list.slice(1).map((w, i) => w.at - list[i].at - list[i].t);
+        assert.ok(new Set(gaps.map((g) => g.toFixed(2))).size > gaps.length * 0.5 && Math.max(...gaps) - Math.min(...gaps) > 3, `第 ${lane} 道間隔固定`);
+        assert.ok(new Set(list.map((w) => w.flip)).size === 2 || (lane < 2), `第 ${lane} 道方向不變`);
+      });
+      const rocks = [...waves[0], ...waves[1]].sort((a, b) => hit(a) - hit(b));
+      rocks.forEach((w, i) => {
+        points.add(w.point);
+        assert.ok(Math.abs(w.x - P.SURF_POINTS[w.point].x) <= 5, '撞點位置');
+        if (i) assert.notEqual(w.point, rocks[i - 1].point, `種子 ${seed}：連續兩次撞同一點（${hit(w).toFixed(1)} 秒）`);
+        const lag = w.front.at - w.at;
+        assert.ok(lag >= 0.32 - 1e-9 && lag <= 0.62 + 1e-9, `前排晚 ${lag}`);
+      });
+      for (const wave of waves.slice(2).flat()) {
+        assert.equal(wave.front, undefined, '沿岸的浪沒有前排');
+        assert.ok(wave.x <= -85 || wave.x >= 265, `沿岸浪跑到消波塊上 ${wave.x}`);
+        assert.ok(wave.x >= area.left - 41 && wave.x <= Math.max(area.right + 41, -85), `沿岸浪在畫面外 ${wave.x}`);
+      }
+    }
+    assert.equal(points.size, 5);
+  }
+});
+
+test('浪花：不連續兩次大浪（依濺起的先後）', () => {
+  const big = (w) => w.power[1] - (P.SURF_POINTS[w.point].flip ? 0 : 0.2) >= 0.89;
+  for (const geo of AREAS) {
+    const bad = [];
+    let bigs = 0;
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const { waves } = surfRun(geo, seed);
+      const rocks = [...waves[0], ...waves[1]].sort((a, b) => hit(a) - hit(b));
+      rocks.forEach((w, i) => {
+        if (!big(w)) return;
+        bigs += 1;
+        if (i && big(rocks[i - 1])) bad.push(`種子 ${seed}：${hit(rocks[i - 1]).toFixed(1)} 與 ${hit(w).toFixed(1)} 秒`);
+      });
+    }
+    assert.ok(bigs > 200, `大浪太少 ${bigs}`);
+    assert.deepEqual(bad.slice(0, 3), [], `${geo.width}：${bad.length} 次`);
+  }
+});
+
+test('浪花：沿岸同時在場的浪不重疊', () => {
+  for (const geo of AREAS) {
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const shore = surfRun(geo, seed).waves.slice(2).flat().sort((a, b) => a.at - b.at);
+      for (let i = 0; i < shore.length; i += 1) {
+        for (let j = i + 1; j < shore.length && shore[j].at < shore[i].at + shore[i].t; j += 1) {
+          assert.ok(Math.abs(shore[i].x - shore[j].x) >= 125 * (shore[i].size + shore[j].size) - 1e-6, `${geo.width} 種子 ${seed}：${shore[j].at.toFixed(1)} 秒重疊`);
+        }
+      }
+    }
+  }
+});
+
+test('減少動態的靜止碎浪：片數等於道數，沒有濺起', () => {
+  for (const geo of AREAS) {
+    const still = P.stillSurf(P.surfArea(geo));
+    assert.equal(still.length, P.surfArea(geo).lanes);
+    assert.ok(still.every((w) => !w.hit && !w.front?.hit));
+  }
+});
+
+// ── 海鷗 ──
+const FLOCK_GEO = (width) => ({ width, height: 360, boxes: [{ left: width / 2 - 100, right: width / 2 + 100, top: 40, bottom: 200 }], sun: { x: width - 40, y: 60, r: 20 } });
+
+test('海鳥只在日出與白天；抽籤不用 Math.random', () => {
+  assert.deepEqual([...P.BIRD_TONES].sort(), ['day', 'sunrise']);
+  assert.equal(P.BIRD_MAX, 5);
+  const real = Math.random;
+  Math.random = () => { throw new Error('海鳥用了 Math.random'); };
+  try { P.layoutFlock(P.drawFlock({ width: 358, random: seeded(1), first: true }), FLOCK_GEO(358)); } finally { Math.random = real; }
+  assert.deepEqual(P.drawFlock({ width: 358, random: seeded(5) }), P.drawFlock({ width: 358, random: seeded(5) }));
+});
+
+test('海鳥：一群 1–5 隻、兩個方向、飛完有空檔；從一側外飛到另一側外，中途等速、不瞬移、不消失', () => {
+  for (const width of [288, 358, 812, 1248]) {
+    const random = seeded(width);
+    const counts = new Set();
+    const directions = new Set();
+    const gaps = [];
+    for (let i = 0; i < 600; i += 1) {
+      const draw = P.drawFlock({ width, random });
+      const flock = P.layoutFlock(draw, FLOCK_GEO(width));
+      counts.add(flock.birds.length);
+      directions.add(flock.direction);
+      gaps.push(draw.gap);
+      assert.ok(flock.birds.length >= 1 && flock.birds.length <= 5);
+      assert.ok(draw.gap >= 4 && draw.gap <= 32, `空檔 ${draw.gap}`);
+      for (const bird of flock.birds) {
+        const { keys, size } = bird;
+        const label = `${width} #${i}`;
+        const outside = (k, side) => (side < 0 ? k.x + size / 2 < 0 : k.x - size / 2 > width);
+        assert.equal(keys[0].t, 0, label);
+        assert.equal(keys.at(-1).t, flock.seconds, label);
+        assert.ok(outside(keys[0], -flock.direction), `${label} 起點在畫面裡 ${keys[0].x}`);
+        assert.ok(outside(keys.at(-1), flock.direction), `${label} 終點在畫面裡 ${keys.at(-1).x}`);
+        const speed = (keys.at(-1).x - keys[0].x) / flock.seconds;
+        assert.ok(Math.sign(speed) === flock.direction && Math.abs(speed) >= 25 && Math.abs(speed) <= 95, `${label} 速度 ${speed}`);
+        for (let k = 1; k < keys.length; k += 1) {
+          const [a, b] = [keys[k - 1], keys[k]];
+          assert.ok(b.t > a.t, `${label} 時間沒有遞增`);
+          assert.ok(Math.abs(b.x - a.x - speed * (b.t - a.t)) < 1e-6, `${label} 水平瞬移`);
+          const onScreen = [a, b].some((q) => q.x + size / 2 > 0 && q.x - size / 2 < width);
+          if (!onScreen) continue;
+          assert.ok(Math.abs(b.y - a.y) <= 60 * (b.t - a.t) + 0.01, `${label} ${b.t.toFixed(2)} 秒上下跳 ${(b.y - a.y).toFixed(1)}px`);
+          assert.ok(b.opacity >= 0.18 && b.opacity <= 1, `${label} 不透明度 ${b.opacity}`);
+        }
+        assert.ok(bird.wings.every((w, k) => w.frame >= 0 && w.frame <= 9 && w.t < flock.seconds && (!k || w.t > bird.wings[k - 1].t)), `${label} 翅膀姿勢`);
+      }
+    }
+    assert.deepEqual([...counts].sort(), [1, 2, 3, 4, 5], `${width} 隻數`);
+    assert.equal(directions.size, 2);
+    assert.ok(new Set(gaps.map((g) => g.toFixed(1))).size > 80, '空檔不固定');
+  }
+  const first = P.drawFlock({ width: 358, random: seeded(2), first: true });
+  assert.ok(first.lead > 0 && first.lead <= 2 && P.drawFlock({ width: 358, random: seeded(2) }).lead === 0);
+});
+
+test('海鳥避太陽：高空群整群共用同一個上下位移，隊形不拆散', () => {
+  for (const [width, height] of [[288, 340], [358, 368], [1248, 357]]) {
+    const boxes = [{ left: width / 2 - 90, right: width / 2 + 90, top: 40, bottom: 200 }];
+    const horizon = height * (1 - 215 / 720);
+    const random = seeded(width);
+    let shifted = 0;
+    let grouped = 0;
+    for (let i = 0; i < 3000; i += 1) {
+      const draw = P.drawFlock({ width, random });
+      if (draw.band !== 'high') continue;
+      const sun = { x: width * 0.8, y: 30 + (i % 9) * 12, r: 20 };
+      const plain = P.layoutFlock(draw, { width, height, boxes });
+      const moved = P.layoutFlock(draw, { width, height, boxes, sun });
+      const deltas = [];
+      moved.birds.forEach((bird, b) => bird.keys.forEach((key, k) => {
+        const [low, high] = [bird.size * 0.4 + 2, horizon - bird.size * 0.3];
+        const base = plain.birds[b].keys[k];
+        assert.ok(Math.abs(key.x - base.x) < 1e-9, '避讓不改水平位置');
+        if ([key.y, base.y].some((y) => y <= low + 1e-9 || y >= high - 1e-9)) return; // 貼到天空邊界的點另計
+        deltas.push(key.y - base.y);
+      }));
+      assert.ok(deltas.every((d) => Math.abs(d - deltas[0]) < 1e-9), `寬 ${width} 第 ${i} 群位移不一致：${Math.min(...deltas)} ~ ${Math.max(...deltas)}`);
+      if (Math.abs(deltas[0] ?? 0) > 1) { shifted += 1; if (draw.birds.length > 1) grouped += 1; }
+    }
+    assert.ok(shifted > 60 && grouped > 30, `寬 ${width} 有避讓的只有 ${shifted}（多隻 ${grouped}），檢查不夠`);
+  }
+});
+
+test('海鳥低空群不避太陽：直接從日盤前飛過，不會被推進文字行', () => {
+  // 日出時實際量到的版面（390、1280 視窗）：文字行的上下緣、太陽位置
+  const REAL = [
+    { width: 358, height: 368, rows: [[10, 52], [58, 78], [82, 102], [113, 133]], cards: 198, sun: { x: 236, y: 238, r: 24 } },
+    { width: 960, height: 357, rows: [[25, 84], [97, 117], [141, 161]], cards: 245, sun: { x: 703, y: 211, r: 32 } },
+  ];
+  for (const { width, height, rows, cards, sun } of REAL) {
+    const boxes = [...rows, [cards - 60, cards]].map(([top, bottom]) => ({ left: width / 2 - 170, right: width / 2 + 170, top, bottom }));
+    const random = seeded(width);
+    let low = 0;
+    let passing = 0;
+    for (let i = 0; i < 1500; i += 1) {
+      const draw = P.drawFlock({ width, random });
+      if (draw.band !== 'low') continue;
+      low += 1;
+      const flock = P.layoutFlock(draw, { width, height, boxes, sun });
+      assert.deepEqual(flock, P.layoutFlock(draw, { width, height, boxes }), `寬 ${width} 第 ${i} 群被太陽推開`);
+      if (flock.birds.some((bird) => bird.keys.some((k) => Math.hypot(k.x - sun.x, k.y - sun.y) < sun.r))) passing += 1;
+      // 手機的低空帶在文字行下方，一隻都不進去
+      if (width < 560) for (const bird of flock.birds) for (const k of bird.keys) assert.ok(rows.every(([top, bottom]) => k.y <= top || k.y >= bottom), `進了文字行 y=${k.y}`);
+    }
+    assert.ok(low > 500 && passing > low / 2, `寬 ${width}：低空 ${low} 群、飛過日盤 ${passing} 群`);
   }
 });
