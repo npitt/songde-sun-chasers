@@ -46,7 +46,7 @@ const build = (markup) => document.importNode(new DOMParser().parseFromString(ma
 // 四肢：深色粗線加一道偏左上的亮線
 const limb = (kind, dark, light, d) => `<path class="sb-${kind}-d" stroke-width="${dark}" d="${d}"/><path class="sb-${kind}" stroke-width="${light}" transform="translate(.55 -.45)" d="${d}"/>`;
 const line = (cls, d) => `<path class="${cls}" d="${d}"/>`;
-const hand = (d, r = 1.6) => { const [x, y] = d.split('L').at(-1).split(' '); return `<circle class="sb-skin-f" cx="${x}" cy="${y}" r="${r}"/>`; };
+const hand = (d, r = 1.6) => { const [x, y] = d.split('L').pop().split(' '); return `<circle class="sb-skin-f" cx="${x}" cy="${y}" r="${r}"/>`; };
 const arm = (d) => limb('skin', 2.9, 1.8, d);
 const leg = ([d, reflect, short, shoe, sole]) => limb('skin', 3.5, 2.2, d) + line('sb-reflect', reflect) + limb('short', 5.2, 3.2, short) + line('sb-shoe', shoe) + line('sb-sole', sole);
 const torso = ([shorts, vest, shade, stripe], sash) => line('sb-shorts', shorts) + line('sb-vest', vest) + line('sb-vest-d', shade) + line('sb-stripe', stripe) + line('sb-reflect sb-sash', sash);

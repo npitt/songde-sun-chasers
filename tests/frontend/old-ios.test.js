@@ -385,8 +385,7 @@ describe('舊 iOS 15.0–15.3', { concurrency: true }, () => {
       await page.waitForLoadState('networkidle');
       assert.equal(await page.locator('#runner').isVisible(), true);
       assert.equal(await page.locator('main .hero .sb').count(), 0);
-      // 新橫幅匯入失敗只會記在 console，不可變成未捕捉的錯誤或其他訊息
-      assert.deepEqual(p.errors.filter((e) => !/TypeError: .*\.at is not a function/.test(e)), []);
+      assert.deepEqual(p.errors, [], '新橫幅的程式在舊手機也要能載入，不可留下錯誤');
     } finally { await p.close(); }
   });
 });

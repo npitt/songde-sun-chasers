@@ -305,7 +305,8 @@ export async function mountScene(hero) {
     const play = (el, frames) => {
       const list = frames.map(({ t, ...rest }) => ({ offset: clamp(t / duration, 0, 1), ...rest }));
       if (list[0].offset > 0) list.unshift({ ...list[0], offset: 0, easing: 'linear' });
-      if (list.at(-1).offset < 1) list.push({ ...list.at(-1), offset: 1 });
+      const end = list[list.length - 1]; // Array.at 要 iOS 15.4
+      if (end.offset < 1) list.push({ ...end, offset: 1 });
       const move = el.animate(list, { duration: duration * 1000, fill: 'both' });
       lap.moves.push(move);
       return move;
@@ -534,7 +535,7 @@ export async function mountScene(hero) {
   window.addEventListener('pageshow', (event) => { if (event.persisted) wake(); });
   window.addEventListener('online', safe(() => refreshSky()));
   const seen = new IntersectionObserver(safe((entries) => {
-    inView = entries.at(-1).isIntersecting;
+    inView = entries[entries.length - 1].isIntersecting;
     if (inView) refreshSky();
     updatePause();
   }));
@@ -548,7 +549,7 @@ export async function mountScene(hero) {
     const x = xAt(runner, now() - lap.start);
     const draw = { ...lap.draw, reduced: calm.matches, event: 'none', stopKind: null, buddy: false, chase: false };
     const track = layoutLap(draw, geometry()).tracks.runner;
-    const [a, b] = [track[0], track.at(-1)];
+    const [a, b] = [track[0], track[track.length - 1]];
     playLap(draw, now() - clamp((x - a.x) / (b.x - a.x), 0, 0.999) * b.t);
     apply();
     requestAnimationFrame(safe(align));

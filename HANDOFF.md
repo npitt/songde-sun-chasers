@@ -59,7 +59,7 @@
 - 線上資料只用 `previewRelayV2()`、`upgradeRelayV2()`。不要跑 `setup()`。這兩個函式需要隊長在編輯器裡執行並授權。
 - 預覽出現 `舊網站已清除全部打卡，換新場次`，先停下來向隊長確認。
 - 改部署、合併到 `main`、退版之前，先向隊長確認。升級期間請隊長通知全隊不要打卡。
-- 改了 `docs/` 任何被快取的檔案要重算 `docs/sw.js` 的 `VERSION`（UPGRADE-V2.md 第 5 節）。首頁橫幅的圖檔有變動時，改跑 `node experiments/blender-sea/tools/publish.cjs`（會一併更新 `VERSION`）。新版橫幅尚未開啟，開關與做法見 [FEATURES.md](FEATURES.md)。
+- 改了 `docs/` 任何被快取的檔案要重算 `docs/sw.js` 的 `VERSION`（UPGRADE-V2.md 第 5 節）。首頁橫幅的圖檔有變動時，改跑 `node experiments/blender-sea/tools/publish.cjs`（會一併更新 `VERSION`）。新版橫幅已於 2027-01-01 開啟，關回的做法見 [FEATURES.md](FEATURES.md)。
 - 完成的定義：UPGRADE-V2.md 第 2.8 節核對清單全過、第 2.10 節設定完成、第 4 節實機驗證逐項有記錄。
 
 主控者與隊長已決定（不要重新討論）：
