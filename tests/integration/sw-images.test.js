@@ -193,7 +193,7 @@ test('寫入快取失敗（空間不足）：圖片仍載得出來', async () =>
   });
   try {
     const { IMAGES } = await import('../../docs/js/hero-images.js');
-    const fresh = IMAGES.crew.file;
+    const fresh = IMAGES.umbrella.file; // 前面的測試沒載過的圖
     assert.equal(await load(fresh), true);
     assert.ok(await worker.evaluate(() => self.__failed) > 0, '有嘗試寫入');
     assert.ok(!(await cached()).includes(url(fresh)));

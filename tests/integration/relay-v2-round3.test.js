@@ -73,6 +73,14 @@ async function pressUnsent(page) {
   await card(page).locator('.track-main').click();
   await card(page).getByText(/尚未同步 1 筆/).waitFor();
 }
+/**
+ * 網路恢復。被斷線的那一次送出可能還沒結束，這時送 online 會被 flush() 略過（下一次要等 30 秒輪詢），
+ * 所以先等它結束再讓呼叫端 wake。
+ */
+async function restore(page) {
+  shim.hook = null;
+  await until(() => page.evaluate(async () => !(await import('./js/race-store.js')).currentRaceStore().sync.sending), '前一次送出結束');
+}
 /** 讓所有已發出的憑證失效。 */
 const expireAll = () => { backend.state.props.delete('SESSION_SECRET'); delete backend.adminToken; };
 
@@ -81,7 +89,7 @@ test('換成另一個帳號前先詢問；取消就不換。別人的紀錄 admi
   const page = await open(A);
   await pressUnsent(page);
   expireAll();
-  shim.hook = null;
+  await restore(page);
   await wake(page);
   await card(page).getByText(/登入已過期/).waitFor();
   await who(page, ADMIN);
@@ -174,7 +182,7 @@ async function staleHandoff() {
   await pressUnsent(page);
   const [item] = await items(page);
   admin('resetTrack', { confirm: '清除' });
-  shim.hook = null;
+  await restore(page);
   await wake(page);
   await card(page).getByText(/有 1 筆交棒沒有計入目前進度/).waitFor();
   return { page, item };
@@ -211,7 +219,7 @@ test('舊場次的交棒和它的復原一起送到：不用再處理', async ()
   await card(page).locator('.track-undo').click();
   await until(async () => (await items(page)).length === 2, '兩筆');
   admin('resetTrack', { confirm: '清除' });
-  shim.hook = null;
+  await restore(page);
   await wake(page);
   await until(async () => (await items(page)).length === 0, '清空');
   assert.deepEqual(admin('getTrack').log, []);
